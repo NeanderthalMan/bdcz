@@ -101,7 +101,7 @@
   lines once, which is what lets the third kind of caller have them: a **repo view**, whose
   script is in somebody else's checkout and cannot be expected to rediscover the refusal.
   That is the whole of what makes a repo view deep-linkable — see `ctx.setQuery` in
-  public/viewhost.js, and `#loremia.briefs?b=<slug>`.
+  public/viewhost.js, and `#acme.briefs?b=<slug>`.
 
   The two existing `address` objects are deliberately left alone. They work, they are
   covered, and folding them in is a change to the ledger's filters and the console's chips
@@ -199,7 +199,7 @@
   const listeners = [];
 
   /**
-   * The query hung on the pane that is up — the `b=one` of `#loremia.briefs?b=one`.
+   * The query hung on the pane that is up — the `b=one` of `#acme.briefs?b=one`.
    *
    * Held here rather than read where it is wanted, because it is the thing `sync` has to
    * *compare*. A hash moving from `?b=one` to `?b=two` names the same view, so `show`
@@ -271,6 +271,18 @@
   sync();
   addEventListener('hashchange', sync);
 
+  /*
+    A pane's own way back (bc-u2ni7): `<button data-back="epics">` on Work's details
+    panes. Delegated here because this file already owns moving between panes, and it
+    goes through `go` so the move is a history step like any pill tap.
+  */
+  addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('[data-back]');
+    if (!btn || !panes.has(btn.dataset.back)) return;
+    e.preventDefault();
+    window.beadcause.panes.go(btn.dataset.back);
+  });
+
   /**
    * Register a container that was not in the markup — a repo's own view.
    *
@@ -281,7 +293,7 @@
    *
    * What it must not do is disturb what is already up. A pane adopted while you are
    * reading Home has to arrive hidden and stay hidden, and the `sync` at the end is what
-   * covers the one case where it must not: landing directly on `#loremia.studio` from a
+   * covers the one case where it must not: landing directly on `#acme.studio` from a
    * home-screen shortcut, where the hash named this pane before the pane existed and
    * `show` had already fallen back to Home. That fall-back is correct at the moment it is
    * taken — a hash naming nothing is Home — and this is the moment it stops being true.

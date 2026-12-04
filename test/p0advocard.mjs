@@ -8,7 +8,7 @@
  * bc-r2b5.2, the client half of bc-r2b5. bc-r2b5.1 put the daemon's own answer on the
  * payload — `advocacy`, eight fields beside the old boolean-shaped `advocate` — and until
  * this nothing drew a single one of them. The card still asked `advocate?.pid`, which for
- * a **re-entrant** supervisor is null nearly all the time: an Epic Advocate takes a turn,
+ * a **re-entrant** supervisor is null nearly all the time: an Effort Advocate takes a turn,
  * writes up and exits, so the steady state of a correctly-advocated epic was a card
  * offering to put somebody on it. An assignment Adam made read, every time he came back to
  * it, as one that had been lost.
@@ -124,7 +124,7 @@ const card = (advocacy = {}, over = {}) => ({
   key: 'beadcause/bc-r2b5',
   workspace: 'beadcause',
   id: 'bc-r2b5',
-  title: 'An EpicAdvocate is a visible assignment, not a live window',
+  title: 'An EffortAdvocate is a visible assignment, not a live window',
   status: 'open',
   issue_type: 'epic',
   priority: 1,
@@ -261,7 +261,7 @@ check('paused is its own state and is not drawn as either of the two beside it',
 });
 
 check('live is the session link, unchanged — and the way into its history beside it', () => {
-  const live = { pid: 4242, name: 'human.bc-r2b5.epic-advocate', status: 'busy', at: AGO(1), opening: false };
+  const live = { pid: 4242, name: 'human.bc-r2b5.effort-advocate', status: 'busy', at: AGO(1), opening: false };
   const html = control(card({ assigned: true, by: 'label', session: live, lastAt: AGO(1) }));
   assert.match(html, /href="\/session\?pid=4242"/);
   assert.match(html, /What the advocate is doing/);

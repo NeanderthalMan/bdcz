@@ -6,7 +6,7 @@ first visit or subsequent, merge conflict resolution, merge advocate, workers, e
 aggregate metrics as well as on a per-effort basis".
 
 ```
-b7e-tokens                     by kind, Epic Advocate first vs repeat visits, conflict repeats per PR, per effort
+b7e-tokens                     by kind, Effort Advocate first vs repeat visits, conflict repeats per PR, per effort
 b7e-tokens --since 7d          only sessions started in the last 7 days (or --since 2026-11-01)
 b7e-tokens --top 30            longer per-epic and per-PR tables (default 15)
 b7e-tokens --kind worker       one kind's sessions, heaviest first
@@ -20,7 +20,7 @@ daemon-opened session starts with, the same signal `isWorkerLine` in `lib/claude
 
 | kind | first line |
 |---|---|
-| `epic-advocate` | `You are the Epic Advocate for **<id>** in …` |
+| `effort-advocate` | `You are the Effort Advocate for **<id>** in …` |
 | `epic-worker` | `You are the **epic worker** for **<ws>/<id>**` (the planner) |
 | `worker` | `You are working bead/epic **<ws>/<id>**` |
 | `conflict-resolve` | `Get **#<pr>** mergeable again in …` (`openConflictSession`) |
@@ -39,7 +39,7 @@ daemon-opened session starts with, the same signal `isWorkerLine` in `lib/claude
 - **weighted** is in input-token equivalents: cache read ×0.1, cache write ×1.25, output ×5.
   Those are the API's price ratios. About 95% of the raw count is cache reads, so only the
   weighted figure ranks kinds by what they cost.
-- **First visit** is the earliest Epic Advocate session for that epic *still on disk*. Claude
+- **First visit** is the earliest Effort Advocate session for that epic *still on disk*. Claude
   Code prunes transcripts after about 30 days, so this command only ever sees that window.
 - **Per effort** groups sessions under the root epic of their bead (`dv-k4n.149` → `dv-k4n`).
   A conflict session counts toward an effort only when its PR title starts with a bead id.

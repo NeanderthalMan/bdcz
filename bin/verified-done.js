@@ -2,8 +2,8 @@
 /**
  * Record that a bead's whole deliverable is already true, and leave the close to the advocate.
  *
- *   beadcause-verified-done -w delmar -b dv-8zav <<'EOF'
- *   pr.basePerWorkspace={delmar:main} has been in place since 2026-09-12; gh pr list shows
+ *   beadcause-verified-done -w acme -b ac-8zav <<'EOF'
+ *   pr.basePerWorkspace={acme:main} has been in place since 2026-09-12; gh pr list shows
  *   every PR from #114 to #877 targeting main.
  *   EOF
  *

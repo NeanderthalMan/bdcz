@@ -811,7 +811,7 @@ body {
   fit with its *label* rather than with the bar, capped at 130px and ellipsised past it
   while the dropdown keeps every full name (see `.spacepick` below). That is the one thing
   bc-hne3 refused to spend, and the reason it is affordable now is that the value is still
-  on screen: `beadcause` reads whole, `northwind-pl…` reads as narrowed-to-something, and
+  on screen: `beadcause` reads whole, `globex-pl…` reads as narrowed-to-something, and
   the accent border below says something is being kept off the screen either way.
 
   `scripts/topbar-check.mjs` is now the check that the bar is **one** row, and it fails the
@@ -854,7 +854,7 @@ body {
 
   **The cap is a number rather than a percentage, and that is the part worth reading.** A
   select is sized by its *widest option* and not by its selected one, so left to grow it is
-  a 170px box on the day you are looking at `ehden`, purely because `northwind-platform` is
+  a 170px box on the day you are looking at a short-named repo, purely because `globex-platform` is
   somewhere in the list. 130px is what the twelve characters this replaces measured at, so
   the row's arithmetic is the one bc-khoe.5 spent and `scripts/topbar-check.mjs` still
   fails the repo for a second row.
@@ -910,6 +910,29 @@ body {
 }
 
 /*
+  The ⚙ beside the name — Settings (bc-qzng7.13). It was the picker's first row until the
+  picker went back to listing spaces only. Square and the select's own height, so the two
+  read as one pair, and `flex: none` so the row pays for it out of the select's label
+  (which is shrinkable and ellipsised) rather than by wrapping: 34px of mark, the bar's
+  12px gap, 130px of picker at most, the spacebar's 8px gap and 31px of gear is 215px of
+  the 328px a 360px phone leaves inside the bar's padding.
+*/
+.spacegear {
+  flex: none;
+  display: flex; align-items: center; justify-content: center;
+  width: 31px; height: 31px;
+  padding: 0; margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 16px; line-height: 1;
+  cursor: pointer;
+}
+.spacegear:hover { color: var(--text); }
+.spacegear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/*
   Narrowed, and saying so. The accent border is the whole of how you tell at a glance
   that five other repos are being kept off this screen on purpose — an app that looks
   identical whether it is showing you everything or one sixth of it is an app you will
@@ -947,6 +970,26 @@ body {
   font-size: 13px; line-height: 1.35;
 }
 .stale[hidden] { display: none; }
+
+/*
+  "Still sending" — the inbox's owed writes, public/submitqueue.js (bc-ip8t0.11).
+
+  Above the list rather than over it, and quieter than `.stale`: nothing is wrong, an
+  answer is simply not on the record yet. It says so because the one thing a reader must
+  not conclude is that an answer still on its way was lost — and after a reload there is
+  no flight left on screen to say it instead.
+*/
+.owed {
+  /* A row of the shell like `.filters` above it: fixed height, the scroller under it
+     takes the slack. */
+  flex: none;
+  padding: 8px 16px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: var(--text);
+  font-size: 13px; line-height: 1.35;
+}
+.owed[hidden] { display: none; }
 .stale-what { flex: 1 1 auto; min-width: 0; }
 /* A real target, because it is pressed in exactly the situation where a thumb is already
    irritated — and it is the one control that puts the screen right. */
@@ -1636,35 +1679,131 @@ body {
 .card-head { padding: 14px 15px 0; }
 
 /*
-  One heading per effort on the question list (bc-yjekg, `epicChunks`). Flat on the page
-  rather than a card of its own, with an accent rule down the left, so it reads as the
-  label for the cards beneath it and not as one more of them. Its gap above is larger
-  than its gap below, which is what makes it belong to what follows.
+  The Inbox's inner rail (bc-dbecx, `railChunks`): the efforts down the left, one
+  effort's questions beside it. The rail and the cards are all children of `#list`, so
+  each card stays a keyed chunk of its own. The two columns are a grid that only exists
+  while there is a rail. Anything drawn before the rail (requests, held, trouble) runs
+  full width. The rail spans every row after it (`grid-row: span N`, set inline because
+  only the render knows N), and everything after it is the right-hand column.
+
+  **The rail has no height of its own.** A tall rail would be divided among the rows it
+  spans and open gaps between short cards. So it is a zero-height sticky box, and its
+  content (`.rail-in`) overflows it, capped to the screen and scrolling by itself.
+
+  **Every row is as tall as its card (`grid-auto-rows: max-content`), not `auto`.** The
+  list is a fixed-height scroller and a `.card` is `overflow: hidden`, so its automatic
+  minimum height is 0. Once a section held more than a screen (No effort, 79 cards), the
+  track sizing had no free space to grow `auto` rows into and left each one at 2px —
+  the cards were drawn on top of one another (bc-s96cc).
 */
-.epic-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: 11px; color: var(--muted); padding: 0 2px;
+.list:has(> .inbox-rail) {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  column-gap: 16px;
+  align-content: start;
+  align-items: start;
 }
-.epic-bar .link { background: none; border: 0; padding: 6px 0; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; }
-.epic-group {
-  display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px;
-  margin-top: 14px;
-  padding: 0 0 0 12px;
-  border-left: 3px solid var(--accent);
+.list:has(> .inbox-rail) > * { grid-column: 1 / -1; }
+.list > .inbox-rail ~ * { grid-column: 2; }
+.list > .inbox-rail {
+  grid-column: 1;
+  position: sticky; top: 0;
+  height: 0; overflow: visible;
+  z-index: 1;
 }
-.epic-group.folded { margin-top: 4px; border-left-color: var(--line); }
-.epic-fold {
-  display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0;
-  min-height: var(--tap); padding: 0;
-  background: none; border: 0; color: var(--text); text-align: left; cursor: pointer;
-  font: inherit;
+.rail-in {
+  display: flex; flex-direction: column; gap: 2px;
+  max-height: calc(100dvh - 200px); overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }
-.epic-caret { color: var(--muted); width: 1em; flex: none; }
-.epic-title { font-size: 16px; font-weight: 700; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
-.epic-group.folded .epic-title { font-weight: 600; color: var(--prose); }
-.epic-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-left: auto; padding-bottom: 4px; }
-.epic-n { font-size: 11px; font-weight: 650; color: var(--accent); white-space: nowrap; }
-.epic-group.folded .epic-n { color: var(--muted); }
+/* Never squeezed: `.rail-in` is height-capped, and a `.rail-item`'s own `min-height`
+   replaces the flex default of "no smaller than its content", so with a dozen efforts
+   every item shrank to 48px and its title ran into the next one (bc-s96cc). The rail
+   scrolls instead. */
+.rail-in > * { flex: none; }
+.rail-head {
+  font-size: 11px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--muted); padding: 10px 10px 4px;
+}
+.rail-head:first-child { padding-top: 2px; }
+.rail-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center;
+  min-height: var(--tap); padding: 7px 10px;
+  background: none; border: 0; border-radius: 10px; border-left: 3px solid transparent;
+  color: var(--prose); font: inherit; text-align: left; cursor: pointer;
+}
+.rail-item:hover { background: var(--surface); }
+.rail-item.on { background: var(--surface-2); border-left-color: var(--accent); color: var(--text); }
+.rail-label { font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.rail-item.on .rail-label { font-weight: 700; }
+.rail-where {
+  grid-column: 1; grid-row: 2;
+  font-size: 11px; color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rail-n {
+  grid-column: 2; grid-row: 1 / span 2;
+  font-size: 11px; font-weight: 700; color: var(--muted);
+  min-width: 22px; padding: 2px 6px; border-radius: 999px; background: var(--surface-2); text-align: center;
+}
+.rail-item.on .rail-n { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* The Today band (bc-ip8t0.6, `todayChunks`): drawn before the rail, so it runs full
+   width at every size. Its heading carries --warn, the one accent the section heads do
+   not use, so the band reads as a different kind of thing from an effort; the line under
+   it says the rest is ambient in words rather than by fading cards you may still need. */
+.today-head {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px;
+  padding: 2px 0 0 12px; border-left: 3px solid var(--warn);
+}
+.today-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.3; }
+.today-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.today-why {
+  font-size: 11px; font-weight: 650; white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.today-why.today-p0 { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.ambient-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 2px;
+  margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 11px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+}
+.ambient-note { font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+/* The heading over the one section showing: what it is, where it lives, how many. */
+.section-head {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px;
+  padding: 2px 0 0 12px; border-left: 3px solid var(--accent);
+}
+.section-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; flex: 1 1 260px; }
+.section-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-left: auto; }
+.section-n { font-size: 11px; font-weight: 650; color: var(--accent); white-space: nowrap; }
+/* bc-or3e3: under "Unhomed questions" only — what is wrong with these cards, and the fix. */
+.section-note { flex: 1 1 100%; margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+
+/* Phone width: no room for two columns, so the rail is a strip of chips across the top
+   that scrolls sideways and stays put while the cards scroll under it. */
+@media (max-width: 719px) {
+  .list:has(> .inbox-rail) { grid-template-columns: minmax(0, 1fr); }
+  .list > .inbox-rail ~ * { grid-column: 1; }
+  .list > .inbox-rail {
+    grid-row: auto !important;
+    height: auto;
+    margin: 0 -12px; padding: 8px 12px;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .rail-in { flex-direction: row; max-height: none; overflow-x: auto; overflow-y: hidden; gap: 6px; padding-right: 0; }
+  .rail-head { display: none; }
+  .rail-item { flex: none; max-width: 70vw; min-height: 40px; border-left: 0; border: 1px solid var(--line); }
+  .rail-item.on { border-color: var(--accent); }
+  .rail-where { display: none; }
+  .rail-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail-n { grid-row: 1; }
+}
 
 .meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 8px; }
 .pill {
@@ -2273,6 +2412,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .pr-num { flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; color: var(--accent); }
 .pr-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.35; }
 .pr-branch { font-size: 11px; color: var(--muted); }
+.pr-demo { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 600; }
 /* The session's own account of what it did, on the card rather than behind the tap
    that opens it — merge is two taps from here, so what you would want to have read
    before those two taps has to be above them. */
@@ -2739,6 +2879,16 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   gap: 8px;
   padding: 12px 15px 0;
 }
+/* An open card's way out and its ⋮, hard left as a pair (bc-clds0). `margin-right: auto`
+   keeps a proposal's bulk pair on the right of the same row. The menu is anchored to the
+   ⋮'s left edge here so it opens into the card — hung off its right edge, as it is
+   elsewhere, it ran under the left nav once the card filled the inbox panel. */
+.card-nav { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.card-nav .menu { left: 0; right: auto; }
+.collapse.back, .collapse.top { padding: 0 16px; }
+/* A PR or ticket card's bar holds nothing but Back, and the bar is right-justified for
+   what acts on the card; Back is the way out, and that is the left (bc-jel9q). */
+.card-top > .collapse.back:first-child { margin-right: auto; }
 /* The head brings its own top padding; with a row above it that reads as a gap. */
 .card-top + .card-head { padding-top: 6px; }
 .agent-card .card-top { padding: 10px 14px 0; }
@@ -2869,7 +3019,8 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 /* The way out at the foot of a long brief. A pill, not a full-width bar, so it
    doesn't read as a third action competing with Answer / Comment above it — and
    right-aligned, under the one in the top corner. */
-.collapse-row { display: flex; justify-content: flex-end; margin: 2px 0 8px; }
+/* ← Back on the left, under the one in the top corner, and ↑ Top on the right (bc-jel9q). */
+.collapse-row { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0 8px; }
 .collapse {
   min-height: var(--tap);
   padding: 0 20px;
@@ -4300,6 +4451,8 @@ button.work-row {
   overflow-wrap: anywhere;
 }
 .clip audio, #doc audio { display: block; width: 100%; min-height: 44px; }
+/* Films (bc-iebag): the frame's own aspect, never taller than most of a phone screen. */
+.clip video, #doc video { display: block; width: 100%; max-height: 70vh; background: #000; border-radius: 6px; }
 
 .draft-flag {
   font-size: 11px;
@@ -5237,9 +5390,9 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mon-card.bad { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 .mon-card.plain { opacity: 0.82; }
 
-/* An EpicAdvocate's card — the same card as the repo's, and its head is its fold.
+/* An EffortAdvocate's card — the same card as the repo's, and its head is its fold.
 
-   bc-henk made every advocate a top-level card, because an EpicAdvocate has its own
+   bc-henk made every advocate a top-level card, because an EffortAdvocate has its own
    budget, its own state, its own pause and its own queue and none of those belong to the
    repo advocate it used to be folded inside. What that costs is the one thing the fold
    was good at: a repo with a dozen open P0s used to be one card with twelve 40px lines in
@@ -5405,7 +5558,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mon-body { padding-bottom: 8px; }
 .mon-body .work-row:first-child { border-top: 0; }
 .mon-body .subtitle { margin: 4px 2px 8px; }
-/* A section inside a section — the `Requested endorsements` subcard an EpicAdvocate
+/* A section inside a section — the `Requested endorsements` subcard an EffortAdvocate
    carries (bc-8t3b). Indented and dashed rather than styled fresh, so it reads as
    belonging to the epic above it: at full width with the same solid rule, an epic's own
    subcard is indistinguishable from the next epic along in a card that has fourteen. */
@@ -5769,6 +5922,12 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mq-sub { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .mq-why { margin: 2px 0 0; font-size: 13px; color: var(--prose); overflow-wrap: anywhere; }
 .mq-row.st-held .mq-why { color: var(--muted); }
+.mq-move { flex: none; align-self: center; }
+.mq-front { margin-right: 6px; background: var(--accent); color: var(--accent-ink); }
+.mq-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.mq-pause p { margin: 0; flex: 1 1 100%; font-size: 13px; line-height: 1.4; color: var(--prose); }
+.mq-pause.on { padding: 10px 12px; border-left: 3px solid var(--warn); }
+.mq-pause-why { flex: 1 1 100%; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .tab-dot {
   display: inline-block;
   width: 7px;
@@ -6593,6 +6752,20 @@ button.viewpill { cursor: pointer; }
 .space-repo-what { flex: 1 1 auto; min-width: 148px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .space-repo-moot { font-weight: 400; opacity: 0.7; }
 .space-repo-set .adv-btn { min-height: 28px; padding: 2px 10px; font-size: 11px; }
+/* The base branch (bc-qzng7.8): the Slack channel box one level down, sized to the
+   repo rows' smaller buttons. 10ch holds `main` and most integration branch names. */
+.space-repo-base input.repo-base {
+  flex: 1 1 10ch;
+  min-width: 8ch;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
 
 /* -------------------------------------------------------------------- admin
 
@@ -6691,14 +6864,20 @@ button.viewpill { cursor: pointer; }
 
 /* The pairing code. White plate under it whatever the theme is: the SVG paints its own
    quiet zone, and a dark card behind a code that ends at the modules would eat it. */
-.tls-pairing .tls-qr {
+.tls-pairing .tls-qr,
+.pair-card .tls-qr {
   margin: 10px auto 12px;
   max-width: 260px;
   padding: 10px;
   border-radius: 10px;
   background: #fff;
 }
-.tls-pairing .tls-qr svg { display: block; width: 100%; height: auto; }
+.tls-pairing .tls-qr svg,
+.pair-card .tls-qr svg { display: block; width: 100%; height: auto; }
+/* Settings › Pair a device (bc-5273a): one card per code. */
+.pair-card { margin-bottom: 12px; }
+.pair-card h3 { margin: 0 0 4px; }
+.pair-card .pair-link { text-align: center; overflow-wrap: anywhere; font-size: 11px; margin: 0; }
 .tls-pairing .primary {
   display: flex; align-items: center; justify-content: center;
   text-decoration: none;
@@ -8323,7 +8502,7 @@ body.editing::after {
 .skill-title { color: var(--text); font-size: 13px; line-height: 1.35; }
 .skill-meta { color: var(--muted); font-size: 11px; line-height: 1.4; }
 .skill-meta a { color: var(--accent); }
-.skill-untracked { font-style: italic; }
+.skill-usage { font-variant-numeric: tabular-nums; }
 /* The two links a row can carry. The title opens the bead — a block, so the tap target is
    the width of the row rather than the width of the words — and `endorse it` goes to the
    queue, which is why the row itself is not a link: one of them would have had to be
@@ -8333,6 +8512,11 @@ body.editing::after {
 .skill-act { color: var(--accent); }
 .skill-caveat { color: var(--prose); }
 .skill-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px; }
+/* The weekly outcome rollup (bc-ip8t0.3): a line per metric, broken at every gap. */
+.outcome-value { margin-left: auto; color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
+.outcome-spark { width: 100%; height: 28px; display: block; fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.outcome-spark circle { fill: var(--accent); stroke: none; }
+.outcome-spark .outcome-gap { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.5; }
 .skill-chip {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 9px; border-radius: 999px;
@@ -8489,7 +8673,7 @@ body.editing::after {
 /*
   The chrome around a view a repo declared — a title, how old the board is, and ⟳.
   Deliberately short, and that is the design rather than an omission: everything below the
-  header is the repo's, and it inherits this file, so a `.card` drawn by loremia is the
+  header is the repo's, and it inherits this file, so a `.card` drawn by acme is the
   same card the inbox draws and a `.pill` is the same badge. The only thing worth styling
   here is the seam, so that a hosted view reads as a pane of this app rather than as
   something embedded in one. See the header of public/viewhost.js.
@@ -8564,7 +8748,7 @@ body.editing::after {
   on a dark ground. Which is exactly what the first screenshot of the studio board showed.
 
   Underlined on hover and focus only. The board is *made* of these — 139 of them on the
-  loremia board — and a page where every id is underlined is a page of blue rules.
+  acme board — and a page where every id is underlined is a page of blue rules.
 */
 .beadlink {
   color: var(--accent);
@@ -8770,6 +8954,155 @@ body.editing::after {
   opacity: 0.85;
 }
 
+/* ---------------------------------------------------------------- Efforts (bc-kaxkj)
+   The page a fresh tab lands on: one card per effort, expanding into its timeline.
+   public/efforts.js draws it. The bar's colours are the app's own tokens — done is the
+   accent, in progress the answered-blue, waiting-on-a-person the warn amber, open the
+   line colour — so the card reads the same in both schemes. */
+.eff-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 10px 16px 0; max-width: 780px; margin: 0 auto; width: 100%; box-sizing: border-box;
+}
+.eff-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 220px; }
+.eff-who-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.eff-who select {
+  flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 6px 10px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 16px;
+}
+.eff-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.eff-summary { margin: 0; color: var(--prose); font-size: 13px; }
+.eff-summary strong { color: var(--text); }
+.eff-ask { color: var(--warn); }
+.eff-warn { margin: 0; color: var(--warn); font-size: 13px; }
+.eff-err { color: var(--danger); font-size: 11px; }
+.eff-loading { margin: 0; color: var(--muted); font-size: 13px; }
+
+.eff-card { padding: 0; }
+.eff-card-done { opacity: 0.75; }
+.eff-head {
+  position: relative; display: flex; flex-direction: column; gap: 6px; width: 100%;
+  padding: 12px 40px 12px 14px; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+}
+.eff-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
+.eff-meta { color: var(--muted); font-size: 11px; }
+.eff-title { color: var(--text); font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.eff-counts { color: var(--prose); font-size: 13px; }
+.eff-counts strong { color: var(--text); }
+.eff-pace { color: var(--muted); font-size: 13px; }
+.eff-caret { position: absolute; top: 12px; right: 14px; color: var(--muted); font-size: 13px; }
+.eff-progress { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-2); gap: 2px; }
+.eff-progress-empty { opacity: 0.6; }
+.eff-seg { display: block; min-width: 3px; }
+.eff-seg-done { background: var(--accent); }
+.eff-seg-doing { background: var(--bead-answered); }
+.eff-seg-waiting { background: var(--warn); }
+.eff-seg-open { background: var(--line); }
+.eff-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 10px; }
+.eff-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--prose); }
+.eff-unowned { color: var(--warn); border-color: var(--warn); }
+.eff-take {
+  min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--accent);
+  background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer;
+}
+.eff-take:disabled { opacity: 0.6; cursor: default; }
+.eff-last { margin: 0; padding: 0 14px 12px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+
+/* The open card: a summary of what needs a person, then the graph (public/efforts.js says
+   why it is a burn-up with a row of nodes). The four kind colours are not the app's status
+   tokens: they are their own categorical set, run through the dataviz validator against
+   each scheme's surface (lightness band, chroma, CVD and normal-vision separation, 3:1
+   contrast all pass), and each kind also has its own shape, so none is colour alone.
+   Notes are a recessive gray dot, deliberately not a category. */
+.eff-detail {
+  border-top: 1px solid var(--line); padding: 10px 14px 14px;
+  --eff-k-ask: #c27f00; --eff-k-pr: #1fa851; --eff-k-session: #4b8ff5; --eff-k-bead: #b36cf6;
+}
+@media (prefers-color-scheme: light) {
+  .eff-detail { --eff-k-ask: #92600a; --eff-k-pr: #16a34a; --eff-k-session: #2563eb; --eff-k-bead: #9333ea; }
+}
+.eff-sum { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; }
+.eff-sum-row { display: grid; grid-template-columns: 120px 1fr; gap: 2px 10px; font-size: 13px; color: var(--prose); min-width: 0; }
+.eff-sum-row > * { min-width: 0; overflow-wrap: anywhere; }
+.eff-sum-k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 2px; }
+.eff-sum-ask .eff-sum-k { color: var(--warn); }
+.eff-sum-sub { display: block; color: var(--muted); font-size: 11px; }
+.eff-sum-list li .eff-sum-sub { display: inline; }
+.eff-sum-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.eff-sum a, .eff-sum-line a { color: var(--accent); }
+.eff-sum-line { margin: 0; color: var(--muted); font-size: 13px; }
+@media (max-width: 480px) { .eff-sum-row { grid-template-columns: 1fr; } }
+
+.eff-graph { position: relative; margin: 4px 0 0; }
+.eff-svg { display: block; overflow: visible; }
+.eff-base { stroke: var(--line); stroke-width: 1; }
+.eff-filed-line { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
+.eff-done-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.eff-done-area { fill: var(--accent); opacity: 0.14; stroke: none; }
+.eff-end { fill: var(--muted); font-size: 11px; }
+.eff-end-done { fill: var(--text); }
+.eff-axis { fill: var(--muted); font-size: 11px; }
+.eff-n { stroke: var(--surface); stroke-width: 2; paint-order: stroke; }
+.eff-n-ask { fill: var(--eff-k-ask); }
+.eff-n-ask.eff-n-open { fill: var(--surface); stroke: var(--eff-k-ask); }
+.eff-n-pr { fill: var(--eff-k-pr); }
+.eff-n-session { fill: var(--eff-k-session); }
+.eff-n-bead { fill: var(--surface); stroke: var(--eff-k-bead); }
+.eff-n-bead.eff-n-done { fill: var(--eff-k-bead); stroke: var(--surface); }
+.eff-n-note { fill: var(--muted); stroke: none; }
+/* The three shapes the graph can be drawn as (bc-kaxkj.1): a segmented toggle over it,
+   and the lane / strip furniture. Bars are the bead lane's filed→closed spans. */
+.eff-shape { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 2px 0 4px; }
+.eff-shape-btn {
+  min-height: 28px; padding: 2px 12px; border: 0; background: none; color: var(--prose);
+  font: inherit; font-size: 11px; cursor: pointer;
+}
+.eff-shape-btn + .eff-shape-btn { border-left: 1px solid var(--line); }
+.eff-shape-btn[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+.eff-lane-line { stroke: var(--line); stroke-width: 1; }
+.eff-lane-sep { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }
+.eff-lane-label { fill: var(--muted); font-size: 11px; }
+.eff-span { fill: var(--eff-k-bead); opacity: 0.45; }
+.eff-span-open { opacity: 0.2; }
+.eff-hit { fill: transparent; }
+.eff-node { cursor: pointer; outline: none; }
+.eff-node:hover .eff-hit { fill: var(--text); opacity: 0.1; }
+.eff-node:focus-visible .eff-hit, .eff-node-on .eff-hit { fill: var(--accent); opacity: 0.3; }
+/* What a clicked dot holds: in the flow under the graph, and absent until one is clicked. */
+.eff-pick {
+  margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); font-size: 13px; color: var(--prose);
+}
+.eff-pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+.eff-pick-head .eff-more { margin-top: 0; }
+.eff-pick ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.eff-pick li { display: grid; grid-template-columns: 14px 1fr; gap: 0 6px; min-width: 0; }
+.eff-pick li > * { min-width: 0; overflow-wrap: anywhere; }
+.eff-pick a { color: var(--text); }
+.eff-pick-sub { grid-column: 2; color: var(--muted); font-size: 11px; }
+.eff-glyph { color: var(--muted); }
+.eff-pick-ask .eff-glyph, .eff-leg-ask .eff-glyph { color: var(--eff-k-ask); }
+.eff-pick-pr .eff-glyph, .eff-leg-pr .eff-glyph { color: var(--eff-k-pr); }
+.eff-pick-session .eff-glyph, .eff-leg-session .eff-glyph { color: var(--eff-k-session); }
+.eff-pick-bead .eff-glyph, .eff-leg-bead .eff-glyph { color: var(--eff-k-bead); }
+.eff-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+.eff-leg-line { display: inline-flex; align-items: center; gap: 4px; }
+.eff-sw { display: inline-block; width: 14px; height: 2px; border-radius: 999px; }
+.eff-sw-done { background: var(--accent); }
+.eff-sw-filed { background: var(--muted); }
+.eff-leg {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--prose);
+  font: inherit; font-size: 11px; cursor: pointer;
+}
+.eff-leg[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
+.eff-more {
+  margin-top: 4px; padding: 0; border: 0; background: none; color: var(--accent);
+  font: inherit; font-size: 11px; cursor: pointer;
+}
+.eff-links { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.eff-links a { color: var(--accent); }
 /* ------------------------------------------------------------------ Settings (bc-qzng7.1)
 
    The Settings screen: a grouped list where each row opens a page of its own, the way a
@@ -8879,6 +9212,9 @@ body.editing::after {
   color: var(--accent); text-decoration: none; font-size: 13px; white-space: nowrap;
   padding: 4px 6px;
 }
+/* On a phone the word goes and the chevron stays (aria-label still names it): the label
+   was the 80px that dropped the space picker onto a second row (bc-qzng7.12). */
+@media (max-width: 400px) { .settings-up-label { display: none; } .settings-up { font-size: 19px; } }
 
 /* A row's kind, at the head of its meta line (bc-qzng7.2). Inbox holds every kind in
    one list now that Questions and PRs are a filter rather than pills, so each row says
@@ -8919,8 +9255,54 @@ body.editing::after {
 }
 .work-health-line { flex: 1 1 auto; }
 .work-health-go { color: var(--accent); text-decoration: none; white-space: nowrap; }
+/* The way back from Work's details panes (bc-u2ni7): Advocates/Mirror and Releases. */
+.pane-back {
+  align-self: flex-start; flex: none; background: none; border: 0; padding: 4px 0;
+  color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.pane-back:hover { text-decoration: underline; }
+/* bc-7brj4: every details pane carries the trail `Work › <this pane>`. */
+.pane-crumbs {
+  display: flex; align-items: baseline; gap: 6px; flex: none; align-self: flex-start;
+  font-size: 13px; white-space: nowrap;
+}
+[data-pane="efforts"] > .pane-crumbs { padding: 8px 16px 0; }
+.pane-crumb-sep { color: var(--muted); }
+.pane-crumb-here { color: var(--text); font-weight: 600; }
 .work-health-trouble { flex: 1 0 100%; color: var(--warn); font-size: 11px; }
 .work-health.bad { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+/* bc-7brj4: what Work is for, once, muted — and the four doors as a labelled row of its
+   own under the counts rather than trailing the sentence. */
+.work-health-what { flex: 1 0 100%; margin: 0; color: var(--muted); font-size: 11px; }
+.work-doors {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.work-doors .work-health-go {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.work-doors .work-health-go:hover { border-color: var(--accent); }
+/* A way out drawn inside an empty state, so the copy never has to point at the screen. */
+.empty-act {
+  display: block;
+  margin: 16px auto 0;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
 
 /* Each effort's pipeline: ready → in session → in review → merged → shipped. One line
    that scrolls sideways on a phone rather than wrapping into a paragraph. */
@@ -8963,6 +9345,9 @@ body.editing::after {
    fixed`, so the scroller above it ends where it starts and nothing has to reserve space.
    `.card.open` (z 40) and the drawer (70) are fixed layers above it, which is what keeps an
    open question's answer buttons clear of the bar. */
+/* The rail's tool row (bc-4fa14) exists only on the rail; the tab bar has ＋ and Find as
+   pills of its own, and its filters stay above the list. */
+body > .viewbar .railtools { display: none; }
 @media (max-width: 1099px) {
   body > .viewbar {
     order: 99;
@@ -9012,13 +9397,13 @@ body.editing::after {
 }
 
 @media (min-width: 1100px) {
-  body:has(> .viewbar) { padding-left: 208px; }
+  body:has(> .viewbar) { padding-left: 232px; }
   body > .viewbar {
     position: fixed;
     top: 0;
     bottom: 0;
     left: 0;
-    width: 208px;
+    width: 232px;
     flex-direction: column;
     gap: 4px;
     padding: 16px 12px;
@@ -9038,12 +9423,92 @@ body.editing::after {
     color: var(--accent);
   }
   body > .viewbar .viewpill-count { margin-left: auto; }
-  body > .viewbar .viewpill-find { margin-top: auto; }
+  /* The rail's tool row above Inbox (bc-4fa14) carries ＋ and Find, so their pills go —
+     Find used to sit at the foot of the rail. The phone's tab bar keeps both pills and
+     draws no tool row (see `.railtools` below the media queries). */
+  body > .viewbar .viewpill-plus,
+  body > .viewbar .viewpill-find { display: none; }
+  body > .viewbar .railtools {
+    display: flex;
+    gap: 6px;
+    padding: 0 2px 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  body > .viewbar .railtool {
+    position: relative;
+    flex: none;
+    display: flex; align-items: center; justify-content: center;
+    width: 38px; height: 32px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 16px; line-height: 1;
+    cursor: pointer;
+  }
+  body > .viewbar .railtool:hover { color: var(--text); }
+  body > .viewbar .railtool:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  body > .viewbar .railtool.on { border-color: var(--accent); color: var(--accent); }
+  body > .viewbar .railtool-count {
+    position: absolute; top: -6px; right: -6px;
+    min-width: 16px; padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent); color: var(--bg);
+    font-size: 9px; font-weight: 700; line-height: 16px;
+  }
+  body > .viewbar .railtool-count[hidden] { display: none; }
+  /* The view's filter row, folded into the rail's Filters button (bc-4fa14). Folded away
+     until it is pressed, then unfolded as a panel beside the rail, level with the button —
+     the same nodes, so every pill keeps its own panel, which hangs off this box exactly as
+     it hung off the row. `[hidden]` still wins: a view with nothing to filter shows
+     nothing, open or not. */
+  body:has(> .viewbar) .filters { display: none; }
+  body.rail-filters:has(> .viewbar) .filters:not([hidden]) {
+    display: flex;
+    position: fixed;
+    top: 64px;
+    left: 244px;
+    z-index: 30;
+    max-width: min(560px, calc(100vw - 268px));
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.38);
+  }
+  /* The top bar is the head of the rail on a desk (bc-79nks): the pulse, the mark's menu,
+     the space picker and its ⚙ sit above Inbox rather than in a row of their own across
+     the top of the page, so the page starts at the top of the window. Fixed over the
+     rail's first 64px, which the rail leaves empty by padding down past it — the rail's
+     own background shows through, so the two read as one column. Same nodes as the
+     phone's bar (accountbar.js and spacebar.js wire them wherever they are); only where
+     they are drawn changes. The picker is the shrinkable part of the row, so a long space
+     name is ellipsised to fit the rail's width rather than wrapping. */
+  body:has(> .viewbar) > .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 231px;
+    height: 64px;
+    z-index: 20;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 0 12px;
+    background: none;
+    backdrop-filter: none;
+    border-bottom: 0;
+  }
+  body:has(> .viewbar) > .topbar .spacebar { gap: 6px; }
+  body:has(> .viewbar) > .topbar .dot { flex: none; }
+  body:has(> .topbar) > .viewbar { padding-top: 72px; }
   /* The rail has New, so the floating ＋ goes here too; its panels open beside the rail. */
   body:has(> .viewbar .viewpill-plus) .compose-wrap .compose { display: none; }
   body:has(> .viewbar) .compose-wrap {
     right: auto;
-    left: 220px;
+    left: 244px;
     bottom: calc(env(safe-area-inset-bottom) + 14px);
     align-items: flex-start;
   }
@@ -9052,6 +9517,16 @@ body.editing::after {
   .drawer-backdrop { display: none; }
   .drawer { box-shadow: none; }
   html.drawer-docked body { padding-right: min(46vw, 640px); }
+  /* An open card, and the epic / advocate / plan sheets, fill the inbox panel rather than
+     the whole tab (bc-l4r0d): they start where the rail ends, so the rail stays on screen
+     and in reach, and they stop where a docked drawer begins. They are still fixed layers
+     at their own z-index — only the left (and right) edge moves. */
+  body:has(> .viewbar) .card.open,
+  body:has(> .viewbar) .p0-full,
+  body:has(> .viewbar) .pv-sheet { left: 232px; }
+  html.drawer-docked body:has(> .viewbar) .card.open,
+  html.drawer-docked body:has(> .viewbar) .p0-full,
+  html.drawer-docked body:has(> .viewbar) .pv-sheet { right: min(46vw, 640px); }
   /* A grid cell is narrower than a phone; the strip wraps there rather than clipping. */
   .work-strip { flex-wrap: wrap; row-gap: 4px; overflow-x: visible; }
 }
@@ -9113,3 +9588,101 @@ body.editing::after {
 .find-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-sub { color: var(--muted); font-size: 11px; }
 .find-empty { padding: 18px 16px; color: var(--muted); font-size: 13px; }
+
+/* ---- The plan view (bc-ar647.2) — public/planview.js. A sheet over whatever opened it,
+   above the advocate sheet (z-index 41), so its back button returns there. Phone first:
+   a stage's lanes stack, and only a wide screen sets them side by side. */
+.pv-sheet {
+  position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text); padding-top: env(safe-area-inset-top);
+}
+.pv-sheet[hidden] { display: none; }
+.pv-top {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.pv-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-close, .pv-refresh {
+  min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: none; color: var(--text); font: inherit; cursor: pointer;
+}
+.pv-body { flex: 1; overflow-y: auto; padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); }
+.pv-head { margin-bottom: 12px; }
+.pv-totals { margin: 0 0 6px; font-size: 13px; }
+.pv-why, .pv-prose { margin: 4px 0 0; color: var(--prose); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pv-label { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.pv-muted, .pv-none { color: var(--muted); }
+.pv-none { margin: 4px 0; font-size: 13px; }
+.pv-err { color: var(--danger); }
+.pv-tag {
+  display: inline-block; margin: 0; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+  border: 1px solid var(--line); color: var(--muted);
+}
+.pv-tag.pv-ok { border-color: var(--accent); color: var(--accent); }
+.pv-tag.pv-wait { border-color: var(--warn); color: var(--warn); }
+.pv-diff ul { margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
+.pv-diff li { overflow-wrap: anywhere; }
+.pv-add { color: var(--accent); }
+.pv-del { color: var(--danger); }
+.pv-stage { margin-top: 14px; }
+.pv-lanes { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 760px) {
+  .pv-lanes { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+}
+.pv-group {
+  min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface);
+}
+.pv-group.pv-at-merged { opacity: 0.75; }
+.pv-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.pv-group-name { font-weight: 600; overflow-wrap: anywhere; }
+.pv-group-n { color: var(--muted); font-size: 11px; }
+.pv-after { margin: 4px 0 0; font-size: 11px; color: var(--muted); }
+.pv-strip { display: flex; gap: 2px; margin: 8px 0 4px; padding: 0; list-style: none; }
+.pv-step {
+  flex: 1; min-width: 0; padding: 3px 2px; text-align: center; font-size: 11px;
+  background: var(--surface-2); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pv-step:first-child { border-radius: 6px 0 0 6px; }
+.pv-step:last-child { border-radius: 0 6px 6px 0; }
+.pv-step.is-past { background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); color: var(--text); }
+.pv-step.is-now { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.pv-beads, .pv-prs { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.pv-bead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 2px 0; }
+.pv-bead-st { color: var(--muted); font-size: 11px; }
+.pv-bead-title { flex-basis: 100%; color: var(--prose); overflow-wrap: anywhere; }
+.pv-repo { font-family: ui-monospace, monospace; font-size: 11px; }
+.pv-prs a { color: var(--accent); }
+.pv-files { margin: 0; font-family: ui-monospace, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.pv-prompt { margin-top: 8px; }
+.pv-prompt summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; gap: 6px; }
+.pv-prompt pre {
+  margin: 4px 0 0; padding: 8px; border-radius: 6px; background: var(--surface-2);
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; max-height: 50vh; overflow-y: auto;
+}
+.eff-plan, .p0-adv-planview {
+  min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
+  background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.p0-adv-planview { margin-top: 8px; }
+.eff-tag.eff-plan-wait { border-color: var(--warn); color: var(--warn); }
+/* The plan view's controls (bc-ar647.4). */
+.pv-ctl-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.pv-ctl { margin-top: 8px; }
+.pv-ctl summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-size: 13px; color: var(--muted); }
+.pv-ctl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }
+.pv-ctl-col { flex-direction: column; align-items: stretch; }
+.pv-btn {
+  min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
+  background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.pv-btn-go { border-color: var(--accent); color: var(--accent); }
+.pv-btn:disabled { opacity: 0.5; cursor: default; }
+.pv-input {
+  min-height: 32px; min-width: 0; max-width: 100%; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px;
+}
+textarea.pv-input { width: 100%; resize: vertical; }
+.pv-status { margin: 6px 0 0; font-size: 13px; }
+.pv-asks ul { margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
+.pv-asks li { overflow-wrap: anywhere; }

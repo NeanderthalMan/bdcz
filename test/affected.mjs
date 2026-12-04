@@ -197,6 +197,24 @@ check("a path.join base with no HERE/ROOT anchor and no coincidental text match 
   assert.deepEqual(unmatched, ['lib/a.js']);
 });
 
+check('an android/ file no suite names is out of reach, not unmatched — and adds no suite (bc-w75jm)', () => {
+  const dir = tree('android-out-of-reach', {
+    'android/app/src/main/java/n12n/x/Relay.kt': 'object Relay\n',
+    'android/app/src/main/java/n12n/x/Notifications.kt': 'object Notifications\n',
+    'lib/a.js': 'export const A = 1;\n',
+    'test/x.mjs': "import '../lib/a.js';\n",
+    'test/reads.mjs': "import fs from 'node:fs';\nfs.readFileSync('android/app/src/main/java/n12n/x/Notifications.kt', 'utf8');\n",
+  });
+  const r = affected.findAffected(dir, ['android/app/src/main/java/n12n/x/Relay.kt', 'android/app/src/main/java/n12n/x/Notifications.kt']);
+  assert.deepEqual(r.unmatched, []);
+  assert.deepEqual(r.outOfReach, ['android/app/src/main/java/n12n/x/Relay.kt']);
+  assert.deepEqual(r.suites, ['test/reads.mjs'], 'a suite that reads the Kotlin is still selected');
+  // And JavaScript is unchanged: an unplaced lib/ file still sends everything to the gate.
+  const js = affected.findAffected(dir, ['lib/b.js']);
+  assert.deepEqual(js.unmatched, ['lib/b.js']);
+  assert.deepEqual(js.outOfReach, []);
+});
+
 check('an unrelated file with no import edge is not matched', () => {
   const dir = tree('import-none', {
     'lib/a.js': "export const A = 1;\n",
@@ -859,7 +877,7 @@ check('public/spacebar.js: exactly the suites that read its source text, matchin
   //
   // Three more readers since the bc-qzng7 redesign moved Settings behind the picker
   // (bc-qzng7.1): test/settingsscreen.mjs and test/spacedetails.mjs read the picker's
-  // source to assert its ⚙ Settings row is the door to the Settings screen, and
+  // source to assert its ⚙ Settings button is the door to the Settings screen, and
   // test/hashgrammar.mjs reads it as the one door to `config`, the only view with no pill.
   const { results } = affected.findAffected(affected.REPO_ROOT, [rel('public', 'spacebar.js')]);
   const by = (reason) => results[0].matches.filter((m) => m.reasons.includes(reason)).map((m) => m.suite);

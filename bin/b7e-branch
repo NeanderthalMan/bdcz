@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+/**
+ * `b7e-branch` — make a bead's own worktree off a fresh origin/main, runnable and locked.
+ *
+ *     b7e-branch -w beadcause -b bc-xyz [--slug <words>] [--from <ref>]
+ *
+ * bc-xl7n.282. Nine sessions left a parked, dirty main checkout by hand with `git
+ * worktree add`, each spelling the path and branch differently, some without a fetch, a
+ * hand `ln -s` that failed, none locked (bc-xl7n.278, bc-ip8t0.48, .69, .68, bc-xl7n.271,
+ * bc-ip8t0.64, bc-xl7n.272, .273, bc-ip8t0.7). The work is in lib/branch.js.
+ *
+ * Prints three lines: the worktree path, the branch, the sha it started from. A reused
+ * tree adds a fourth, saying whether a live session is in it.
+ *
+ * Exit codes: `0` created. `3` the bead already had a tree or branch, returned instead.
+ * `2` refused — bad usage, unknown workspace/bead, a stale or missing base, a path in the way.
+ *
+ * @grant write: creates a git worktree and branch for the bead and locks it — writes outside the checkout it is run from
+ */
+import '../lib/skillcall.js';
+import { loadConfig } from '../lib/config.js';
+import { Bd } from '../lib/bd.js';
+import { resolveSessionDir } from '../lib/session.js';
+import { mainCheckout } from '../lib/gitref.js';
+import { ensureBranch, slugify, Refused } from '../lib/branch.js';
+
+const argv = process.argv.slice(2);
+const has = (f) => argv.includes(f);
+const value = (...names) => {
+  for (const f of names) {
+    const inline = argv.find((a) => a.startsWith(`${f}=`));
+    if (inline) return inline.slice(f.length + 1);
+    const at = argv.indexOf(f);
+    if (at > -1) return argv[at + 1];
+  }
+  return undefined;
+};
+
+const USAGE = `usage: b7e-branch -w <workspace> -b <bead> [--slug <words>] [--from <ref>]
+
+Make the bead's own worktree, <main>/../<bead>-wt, on a new branch <bead>-<slug> from
+origin/main (fetched first), with node_modules and public/vendor ready and the tree locked
+with the calling pid. If the bead already has a worktree or branch, return that instead.
+
+  -w, --workspace <name>   which tracker (required)
+  -b, --bead <id>          the bead (required)
+  --slug <words>           the branch's suffix; default: the bead's title
+  --from <ref>             the base, instead of origin/main after a fetch
+
+exit 0 created, 3 reused, 2 refused`;
+
+if (has('--help') || has('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+function fail(msg) {
+  console.error(`b7e-branch: ${msg}`);
+  process.exit(2);
+}
+
+const wsName = value('-w', '--workspace');
+const beadId = value('-b', '--bead');
+if (!wsName) fail(`-w/--workspace is required\n${USAGE}`);
+if (!beadId) fail(`-b/--bead is required\n${USAGE}`);
+
+const cfg = loadConfig();
+const ws = cfg.workspaces.find((w) => w.name === wsName);
+if (!ws) fail(`no workspace named "${wsName}"\nconfigured workspaces: ${cfg.workspaces.map((w) => w.name).join(', ') || 'none'}`);
+
+const bd = new Bd({ bin: cfg.bdBin, actor: cfg.actor, sharedServer: cfg.sharedServer, me: cfg.me, accounts: cfg.accounts });
+let row;
+try {
+  row = await bd.show(ws, beadId);
+} catch (err) {
+  fail(`${ws.name} has no bead ${beadId}: ${String(err?.message || err).split('\n')[0]}`);
+}
+if (!row) fail(`${ws.name} has no bead ${beadId}`);
+
+let main;
+try {
+  main = await mainCheckout(resolveSessionDir(cfg, ws, row));
+} catch (err) {
+  fail(`could not resolve a checkout for ${ws.name}: ${String(err?.message || err).split('\n')[0]}`);
+}
+
+const slug = value('--slug') || slugify(row.title);
+let res;
+try {
+  res = await ensureBranch({ main, bead: beadId, slug, from: value('--from') || null, pid: process.ppid, cfg, workspace: ws.name });
+} catch (err) {
+  if (err instanceof Refused) fail(err.message);
+  throw err;
+}
+
+console.log(res.path);
+console.log(res.branch);
+console.log(res.sha);
+if (res.status === 'reused') console.log(`reused: ${res.live ? 'live — a session is in it (b7e-onbead)' : 'dead — an earlier attempt, no session in it'}`);
+process.exit(res.status === 'reused' ? 3 : 0);

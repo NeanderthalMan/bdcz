@@ -17,7 +17,7 @@
  * 2. **The advocate's controls are on its page**, built off a real-shaped `/api/work`:
  *    the capacity stepper, Pause or Resume, Reclaim, Forget attempts, Turn off, and the
  *    counts.
- * 3. **The doors.** The space picker opens Settings; the Config pill and the logo menu's
+ * 3. **The doors.** The ⚙ beside the space picker opens Settings; the Config pill and the logo menu's
  *    navigation rows are gone; every standalone page that is a Settings row links back to
  *    its page, and `/settings?p=…` hops to that page through the daemon's real hop table.
  */
@@ -32,6 +32,7 @@ const ROOT = path.join(HERE, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const PAGE = read('public/config.js');
 const ROUTE = read('public/hashroute.js');
+const PLACES = read('public/pages.js');
 
 const { spaceDetail } = await import(path.join(ROOT, 'lib', 'spaces.js'));
 const { viewHops } = await import(path.join(ROOT, 'lib', 'pagealias.js'));
@@ -132,6 +133,7 @@ async function draw(hash, { work = WORK, native = false } = {}) {
     },
   });
   vm.runInContext(ROUTE, ctx, { filename: 'hashroute.js' });
+  vm.runInContext(PLACES, ctx, { filename: 'pages.js' });
   vm.runInContext(PAGE, ctx, { filename: 'config.js' });
   for (let i = 0; i < 80; i += 1) await new Promise((r) => setImmediate(r));
   return nodes.space.innerHTML;
@@ -195,6 +197,19 @@ await check('Repos in this space draws the per-repo rows, and This space does no
   assert.ok(!(await draw('#config?p=space')).includes('class="space-repos"'), 'the repo rows leaked onto This space');
 });
 
+await check('each repo can set the branch its pull requests open into — bc-qzng7.8', async () => {
+  const repos = await draw('#config?p=repos');
+  for (const name of ['demo', 'other']) {
+    assert.ok(repos.includes(`class="repo-base" data-repo="${name}"`), `no base box for ${name}`);
+    assert.ok(repos.includes(`data-repo-base="set" data-repo="${name}"`), `no Set for ${name}`);
+    assert.ok(repos.includes(`data-repo-set="prBase" data-repo="${name}"`), `no Inherit for ${name}`);
+  }
+  assert.ok(repos.includes('Inherit (main)'), 'Inherit has to name the pr.base it falls back to');
+  // Every switch the server accepts per repo is a row here, and nothing more.
+  const { WORKSPACE_SETTINGS } = await import(path.join(ROOT, 'lib', 'spaces.js'));
+  for (const key of WORKSPACE_SETTINGS) assert.ok(repos.includes(`data-repo-set="${key}"`), `no row for ${key}`);
+});
+
 /* ------------------------------------------------------------------- the advocate */
 
 console.log('\nthe Advocate page');
@@ -232,10 +247,12 @@ await check('a paused advocate offers Resume, and a switched-off one only Turn o
 
 console.log('\nthe doors to Settings, and the ones that are gone');
 
-await check('the space picker’s first row opens Settings', async () => {
+await check('the ⚙ beside the space name opens Settings, and the picker lists spaces only', async () => {
+  // bc-qzng7.13: Settings left the picker's first row for a button of its own.
   const src = read('public/spacebar.js');
-  assert.ok(src.includes(`option(SETTINGS, '⚙ Settings', false)`), 'the picker has no Settings row');
-  assert.ok(/sel\.value === SETTINGS[\s\S]{0,80}openSettings\(\)/.test(src), 'the row does not open anything');
+  assert.ok(src.includes('id="space-settings"'), 'there is no ⚙ Settings button beside the picker');
+  assert.ok(src.includes(`'#space-settings').addEventListener('click', openSettings)`), 'the ⚙ button does not open anything');
+  assert.ok(!src.includes(`'⚙ Settings'`) && !src.includes('go:settings'), 'the picker still has a Settings row');
 });
 
 await check('the Config pill is gone from the row', async () => {

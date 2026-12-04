@@ -26,6 +26,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { loadSnapshot, filterIssues, formatTable, forJson } from '../lib/beadsnapshot.js';
 

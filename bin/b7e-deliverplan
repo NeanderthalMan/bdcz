@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+/**
+ * `b7e-deliverplan` — what `bin/deliver.js` would do for this checkout, without
+ * reading its source and without doing any of it.
+ *
+ *     b7e-deliverplan -w beadcause -b bc-xyz [--dir <worktree>] [--branch <remote>] [--base <b>] [--title <t>] [--json]
+ *
+ * Takes the arguments deliver.js takes for the same question. Prints the resolved repo
+ * and how, local branch -> remote branch, base, commits ahead, the push action (new /
+ * fast-forward / no-op / rejected — never a force), any existing PR (number, state,
+ * draft, whether its body is kept), the exact title it would set and whether that
+ * retitles an open PR, and whether the delivery ends on the merge queue or a card.
+ * bc-dgx7.214: nine sessions read deliver.js to learn these, and six restored a PR
+ * title afterwards. `lib/deliverplan.js` is the logic.
+ *
+ * Exit codes: `0` deliver.js would proceed. `1` it would refuse (the refusals are
+ * listed). `2` bad usage, unknown workspace, or no such bead.
+ *
+ * Read-only: git fetch/rev-parse and `gh pr view`; never pushes or edits.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import { loadConfig } from '../lib/config.js';
+import { Bd } from '../lib/bd.js';
+import { planFor, renderPlan } from '../lib/deliverplan.js';
+
+const USAGE = `usage: b7e-deliverplan -w <workspace> -b <bead> [--dir <worktree>] [--branch <remote-branch>] [--base <branch>] [--title <t>] [--json]
+  -w, --workspace <n>  which tracker <bead> lives in (required)
+  -b, --bead <id>      the bead being delivered (required)
+  --dir <path>         the checkout to plan for (default: cwd)
+  --branch <name>      the origin branch to push to, as deliver.js --branch
+  --base <branch>      the base, as deliver.js --base
+  --title <t>          the title, as deliver.js --title
+  --json               the machine-readable form
+  -h, --help           this text`;
+
+const fail = (msg, code) => {
+  console.error(`b7e-deliverplan: ${msg}`);
+  process.exit(code);
+};
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const val = (...names) => {
+  for (const n of names) {
+    const i = argv.indexOf(n);
+    if (i > -1) return argv[i + 1];
+  }
+  return undefined;
+};
+const wsName = val('-w', '--workspace');
+const beadId = val('-b', '--bead');
+if (!wsName || !beadId) fail(`-w/--workspace and -b/--bead are both required\n${USAGE}`, 2);
+
+const cfg = loadConfig();
+const ws = cfg.workspaces.find((w) => w.name === wsName);
+if (!ws) fail(`no such workspace "${wsName}" (have: ${cfg.workspaces.map((w) => w.name).join(', ')})`, 2);
+
+const bd = new Bd({ bin: cfg.bdBin, actor: cfg.actor, sharedServer: cfg.sharedServer, me: cfg.me, accounts: cfg.accounts });
+let bead;
+try {
+  bead = await bd.show(ws, beadId);
+} catch (err) {
+  fail(`could not read ${beadId} (${err.message.split('\n')[0]})`, 2);
+}
+if (!bead) fail(`${ws.name} has no bead ${beadId}`, 2);
+
+const plan = await planFor(val('--dir') || process.cwd(), {
+  cfg,
+  ws,
+  bead: { ...bead, id: bead.id || beadId },
+  base: val('--base'),
+  branch: val('--branch'),
+  title: val('--title', '-t'),
+});
+
+console.log(argv.includes('--json') ? JSON.stringify(plan, null, 2) : renderPlan(plan));
+process.exit(plan.wouldRun ? 0 : 1);

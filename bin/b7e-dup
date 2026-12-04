@@ -4,8 +4,8 @@
  * it covers the same defect, checked before the first edit rather than found by hand
  * after one.
  *
- *     b7e-dup -w loremia -b lm-k4n.9              rank the tracker against that bead
- *     b7e-dup -w loremia -b lm-k4n.9 --also beadcause   and a second tracker too
+ *     b7e-dup -w acme -b lm-k4n.9              rank the tracker against that bead
+ *     b7e-dup -w acme -b lm-k4n.9 --also beadcause   and a second tracker too
  *     b7e-dup -w beadcause --title "..."          rank against a title with no bead yet
  *     b7e-dup -w beadcause --title "..." --files lib/x.js,lib/y.js
  *     b7e-dup -w beadcause -b bc-x --json         one object per candidate
@@ -42,6 +42,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { resolveSessionDir } from '../lib/session.js';

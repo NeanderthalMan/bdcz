@@ -127,7 +127,7 @@ check('a write spreading to an agent lib/grants.js does not name is a failure', 
 });
 
 check('a writes:false agent holding a tracker write is a failure unless the exception says why', () => {
-  const [agents, of] = roster({ 'epic-advocate': { writes: false, allowedTools: ['Bash(bd create:*)'] } });
+  const [agents, of] = roster({ 'effort-advocate': { writes: false, allowedTools: ['Bash(bd create:*)'] } });
   const problems = grantProblems(agents, of);
   assert.ok(
     problems.some((p) => /writes: false/.test(p) && /bd create/.test(p)),

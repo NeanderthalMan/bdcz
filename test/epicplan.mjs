@@ -129,6 +129,9 @@ async function tick({
       // on every one of them before batchesFor gets its turn — polluting the exact
       // children-call assertions the plan-vs-mechanical-grouping cases make.
       flagFinishedEpics: false,
+      // The plan gate (bc-ar647.1) is on by default and has its own suite next to
+      // test/plandispatch.mjs; this one is about what an endorsed plan does.
+      planGate: false,
       ...overrides,
     },
   };
@@ -409,6 +412,17 @@ await check('done means every named bead closed, not merely absent from the queu
 await check('ungrouped ready work under a planned epic is what a re-entry is for', () => {
   const plan = validatePlan(planSpec([group('one', ['x-1.1'])]), { epic: 'x-1', children: null });
   assert.deepEqual(unplanned(plan, [bead('x-1.1'), bead('x-1.4'), bead('y-2.1')]).map((b) => b.id), ['x-1.4']);
+});
+
+await check('a ready grandchild named only in a sub-epic plan is not unplanned (bc-xl7n.241)', () => {
+  const plan = validatePlan(planSpec([group('one', ['x-1.1'])]), { epic: 'x-1', children: null });
+  const sub = { epic: 'x-1.8', groups: [{ beads: ['x-1.8.1', 'x-1.8.2'] }] };
+  const queue = [bead('x-1.1'), bead('x-1.8.1'), bead('x-1.8.2'), bead('x-1.8.3')];
+  assert.deepEqual(unplanned(plan, queue, null, null, [sub]).map((b) => b.id), ['x-1.8.3'], 'only the bead no plan names stays loose');
+  assert.deepEqual(unplanned(plan, queue.slice(0, 3), null, null, [sub]), [], 'both grandchildren are spoken for');
+  assert.equal(unplanned(plan, queue.slice(0, 3)).length, 2, 'without the sub-plan they are loose, as before');
+  // A plan whose epic is not under this one speaks for nothing here.
+  assert.equal(unplanned(plan, queue.slice(0, 3), null, null, [{ epic: 'y-9', groups: [{ beads: ['x-1.8.1'] }] }]).length, 2);
 });
 
 await check('a sub-epic held by its own children is not loose work (bc-xl7n.204)', () => {

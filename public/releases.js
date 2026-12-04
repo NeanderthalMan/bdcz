@@ -393,7 +393,7 @@
   const deploys = () => state.deploys?.deploys || [];
   const liveDeploys = () => deploys().filter((r) => LIVE.has(r.status));
 
-  /** How a record says which repo it is of — `beadcause`, or `northwind · atrium-service`. */
+  /** How a record says which repo it is of — `beadcause`, or `globex · atrium-service`. */
   const whereOf = (x) => (x?.repoName ? `${x.workspace} · ${x.repoName}` : x?.workspace || x?.key || '');
 
   /**
@@ -847,7 +847,7 @@
       });
     }
 
-    if (!token) {
+    if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
       out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
       return;
     }

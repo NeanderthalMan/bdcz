@@ -5,7 +5,8 @@
  *
  *   beadcause-capa -w beadcause                     the register, worst first
  *   beadcause-capa -w beadcause --owed              incidents that breached and have no record
- *   beadcause-capa -w beadcause --owed --file       raise the ones that are owed
+ *   beadcause-capa -w beadcause --owed --file       raise the ones that are owed (the daemon's
+ *                                                   sweep does this hourly — lib/incidentsweep.js)
  *   beadcause-capa -w beadcause --raise bc-x        raise one by hand, from any bead
  *   beadcause-capa -w beadcause --raise bc-x --file --days 30
  *   beadcause-capa -w beadcause --checks            effectiveness checks, soonest due first
@@ -31,7 +32,6 @@ import {
   CHECK_LABEL,
   checksOverdue,
   dueOn,
-  effectivenessBead,
   forcedCloses,
   NONCONFORMITY_LABEL,
   nonconformitiesOwed,
@@ -43,7 +43,7 @@ import {
   SECTIONS,
 } from '../lib/capa.js';
 import { loadConfig } from '../lib/config.js';
-import { beadToIssue } from '../lib/filing.js';
+import { breachRequirement, fileNonconformity } from '../lib/incidentsweep.js';
 import { humanMinutes, INCIDENT_LABEL, register as incidentRegister } from '../lib/incident.js';
 
 function arg(...names) {
@@ -90,7 +90,7 @@ if (has('--sections')) {
   process.exit(0);
 }
 
-const rows = await bd.listLabelAny(ws, NONCONFORMITY_LABEL);
+const rows = await bd.listLabelAny(ws, NONCONFORMITY_LABEL, { deferred: true });
 const records = register(rows, { now });
 const raisedAt = new Map(rows.map((r) => [r.id, Date.parse(r.created_at)]));
 
@@ -196,14 +196,7 @@ async function owed() {
     console.log('\n--file raises them, each with its dated effectiveness check.');
     return;
   }
-  for (const c of list) {
-    const which = c.ackMet === false && c.resolveMet === false ? 'acknowledgement and resolution' : c.ackMet === false ? 'acknowledgement' : 'resolution';
-    await file({
-      source: c.id,
-      title: c.title,
-      requirement: `the ${c.severity} ${which} commitment — stated before the incident and missed`,
-    });
-  }
+  for (const c of list) await file({ source: c.id, title: c.title, requirement: breachRequirement(c) });
 }
 
 /* ------------------------------------------------------------- raising one by hand */
@@ -235,61 +228,15 @@ async function raise() {
  */
 async function file({ source, title, requirement }) {
   const due = dueOn({ from: now, days: Number(arg('--days')) || undefined });
-  const bead = nonconformityBead({ source, title, requirement, due });
   if (!doFile) {
+    const bead = nonconformityBead({ source, title, requirement, due });
     console.log(`${bead.title}\n\n${bead.description}\n\n--file files it, with its check.`);
     return;
   }
-
-  let ncId = '';
-  try {
-    ncId = await bd.create(ws, beadToIssue(bead, { from: source }), { actor: cfg.actor });
-    console.log(`raised ${ncId} — ${bead.title}`);
-  } catch (err) {
-    console.error(`could not raise the record for ${source}: ${String(err.message).split('\n')[0]}`);
-    process.exitCode = 2;
-    return;
-  }
-
-  const check = effectivenessBead({ nonconformity: ncId, title, due });
-  let checkId = '';
-  try {
-    checkId = await bd.create(ws, beadToIssue(check, { from: ncId }), { actor: cfg.actor });
-    console.log(`  check ${checkId} — due ${due}`);
-  } catch (err) {
-    console.error(`  ${ncId} HAS NO EFFECTIVENESS CHECK: ${String(err.message).split('\n')[0]}`);
-    console.error('  nothing is holding that record closed. File one by hand before it is forgotten.');
-    process.exitCode = 2;
-    return;
-  }
-
-  try {
-    await bd.addDep(ws, ncId, checkId);
-    console.log(`  ${ncId} is blocked by ${checkId} — it cannot close until the check is answered`);
-  } catch (err) {
-    console.error(`  ${checkId} DOES NOT BLOCK ${ncId}: ${String(err.message).split('\n')[0]}`);
-    console.error(`  run: bd dep add ${ncId} ${checkId} — until then the record can close unchecked`);
-    process.exitCode = 2;
-  }
-
-  // Both beads are filed held — `beadToIssue` marks anything an agent filed unendorsed —
-  // which is the review's argument in lib/incident.js and applies here word for word.
-  //
-  // Deferred until the day it is due, which is what makes the date real rather than
-  // decorative: it is out of every queue until then and arrives on the date. A deferred
-  // bead is still not closed, so it goes on blocking the record throughout.
-  try {
-    await bd.run(ws, ['defer', checkId, '--until', due], { retries: 3 });
-    console.log(`  ${checkId} is deferred until ${due} — it comes back on its own date`);
-  } catch (err) {
-    console.error(`  could not defer ${checkId} to ${due}: ${String(err.message).split('\n')[0]} (the label still carries the date)`);
-  }
-
-  try {
-    await bd.appendNotes(ws, ncId, `Effectiveness check: ${checkId}, due ${due}.`);
-  } catch {
-    /* the label and the edge both carry it; the note is a convenience */
-  }
+  // The writes are lib/incidentsweep.js's, shared with the daemon's sweep (bc-ip8t0.18), so
+  // a record raised here and one the timer raises are the same three writes in the same order.
+  const out = await fileNonconformity({ bd, ws, actor: cfg.actor, source, title, requirement, now, days: arg('--days'), log: console });
+  if (out.problems.length) process.exitCode = 2;
 }
 
 /* ---------------------------------------------- the other kind, in its own section */

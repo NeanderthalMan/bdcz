@@ -187,6 +187,14 @@
     // that answer lands, and the `/releases` document, which is the address a phone's
     // home screen holds and has no shell boot behind it at all.
     { id: 'releases', paths: ['/api/queues'], holdOnly: true },
+    // The Efforts pane (bc-kaxkj), a Work details pane — after Releases, because Work's
+    // health line reaches it the way it reaches the console and Releases. No paths, for
+    // Config's reason in a different key: the answer is per person picked and per space,
+    // so a warm copy would be the wrong one as often as the right one — and the cost it
+    // would save is already held server-side, where `/api/efforts` reads the same
+    // thirty-second chronicle `/api/dockets` keeps. An empty entry costs the sequential
+    // warm nothing, so it does not delay the inbox behind it.
+    { id: 'efforts', paths: [] },
     // The ledger (bc-nib3.2) is here in the row's order — after Work's three since
     // bc-qzng7.3, because the Work pill sits before Beads and its health line, strips
     // and details panes draw from `/api/prs`, `/api/work` and `/api/queues` and is the one view that warms

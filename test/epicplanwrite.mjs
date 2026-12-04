@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `beadcause-epicplan` — the door an Epic Advocate can walk through without a `node`
+ * `beadcause-epicplan` — the door an Effort Advocate can walk through without a `node`
  * grant. bin/beadcause-epicplan and bin/plan.js.
  *
  *     npm test
@@ -50,7 +50,7 @@ const check = (name, fn) => {
   }
 };
 
-console.log('\nbeadcause-epicplan — the wrapper an Epic Advocate can actually run\n');
+console.log('\nbeadcause-epicplan — the wrapper an Effort Advocate can actually run\n');
 
 const WHY =
   'The description names both files and the check, and the change is one edit to each — ' +
@@ -132,7 +132,7 @@ const resetWorld = () =>
     })
   );
 
-/** Run bin/beadcause-epicplan with YAML on stdin, exactly as the Epic Advocate would. Never throws. */
+/** Run bin/beadcause-epicplan with YAML on stdin, exactly as the Effort Advocate would. Never throws. */
 function epicPlan(yaml, argv = ['-w', 'alpha', '-b', 'zz-1']) {
   resetWorld();
   fs.writeFileSync(BD_LOG, '');

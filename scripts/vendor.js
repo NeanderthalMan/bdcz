@@ -41,24 +41,49 @@ fs.mkdirSync(out, { recursive: true });
 
 /** `.claude/worktrees/<name>` — three levels down from the main checkout, not four. */
 const WORKTREES = `${path.sep}.claude${path.sep}worktrees${path.sep}`;
-const inWorktree = (root + path.sep).includes(WORKTREES);
+
+/**
+ * The checkout a worktree *beside* the main one belongs to, from its `.git` file — the
+ * studio box's `../beadcause-wt-<bead>` layout (bc-lca3m.6). The same rule as
+ * `lib/borrow.js`'s `siblingMainOf`, restated because this file imports nothing: a linked
+ * worktree's `.git` says `gitdir: <main>/.git/worktrees/<name>`, and only a worktree whose
+ * directory sits next to `<main>` counts, so router candidates and `$TMPDIR` trees keep
+ * copying exactly as before.
+ */
+function siblingMain() {
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(path.join(root, '.git'), 'utf8'));
+    if (!m) return null;
+    const gitdir = path.resolve(root, m[1]);
+    if (path.basename(path.dirname(gitdir)) !== 'worktrees') return null;
+    const common = path.dirname(path.dirname(gitdir));
+    if (path.basename(common) !== '.git') return null;
+    const main = path.dirname(common);
+    return main !== path.resolve(root) && path.dirname(main) === path.dirname(path.resolve(root)) ? main + path.sep : null;
+  } catch {
+    return null; // no .git file — the main checkout, or a tree that is not a worktree
+  }
+}
 
 /**
  * The main checkout this worktree hangs off, or null in the main checkout itself.
  *
- * Everything before `/.claude/worktrees/`, which is where the borrowed `node_modules`
- * already points and where the seven bundles below are borrowed from.
+ * Everything before `/.claude/worktrees/`, or the sibling checkout `siblingMain` names —
+ * which is where the borrowed `node_modules` already points and where the seven bundles
+ * below are borrowed from.
  */
-const mainCheckout = inWorktree ? (root + path.sep).slice(0, (root + path.sep).indexOf(WORKTREES)) : null;
+const marked = root + path.sep;
+const mainCheckout = marked.includes(WORKTREES) ? marked.slice(0, marked.indexOf(WORKTREES)) : siblingMain();
+const inWorktree = mainCheckout !== null;
 
 /**
- * How far up `public/vendor/<file>` sits from the checkout that owns it: vendor, public,
- * <name>, worktrees, .claude — five. Relative rather than absolute on purpose. Retirement
- * *moves* the worktree to `.claude/worktrees-retired/<name>`, which is the same depth, so
- * a relative link goes on resolving where an absolute one would only have looked like it
- * did; and it survives the main checkout being renamed or moved as a whole.
+ * Each link is relative — `../../../../../public/vendor/<file>` under `.claude/worktrees/`,
+ * `../../../beadcause/public/vendor/<file>` beside it. Relative rather than absolute on
+ * purpose. Retirement *moves* the worktree to `.claude/worktrees-retired/<name>`, which is
+ * the same depth, so a relative link goes on resolving where an absolute one would only
+ * have looked like it did; and it survives the main checkout being renamed or moved as a whole.
  */
-const UP_TO_MAIN = path.join('..', '..', '..', '..', '..');
+const linkTo = (to) => path.relative(out, path.join(mainCheckout, 'public', 'vendor', to));
 
 /**
  * Borrow one bundle from the main checkout, replacing whatever is there.
@@ -73,7 +98,7 @@ function borrowBundle(to) {
   // rmSync rather than an existence test: what is there may be a copy from before this
   // change, a stale link, or nothing, and symlinkSync refuses to overwrite any of them.
   fs.rmSync(dest, { force: true });
-  fs.symlinkSync(path.join(UP_TO_MAIN, 'public', 'vendor', to), dest);
+  fs.symlinkSync(linkTo(to), dest);
   return true;
 }
 
@@ -93,12 +118,13 @@ function borrowBundle(to) {
  */
 function borrowAdvice() {
   if (!inWorktree) return null;
-  const link = 'rm -rf node_modules && ln -s ../../../node_modules node_modules';
+  const rel = path.relative(root, path.join(mainCheckout, 'node_modules'));
+  const link = `rm -rf node_modules && ln -s ${rel} node_modules`;
   let st;
   try {
     st = fs.lstatSync(path.join(root, 'node_modules'));
   } catch {
-    return `[vendor] this is a worktree — borrow the main checkout's tree instead of installing one:\n         ln -s ../../../node_modules node_modules`;
+    return `[vendor] this is a worktree — borrow the main checkout's tree instead of installing one:\n         ln -s ${rel} node_modules`;
   }
   if (st.isSymbolicLink()) return null; // borrowed, which is the whole idea
   if (!st.isDirectory()) return null;

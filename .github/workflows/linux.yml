@@ -1,0 +1,79 @@
+# The suite on Linux (bc-obucr.7), run only when somebody asks for it.
+#
+# bc-obucr made the daemon run on a Linux server: tmux for agent windows, systemd for the
+# service, no osascript. This job is the hosted way to ask "does the tree still agree on
+# Linux?". It used to be a `test-linux` job inside test.yml, on `push: main`.
+#
+# **Out of the normal CI, on purpose (Adam, 2026-11-14).** Nothing triggers this file but
+# `workflow_dispatch`: no `pull_request`, no `merge_group`, no `push`, no `schedule`. Two
+# reasons, both measured rather than guessed:
+#
+# - It can only run on hosted minutes (there is no Linux self-hosted runner), and when the
+#   bill fails every hosted job is refused unstarted (bc-hkval, bc-r7pv2). A refused job
+#   is a failed check.
+# - lib/redbase.js holds the whole merge queue on any failed check on `main`'s tip. While
+#   this job ran on `push: main` a job that never started froze every merge until a local
+#   gate stood in (bc-w5ndx, bc-xl7n.222, bc-xl7n.226).
+#
+# So this is a separate workflow, not a job in test.yml that an `if:` switches off: a
+# dispatch of `test` (the Mac whole roster) never drags this in, and nothing here can turn
+# a pull request or `main` red on its own. **Dispatch it on a branch, not on `main`**:
+# a red run on `main`'s tip is still a failed check there, and the red-base hold counts it
+# until the next merge moves the tip.
+#
+#     gh workflow run linux.yml --ref <branch>
+#
+# The everyday Linux answer does not need GitHub at all: `bin/b7e-linux --all` runs the
+# same roster, with the same packages (lib/linux.js PACKAGES), in Docker on the Mac.
+#
+# **Packages.** The suites exercise tools the daemon shells out to by absolute path or
+# name, and a stock runner lacks some: tmux (the tmux backend), zsh (`/bin/zsh` is where
+# dispatch and the console spawn claude), expect (test/canonline's tty harness is skipped
+# here, but other suites use it), lsof (stale git lock detection). jq is there.
+#
+# **Platform-skips, each with its reason, live in the suites themselves** and print
+# `skipped: <why>`; nothing is listed in this file. `test/browse.mjs` is left out as it is
+# on the Mac job (bc-i6d5d): it drives headless Chrome, which is not what this job is for.
+name: linux
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-linux:
+    name: test-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # test/landedcheck.mjs reads this repo's own history.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install what the suites shell out to
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tmux zsh expect lsof jq
+
+      - name: Give the runner a git identity
+        run: |
+          git config --global user.name "beadcause ci"
+          git config --global user.email "ci@beadcause.invalid"
+
+      # An empty workspace is all the router suites' daemon scan needs (see test.yml).
+      - name: Give the runner a beads workspace to serve
+        run: mkdir -p "$HOME/beads/ci/.beads"
+
+      - run: npm ci
+
+      - name: Run the suite, no-bail
+        run: |
+          node bin/b7e-shard --index 0 --total 1 > slice.txt
+          grep -vx 'test/browse.mjs' slice.txt > slice.kept || true
+          ONLY_ARGS=$(sed 's/^/--only=/' slice.kept | tr '\n' ' ')
+          node bin/b7e-gate --jobs 4 $ONLY_ARGS

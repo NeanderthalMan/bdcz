@@ -47,6 +47,9 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { EvalFailure } from '../helpers.mjs';
+// The pool is the one `npm run evals -- --arm` runs reps with (bc-lca3m.3). This study's arms
+// stay its own: they vary one call's answer format inside one tree, not the harness tree.
+import { pool } from '../arms.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..', '..');
@@ -161,9 +164,16 @@ export function liveCases(n, dirs = [ROOT]) {
  * measuring instrument, not a mode production should grow. The rewrite is checked — a
  * command it could not rewrite is a throw, not a judge that quietly kept its tools.
  */
-function tappedSpawn(tap) {
+export function withModelFlag(command, model) {
+  if (!model) return command;
+  const bare = command.replace(/ --model (?:'[^']*'|\S+)/, '');
+  if (!bare.includes('exec claude -p ')) throw new Error('evals/judges/samejob: could not set the model');
+  return bare.replace('exec claude -p ', `exec claude -p --model '${String(model).replace(/'/g, `'\\''`)}' `);
+}
+
+function tappedSpawn(tap, model = null) {
   return (cmd, args, opts) => {
-    const command = String(args[1]);
+    const command = withModelFlag(String(args[1]), model);
     const stripped = command.includes('--tools ')
       ? command.replace(/--tools '[^']*'/, "--tools ''")
       : command.replace('--strict-mcp-config ', "--strict-mcp-config --tools '' ");
@@ -215,7 +225,7 @@ function yamlOnly(raw) {
   }
 }
 
-export async function judgeOnce(c, arm) {
+export async function judgeOnce(c, arm, model = null) {
   const tap = { cost: 0, turns: null, structured: false, timedOut: false };
   let raw = '';
   const warns = [];
@@ -226,7 +236,7 @@ export async function judgeOnce(c, arm) {
     structured: arm !== 'fenced',
     onWarn: (m) => warns.push(m),
     runImpl: async (opts) => {
-      const o = { ...opts, spawnImpl: tappedSpawn(tap) };
+      const o = { ...opts, spawnImpl: tappedSpawn(tap, model) };
       if (arm === 'schema-free') {
         o.jsonSchema = {
           ...opts.jsonSchema,
@@ -264,19 +274,6 @@ export async function judgeOnce(c, arm) {
 
 /* --------------------------------------------------------------------------- the study */
 
-async function pool(tasks, width) {
-  const results = [];
-  let next = 0;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const i = next++;
-      results[i] = await tasks[i]();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(width, tasks.length) }, worker));
-  return results;
-}
-
 export function summarise(runs) {
   const by = {};
   for (const arm of ARMS) {
@@ -306,10 +303,10 @@ export function summarise(runs) {
   return by;
 }
 
-export async function study({ cases, reps = 3, arms = ARMS, width = 3, out = null, log = console.log } = {}) {
+export async function study({ cases, reps = 3, arms = ARMS, width = 3, out = null, log = console.log, model = null } = {}) {
   const tasks = [];
   for (let rep = 0; rep < reps; rep++) {
-    for (const c of cases) for (const arm of arms) tasks.push(() => judgeOnce(c, arm).then((r) => ({ ...r, rep })));
+    for (const c of cases) for (const arm of arms) tasks.push(() => judgeOnce(c, arm, model).then((r) => ({ ...r, rep })));
   }
   log(`samejob judge study: ${cases.length} cases x ${arms.length} arms x ${reps} reps = ${tasks.length} runs, ${width} at a time`);
   const runs = await pool(
@@ -339,13 +336,15 @@ export function verdictOf(summary) {
 const loadPairs = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'samejob-pairs.json'), 'utf8'));
 
 /** The harness's entry: the pilot, so `--tag slow` costs nine runs and not a hundred and eighty. */
-// `--model` is not honoured: the judge runs on whatever the foundation says, as in production.
-export async function run() {
+// `--model` is honoured (bc-lca3m.33); with none, the judge runs on whatever the foundation
+// says, as in production. An amended foundation model is overridden too: a sweep is asking
+// what each model does, not what production would pick.
+export async function run({ model = null } = {}) {
   const cases = pilotCases(corpusCases(loadPairs()));
-  const { summary } = await study({ cases, reps: 1, log: () => {} });
+  const { summary } = await study({ cases, reps: 1, log: () => {}, model });
   const v = verdictOf(summary);
   if (!v.pass) throw new EvalFailure(`${v.why}\n${JSON.stringify(summary, null, 2)}`);
-  return v.why;
+  return `${v.why} (model: ${model || 'foundation default'})`;
 }
 
 /** Two positives and a negative — enough to see the bill and whether each arm answers at all. */
@@ -383,7 +382,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       .map((r) => (byName.has(r.case) ? score(r, byName.get(r.case)) : r));
     summary = summarise(runs);
   } else {
-    ({ summary } = await study({ cases, reps, width, out }));
+    ({ summary } = await study({ cases, reps, width, out, model: opt('--model', null) }));
   }
   console.log('\nper arm:');
   console.table(summary);

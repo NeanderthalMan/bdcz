@@ -42,6 +42,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import {
   REPO_ROOT,
@@ -116,12 +117,17 @@ if (!changedFiles.length) {
   await leave(0);
 }
 
-const { results, unmatched, suites, manifests } = findAffected(ROOT, changedFiles);
+const { results, unmatched, outOfReach, suites, manifests } = findAffected(ROOT, changedFiles);
 
 // Said out loud, on stderr, every time — a narrowed list is only trustworthy if the
 // reason it is short is visible at the point it is read. bc-xlz32.7.
 for (const file of manifests) {
   console.error(dim(`${file} is a @manifest — suites that merely import it are not selected, only ones that name it`));
+}
+// bc-w75jm: placed, but in a tree no suite executes (android/). Not a reason for the
+// whole roster, which could not test it either.
+for (const file of outOfReach) {
+  console.error(dim(`${file} is out of the suite's reach — no suite executes it, and none names it`));
 }
 
 if (JSON_MODE) {
@@ -131,7 +137,7 @@ if (JSON_MODE) {
     for (const m of found ? found.matches : []) reasons[m.suite] = m.reasons;
     console.log(JSON.stringify({ file, suites: found ? found.matches.map((m) => m.suite) : [], reasons }));
   }
-  console.log(JSON.stringify({ summary: true, suites, unmatchedFiles: unmatched }));
+  console.log(JSON.stringify({ summary: true, suites, unmatchedFiles: unmatched, outOfReachFiles: outOfReach }));
   await leave(unmatched.length ? 1 : 0);
 }
 

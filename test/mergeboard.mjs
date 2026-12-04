@@ -116,6 +116,14 @@ await check('orphans share their workspace numbering, and workspaces count separ
   assert.deepEqual(orphan, { 'x-1': 1, 'y-1': 1 });
 });
 
+await check('a P0 merge-bead is numbered first, and carries front — bc-7uw3j', () => {
+  const card = { workspace: 'beadcause', key: 'beadcause', repo: 'n/beadcause', prs: [] };
+  const m = (id, n, priority) => ({ ...merge('beadcause', id, n), priority });
+  const out = queues({ repos: [card] }, { merges: [m('bc-a', 1, 1), m('bc-b', 2, 1), m('bc-c', 3, 0)], deploys: [], ledger: {} });
+  const got = Object.fromEntries(out.repos[0].merge.map((e) => [e.mergeBead, [e.position, e.front]]));
+  assert.deepEqual(got, { 'bc-c': [1, true], 'bc-a': [2, false], 'bc-b': [3, false] });
+});
+
 console.log('\nthe wiring');
 
 // index.html is the only document since public/monitor.html was deleted (bc-l75v7).
@@ -143,6 +151,19 @@ await check('/api/queues carries the base readings', () => {
   const src = read('lib/server.js');
   assert.ok(src.includes('bases: [...baseReadings.values()]'), 'the route does not send them');
   assert.ok(src.includes('baseReadings.set(memo, baseReading('), 'checkBase does not record them');
+});
+
+await check('/api/queues carries the pause, and the board can pause, resume and move a row — bc-7uw3j', () => {
+  const src = read('lib/server.js');
+  assert.ok(src.includes('mergePause: mergePauseState()'), 'the route does not send the pause');
+  for (const route of ["'/api/mergequeue/pause'", "'/api/mergequeue/resume'", "'/api/mergequeue/front'"]) {
+    assert.ok(src.includes(route), `${route} is missing`);
+  }
+  assert.match(src, /if \(paused\.paused\) return \{ ok: true, idle: true, paused: true/, 'runMergeQueueFor does not hold while paused');
+  const ui = read('public/mergeboard.js');
+  for (const path of ['/api/mergequeue/pause', '/api/mergequeue/resume', '/api/mergequeue/front']) {
+    assert.ok(ui.includes(path), `the board never posts ${path}`);
+  }
 });
 
 console.log(failures ? `\n\x1b[31m${ran - failures}/${ran} checks passed\x1b[0m` : `\n\x1b[32mall ${ran} checks passed\x1b[0m`);

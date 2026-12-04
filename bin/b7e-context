@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+/**
+ * `b7e-context` — one command assembles a session's opening context: everything a
+ * session working a bead needs before its first edit, composed by code rather than
+ * hand-assembled per session.
+ *
+ *     b7e-context -w beadcause -b bc-dgx7.3
+ *     b7e-context bc-dgx7.3 -w beadcause            the bead may also be the bare argument
+ *     b7e-context -w beadcause -b bc-dgx7.3 --json
+ *     b7e-context -w beadcause -b bc-dgx7.3 --out <dir>   where long text is written
+ *
+ * bc-dgx7.3, the skill the whole bc-dgx7 epic was aimed at, with sp-xae (another workspace's audit
+ * of the same thing, folded in) as its evidence: twelve sessions opened with some subset
+ * of `bd show`, `bd comments`, `beadcause-memory debriefs`, `beadcause-memory notes` and
+ * `bd show` on a parent or dependency, two to four calls in a different order each time.
+ * Some took 150 lines of the notes index to find one key, one ran `recall` bare into a
+ * 43.5KB file, and one pasted a 664KB hard-wrapped CSV comment into its own transcript.
+ *
+ * It is `b7e-orient`'s report (lib/orient.js) plus what a session still fetched by hand
+ * after orienting — dependencies and what they say, what waits on it, the files it
+ * expects to touch and who else is changing them, earlier branches and pull requests,
+ * where `origin/main` is, and the repo's notes chosen for this bead — with any text too
+ * long to print written verbatim to a file and summarised instead. lib/context.js has
+ * the design; this file is the argv parsing around it.
+ *
+ * Read-only in the same construction sense as b7e-orient, b7e-prior and b7e-siblings,
+ * whose readers it composes: it spawns `bd show`, `bd export` and `bd comments`, reads
+ * git refs and worktrees, asks `gh` for pull requests, and writes nothing except the
+ * spilled copies of long text under `os.tmpdir()` (or `--out`), never inside a repo and
+ * never through `bd` — the same allowance b7e-show has. Its occasion is the first call
+ * of every session and any later moment a session needs the picture again, which is
+ * exactly when `dispatch` needs it callable without a prompt.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import { loadConfig } from '../lib/config.js';
+import { Bd } from '../lib/bd.js';
+import { OrientError } from '../lib/orient.js';
+import { gatherContext, renderContext, contextJson, defaultSpillDir, SPILL_LINES, SPILL_BYTES } from '../lib/context.js';
+
+const argv = process.argv.slice(2);
+const has = (f) => argv.includes(f);
+const VALUED = ['-w', '--workspace', '-b', '--bead', '--out', '--agent'];
+const value = (...names) => {
+  for (const f of names) {
+    const inline = argv.find((a) => a.startsWith(`${f}=`));
+    if (inline) return inline.slice(f.length + 1);
+    const at = argv.indexOf(f);
+    if (at > -1) return argv[at + 1];
+  }
+  return undefined;
+};
+const positional = argv.filter((a, i) => !a.startsWith('-') && !VALUED.includes(argv[i - 1]));
+
+const USAGE = `usage: b7e-context -w <workspace> -b <bead> [--json] [--out <dir>] [--agent <name>]
+       b7e-context <bead> -w <workspace> ...
+
+Everything a session opening on a bead needs, in one report: whether the repo has a
+CLAUDE.md; the bead (fields, description, notes, acceptance) and its comment thread;
+what it depends on and what those say; what depends on it; its parent and open
+siblings; the epic plan group naming it; the files it expects to touch and any other
+live worktree changing them; earlier branches, commits and pull requests naming it,
+and where origin/main is; earlier runs' debriefs; and this repo's notes chosen for it.
+
+Any comment, description or notes field over ${SPILL_LINES} lines or ${SPILL_BYTES} bytes is written
+verbatim to a file and summarised (lines, bytes, table shape, date span) instead.
+
+  -w, --workspace <name>   which tracker (required; one of the configured workspaces)
+  -b, --bead <id>          the bead (or give it as the bare argument)
+  --json                   the machine-readable form instead of the printed report
+  --out <dir>              where long text is written (default: <tmp>/b7e-context/<bead>)
+  --agent <name>           whose notes to choose from (default: worker)`;
+
+function fail(msg, code = 2) {
+  console.error(`b7e-context: ${msg}`);
+  process.exit(code);
+}
+
+if (has('--help') || has('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const wsName = value('-w', '--workspace');
+const beadId = value('-b', '--bead') || positional[0];
+const JSON_MODE = has('--json');
+
+if (!wsName) fail(`-w/--workspace is required\n${USAGE}`);
+if (!beadId) fail(`a bead is required (-b <id>, or the bare argument)\n${USAGE}`);
+
+const cfg = loadConfig();
+const ws = cfg.workspaces.find((w) => w.name === wsName);
+if (!ws) {
+  fail(`no workspace named "${wsName}"\nconfigured workspaces: ${cfg.workspaces.map((w) => w.name).join(', ') || 'none'}`, 4);
+}
+
+const bd = new Bd({ bin: cfg.bdBin, actor: cfg.actor, sharedServer: cfg.sharedServer, me: cfg.me, accounts: cfg.accounts });
+
+let c;
+try {
+  c = await gatherContext({
+    cfg,
+    ws,
+    bd,
+    beadId,
+    spillDir: value('--out') || defaultSpillDir(beadId),
+    agent: value('--agent') || 'worker',
+  });
+} catch (err) {
+  if (err instanceof OrientError) fail(err.message, err.code);
+  throw err;
+}
+
+// Falling off the end with `process.exitCode` rather than `process.exit(0)`, so a report
+// written to a pipe is flushed whole (bc-dgx7.45, bc-dgx7.53 — see bin/b7e-orient).
+console.log(JSON_MODE ? JSON.stringify(contextJson(c), null, 2) : renderContext(c));
+process.exitCode = 0;

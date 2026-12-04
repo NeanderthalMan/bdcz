@@ -53,7 +53,7 @@ process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
 const { ADVOCATE_LABEL, advocacyOn, advocateSession, OPENING_TTL_MS, PAUSED_LABEL, WAITING_OPEN, WAITING_CLOSE } =
-  await import(LIB('epicadvocate.js'));
+  await import(LIB('effortadvocate.js'));
 
 let failures = 0;
 let ran = 0;
@@ -125,7 +125,7 @@ check('opening lapses, so a launch that died gives the button back', () => {
 
 /**
  * `advocate` alone was a boolean wearing a session's clothes, and the steady state of a
- * correctly-advocated epic was `null` — an Epic Advocate takes a turn and exits, so between
+ * correctly-advocated epic was `null` — an Effort Advocate takes a turn and exits, so between
  * turns there is nothing running to find and the card drew the offer to assign it. These
  * cases are the six fields that make "assigned and idle" a state the card can say.
  */
@@ -237,19 +237,19 @@ check('the launch door and the card read the same rule', () => {
   // would re-argue every three hours for ever.
   const stamp = route.indexOf(`bd.addLabel(ws, id, ADVOCATE_LABEL)`);
   assert.ok(stamp > 0, 'the button no longer records the assignment — this is bc-r2b5.1 regressing');
-  assert.ok(route.indexOf('await openEpicAdvocateSession(') < stamp, 'the assignment is recorded after the window is up');
+  assert.ok(route.indexOf('await openEffortAdvocateSession(') < stamp, 'the assignment is recorded after the window is up');
 });
 
 check('and so does the other door, through the same record', () => {
   // bc-goo.15 gave this a second caller: lib/reenter.js's sweep re-opens the advocate on
   // child events, from the advocate tick. The record of "a window is on its way up" is
-  // module state in lib/epicadvocate.js rather than a `Map` in lib/server.js for exactly
+  // module state in lib/effortadvocate.js rather than a `Map` in lib/server.js for exactly
   // that reason — a card that showed "opening" for the button's launch and re-offered the
   // button for the sweep's would be offering a control whose only outcome is a 409.
   const adv = read('lib', 'advocate.js');
   assert.match(adv, /rememberAdvocateOpened\(`\$\{a\.name\}\/\$\{epic\.id\}`\)/, 'the sweep forgets its own launch');
   assert.match(adv, /advocateSession\(sessions, epic\.id, \{ openedAt: openedRecently\(/, 'and it refuses a second one by the same rule');
-  const epicadv = read('lib', 'epicadvocate.js');
+  const epicadv = read('lib', 'effortadvocate.js');
   assert.match(epicadv, /const OPENED = new Map\(\)/, 'the record has moved back into one importer');
 });
 

@@ -840,21 +840,25 @@ obvious alternative and it is much more expensive than it looks: 938 beads in `b
 alone on 2026-08-14, 97KB of `{id,title}` JSON, times nine workspaces, on every 25-second
 poll, to answer a question that is asked for about four seconds a week.
 
-### Beadepic — the word on the screen for a bead epic
+### Effort — the word on the screen for a bead epic
 
 A work workspace with JIRA on puts two different things called *epic* on one phone: the
 bead of type `epic` that beadcause files for each ticket assigned to you (and every other
 bead epic on the board), and JIRA's own **Epic** issue type, which a ticket may *be* or
 may sit under. Two things called epic on the same card is how somebody approves the
-wrong one. So the screen says **beadepic** for the bead kind — `My Beadepics`, *Start a
-beadepic*, *Beadepics assigned to you*, the monitor's cards, the docket index — and
-leaves the bare word to JIRA, where the ticket card's type pill still reads `Epic` for a
-JIRA epic (bc-6s383).
+wrong one. So the screen says **effort** for the bead kind — `My Efforts`, *Start an
+effort*, the Work view's headings, the monitor's cards, the docket index — and leaves the
+bare word to JIRA, where the ticket card's type pill still reads `Epic` for a JIRA epic.
+
+For a while the screen said *beadepic* instead (bc-6s383). bc-yjekg.2 replaced it with
+effort in every visible string and bc-ip8t0.10 caught the monitor's cards, which had kept
+the old word; if you meet *beadepic* in an older doc or bead, it is the same thing. The
+[glossary](navigating.md#the-glossary) says so too.
 
 It is a word on the screen and nothing else. `bd`'s issue type is still `epic` (the type
 pickers offer it by that name, because that is what `bd create --type` takes), and so
 are the code, the routes (`/epic`, `?view=epics`), the config keys
-(`maxEpicAdvocates`) and the agent role — an **EpicAdvocate** is still an EpicAdvocate,
+(`maxEffortAdvocates`) and the agent role — an **EffortAdvocate** is still an EffortAdvocate,
 because that name is a label on beads and a word in agents' briefs, not a UI label.
 
 ### Epics assigned to you, and the tree each one carries
@@ -863,8 +867,8 @@ The section at the top of the inbox is the **roots you have started** — `owner
 either an epic at any priority or a P0, and `in_progress` rather than merely open
 ([why](#the-board-is-the-epics-you-have-started)) — and `rootboard` on `/api/questions` is
 where it comes from. Each card says its priority, what is left under it (`open`,
-`inFlight`), what it is waiting on once an Epic Advocate has written one
-(`lib/epicadvocate.js`, and the 🧭 button on the card is
+`inFlight`), what it is waiting on once an Effort Advocate has written one
+(`lib/effortadvocate.js`, and the 🧭 button on the card is
 [`POST /api/bead/advocate`](operations.md#http-api)), and, since bc-rfnr.9.1, **`tree`: every descendant
 of that root at any depth**. Since bc-s8mc it also carries `startable` — the roots of
 yours that are *not* on the board and could be, which is what [the picker ＋ opens on My
@@ -1542,13 +1546,13 @@ open-card exemption in both directions. `node test/p0card.mjs` and `node test/p0
 have the renderers. `node scripts/p0board-check.mjs` is the half none of them can see: a
 real tap in headless Chrome at 393×852, ending on a card with a box in it.
 
-### The advocate that comes back — what re-opens an Epic Advocate, and what it costs
+### The advocate that comes back — what re-opens an Effort Advocate, and what it costs
 
-The 🧭 button opens an Epic Advocate. For a fortnight that was the *only* thing that did,
+The 🧭 button opens an Effort Advocate. For a fortnight that was the *only* thing that did,
 and the agent's own brief told it otherwise on every run: *"You are re-entrant, not
 resident. You will be re-opened on child events rather than left running — so write
 everything down on the bead."* It duly wrote everything down. Nothing came back to read
-it. `openEpicAdvocateSession` had exactly one caller, the route behind that button, and
+it. `openEffortAdvocateSession` had exactly one caller, the route behind that button, and
 the route's own comment said so — bc-rfnr.3 argued for the trigger, closed without it,
 and nobody re-filed the half that was missing. An agent that faithfully records its
 conclusions and is never re-entered is not a persistence success with a scheduling gap;
@@ -1601,7 +1605,7 @@ the window is already open, and a 500 over the top of it would say the tap did n
 **Un-assigning is taking the record off, and there are two of them now**, so an advocate
 that concludes its epic needs no more supervision has to remove both: `bd label remove <id>
 advocate-assigned` *and* erase its waiting-on block. Either one left in place keeps the
-sweep bringing it back. `epicAdvocatePrompt` says exactly that in the brief, because an off
+sweep bringing it back. `effortAdvocatePrompt` says exactly that in the brief, because an off
 switch nothing is told about is an off switch nobody presses.
 
 **And the sentence is now held to its 160 characters on the path advocates actually take**
@@ -1623,7 +1627,7 @@ died young.
 #### What the epic's card is told about its advocate
 
 The board card's `advocate` field was `advocateSession(…)` — a live window, or `null`. For a
-**re-entrant** supervisor that is a boolean wearing a session's clothes: an Epic Advocate
+**re-entrant** supervisor that is a boolean wearing a session's clothes: an Effort Advocate
 takes a turn and exits, so between turns nothing is running to find, `null` came back, and
 the card drew *"Put an advocate on it"* over an epic that already had one. That is bc-r2b5
 in one sentence — an assignment reading as lost because the thing being drawn was a
@@ -1763,7 +1767,7 @@ advocate off starts the clock again.
 
 | bound | default | why |
 |---|---|---|
-| `advocates.reenterIntervalMinutes` | 10 | how often it looks. One `bd export` per workspace — and it is the *cached* one the inbox already builds. The EpicAdvocate roster rebuilds off that same cache on every tick, so the export is paid whether this sweep runs or not, and no phone need be open for it |
+| `advocates.reenterIntervalMinutes` | 10 | how often it looks. One `bd export` per workspace — and it is the *cached* one the inbox already builds. The EffortAdvocate roster rebuilds off that same cache on every tick, so the export is paid whether this sweep runs or not, and no phone need be open for it |
 | `advocates.reenterCooldownMinutes` | 180 | the floor between two automatic windows on **one P0**. Deliberately against being responsive: nothing waits on an advocate, because advocacy does not gate dispatch, so a supervisor taking stock three hours after a child landed is not late for anything |
 | one window per tick | — | per workspace, so a morning where four P0s all move opens one window and the rest wait for the next sweep |
 | never two on one P0 | — | `advocateSession` on the live session records, the same rule the button refuses a second tap on, plus the launch this daemon made in the last ten minutes whose window has not named itself yet |
@@ -1775,7 +1779,7 @@ minute cooldown (`bc-goo` 11 of them, `bc-xl7n` 12, `bc-sj8k` one). A six-hour c
 would have made it 4.1 a day, which is the same feature costing a third less and arriving
 a third stale, so 180 stayed.
 
-Two more things it does not do. A Epic Advocate **takes no worker slot** and competes for
+Two more things it does not do. A Effort Advocate **takes no worker slot** and competes for
 none — it is supervision, not throughput — so the sweep sits above every number the queue
 is bounded by, and a repo already at its `maxWorkers` can still get one, which is the
 state where supervision is worth the most. And it opens **no window at all** under
@@ -1852,7 +1856,7 @@ because neither of them holds it.
 |---|---|
 | the re-entry sweep | opens no advocate window on that P0. The snapshot of what moved is **kept**, not pruned, so the window opened after the resume is briefed on everything that happened while it was paused — dropping the record would make the resume a *first sight*, which is silent by design |
 | the queue | `withoutPausedEpics` takes every ready bead in the subtree out of the survey — the P0 itself included, since a leaf P0 is workable in its own right — and says so as `heldByPause`, a pill on the card and a line in the note. It runs **innermost of the seven filters**: a bead under a paused epic reported as "another Mac has claimed it" would be true and would be the wrong sentence, sending you to look at a machine when what holds it is a button on this screen |
-| the launch door | `openEpicAdvocateSession` refuses with a 409 naming the pause, so the 🧭 button cannot get round a pause the sweep respects |
+| the launch door | `openEffortAdvocateSession` refuses with a 409 naming the pause, so the 🧭 button cannot get round a pause the sweep respects |
 | **the windows already open** | **nothing.** They keep their slots, keep their claims, and finish on their own briefs. A pause that killed them would lose exactly the half-finished work it was pressed to protect |
 
 **But they are told, and the message is the second half of the feature rather than a

@@ -685,7 +685,7 @@ await check('a leaf epic nobody owns, and one whose children are all closed, are
    (bc-jvt0.4)
 
    The state this fixes, in one sentence: an owned childless epic was dispatched as
-   ordinary ready work on the first tick it was seen, while the Epic Advocate's brief told
+   ordinary ready work on the first tick it was seen, while the Effort Advocate's brief told
    the one agent that had read the bead to decompose it whatever it said. Two rules
    answering one question, and the queue always got there first.
 

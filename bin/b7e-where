@@ -36,11 +36,12 @@
  * it enumerates the calling repo's own tracked-plus-untracked files with `git
  * ls-files`, reads each with `fs`, and matches a `RegExp` — never shells a `grep`
  * with a glob for a shell to reparse, so it never hits the `--include=*.py` unquoted-
- * glob trap that broke four sorrel sessions' first call each. See bin/b7e-where and
+ * glob trap that broke the first call of four sessions in another workspace. See bin/b7e-where and
  * lib/where.js.
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { repoRoot, searchSurfaces, SURFACE_LABELS, SURFACE_ORDER } from '../lib/where.js';
 

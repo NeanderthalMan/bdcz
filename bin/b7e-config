@@ -44,6 +44,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig, loadState, CONFIG_DIR, CONFIG_PATH, STATE_PATH } from '../lib/config.js';
 import { workspaceRows, answerFor } from '../lib/configreport.js';
 

@@ -49,6 +49,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { makeAtWorktree, removeAtWorktree, liveTrees, reapTree } from '../lib/at.js';

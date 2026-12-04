@@ -1,5 +1,12 @@
 # The beadcause UX review
 
+> **Superseded (2026-11-29).** Nearly every defect this review lists was fixed by the
+> redesign (bc-qzng7) that followed it, so read it as history, not as a list of open
+> problems. What was still true — two lists of the app's pages that disagreed, several
+> words for one thing, and jargon nowhere explained — was taken up by bc-ip8t0.10: see
+> [one list for page names, and the glossary](navigating.md#the-glossary). Anything else
+> found wrong now is a new bead, not an edit to this document.
+
 *bc-l8jp.1 — written 2026-08-10, against `main` at `2b68d2c`, checked again after merging
 `origin/main` at `c5004cc`.*
 

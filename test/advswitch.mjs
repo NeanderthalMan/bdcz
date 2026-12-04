@@ -321,6 +321,23 @@ await check('pressing on over an advocate that has one is a repaint, not an erro
   assert.deepEqual(onDisk().advocates.workspaces, ['alpha'], 'and never a second copy in the list');
 });
 
+await check('switching one on asks for its tracker to go on a Dolt server (bc-gctd5)', async () => {
+  const { cfg } = await harness();
+  const asked = [];
+  const advocates = createAdvocates(cfg, {
+    bd: {},
+    bus: { emit: () => {} },
+    psLines: async () => [],
+    serveDolt: (c, ws) => {
+      asked.push([ws.name, c.advocates.workspaces.includes(ws.name)]);
+      throw new Error('a flip that blows up');
+    },
+  });
+  advocates.enable('beta');
+  assert.deepEqual(asked, [['beta', true]], 'asked once, for beta, after the list already names it');
+  assert.ok(card(advocates, 'beta'), 'and a flip that throws never stops the switch');
+});
+
 await check('a repo that is not configured at all is a 404, not a new list entry', async () => {
   const { advocates } = await harness();
   assert.throws(() => advocates.enable('gamma'), (err) => err.status === 404);

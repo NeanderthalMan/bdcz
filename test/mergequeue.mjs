@@ -48,7 +48,7 @@ fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 const { sweepMergeQueue, describeMergeQueue, MERGES_PER_TICK, STRAND_SCAN_MAX, mergeReport, behindBase, fetchHeads, landedSince } = await import(LIB('mergequeue.js'));
 const { MERGE_LABEL, MERGE_ASSIGNEE, MAX_ATTEMPTS, MAX_REVIEW_ROUNDS, mergeBeadBody, queueState, reviewState, withQueueBlock, withReviewBlock } =
   await import(LIB('mergebead.js'));
-const { MAX_DOWNMERGES, REPROBE_INTERVAL_MS } = await import(LIB('mergequeue.js'));
+const { MAX_DOWNMERGES, failureOutsideDiff, REPROBE_INTERVAL_MS } = await import(LIB('mergequeue.js'));
 const { formatVerdict } = await import(LIB('reviewadvocate.js'));
 const { raiseMergeCard } = await import(LIB('mergeraise.js'));
 const { ANSWERED_CLOSE_LABEL } = await import(LIB('answeredclose.js'));
@@ -1958,6 +1958,66 @@ await check('one out of attempts is handed over before anything else in the tick
   assert.match(raised[0].why, /lint is red/, 'the card does not carry what actually stopped it');
 });
 
+/* bc-ip8t0.14: a red check goes back to the worker, with its log, before it becomes a card. */
+await check('out of attempts on a red check with a log: sent back to the worker, not carded', async () => {
+  const spent = bead({ id: 'zz-red', notes: withQueueBlock('', { attempts: MAX_ATTEMPTS, refused: 'test is red.', failure: ['not ok 3 - parses', 'Error: boom'] }) });
+  const bd = fakeBd({ rows: [spent] });
+  const raised = [];
+  const sent = [];
+  const out = await run(bd, fakePr(openPr()), {
+    raise: async (entry) => (raised.push(entry.issue.id), true),
+    openFix: async (entry, dir) => (sent.push({ id: entry.issue.id, dir, failure: entry.state.failure }), true),
+  });
+  assert.deepEqual(raised, [], 'a red check with a log became a card before any worker saw it');
+  assert.deepEqual(out.fixing, ['zz-red']);
+  assert.deepEqual(sent[0].failure, ['not ok 3 - parses', 'Error: boom'], 'the worker was not handed the failing log');
+  const written = queueState({ notes: bd.calls.updates.at(-1).notes });
+  assert.equal(written.fixing, true);
+  assert.equal(written.redFix, 'test is red.');
+  assert.match(bd.calls.comments.at(-1).text, /back to its worker/);
+});
+
+await check('a branch that has had its fix round becomes a card the next time', async () => {
+  const spent = bead({ id: 'zz-red', notes: withQueueBlock('', { attempts: MAX_ATTEMPTS, refused: 'test is red.', failure: ['boom'], redFix: 'test is red.' }) });
+  const bd = fakeBd({ rows: [spent] });
+  const raised = [];
+  const out = await run(bd, fakePr(openPr()), {
+    raise: async (entry) => (raised.push(entry.issue.id), true),
+    openFix: async () => true,
+  });
+  assert.deepEqual(raised, ['zz-red']);
+  assert.deepEqual(out.fixing, []);
+});
+
+await check('a refusal with no log, or a door that opens nothing, still becomes a card', async () => {
+  for (const [notes, door] of [
+    [withQueueBlock('', { attempts: MAX_ATTEMPTS, refused: 'GitHub said no.' }), async () => true],
+    [withQueueBlock('', { attempts: MAX_ATTEMPTS, refused: 'test is red.', failure: ['boom'] }), async () => false],
+  ]) {
+    const bd = fakeBd({ rows: [bead({ id: 'zz-red', notes })] });
+    const raised = [];
+    await run(bd, fakePr(openPr()), { raise: async (entry) => (raised.push(entry.issue.id), true), openFix: door });
+    assert.deepEqual(raised, ['zz-red']);
+  }
+});
+
+await check('a branch being fixed is left alone while the window is open, then judged afresh', async () => {
+  const notes = withQueueBlock('', { attempts: MAX_ATTEMPTS, refused: 'test is red.', failure: ['boom'], redFix: 'test is red.', fixing: true });
+  const held = fakeBd({ rows: [bead({ id: 'zz-red', notes })] });
+  const prHeld = fakePr(openPr());
+  await run(held, prHeld, { resolverOn: async () => true, raise: async () => true });
+  assert.equal(prHeld.calls.merges.length, 0, 'it merged a branch a worker was still fixing');
+  assert.deepEqual(held.calls.updates, []);
+
+  const done = fakeBd({ rows: [bead({ id: 'zz-red', notes })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const out = await run(done, fakePr(openPr()), { resolverOn: async () => false, raise: async () => true });
+  assert.ok(out.reclaimed.includes('zz-red'));
+  const back = queueState({ notes: done.calls.updates[0].notes });
+  assert.equal(back.fixing, false);
+  assert.equal(back.attempts, 0);
+  assert.equal(back.redFix, 'test is red.', 'the fix round was forgotten, so it could loop');
+});
+
 await check('and so is one whose block will not parse — silence is the failure this replaces', async () => {
   const broken = bead({ id: 'zz-broken', description: '```beadpr\n: : nope : :\n```' });
   const bd = fakeBd({ rows: [broken] });
@@ -3530,6 +3590,38 @@ await check('an advocate that could not be reached costs neither the merge nor a
     assert.equal(bd.calls.labels.length, 0);
   });
 }
+
+
+await check('A RED CHECK ON FILES OUTSIDE THE DIFF DOWNMERGES EVEN WHEN THE BUDGET IS SPENT — bc-dgx7.210', async () => {
+  // #454: "came in with this branch" three times, for lib/landed.js, which it never touched.
+  const bd = fakeBd({ rows: [queued('zz-a', 101, { downmerges: MAX_DOWNMERGES })] });
+  const prApi = fakePrs({ 101: openPr({ checks: RED }) });
+  prApi.checkFailure = async () => ['not ok foreignnouns', 'lib/landed.js:490 names a foreign noun'];
+  prApi.filesTouched = async () => ['lib/modelsweep.js', 'test/modelsweep.mjs'];
+  const out = await run(bd, prApi, { behind: behindBy(3) });
+  assert.deepEqual(prApi.calls.updates, [101], 'the base was not brought in');
+  assert.deepEqual(out.refused, [], 'the branch was blamed for a file it does not change');
+  const state = queueState({ notes: bd.calls.updates.find((u) => u.id === 'zz-a').notes });
+  assert.equal(state.attempts, 0);
+  assert.equal(state.foreignDownmerges, 1);
+});
+
+await check('and a red check on a file the branch DOES change is refused as before', async () => {
+  const bd = fakeBd({ rows: [queued('zz-a', 101, { downmerges: MAX_DOWNMERGES })] });
+  const prApi = fakePrs({ 101: openPr({ checks: RED }) });
+  prApi.checkFailure = async () => ['lib/landed.js:490 names a foreign noun'];
+  prApi.filesTouched = async () => ['lib/landed.js'];
+  const out = await run(bd, prApi, { behind: behindBy(3) });
+  assert.deepEqual(prApi.calls.updates, []);
+  assert.deepEqual(out.refused, ['zz-a']);
+});
+
+await check('failureOutsideDiff: no path named, or one in the diff, is not foreign', async () => {
+  assert.equal(failureOutsideDiff(['boom'], ['lib/a.js']), false);
+  assert.equal(failureOutsideDiff(['lib/a.js:3 bad', 'lib/b.js:9'], ['lib/a.js']), false);
+  assert.equal(failureOutsideDiff(['at lib/b.js:9'], ['lib/a.js']), true);
+  assert.equal(failureOutsideDiff(['at lib/b.js:9'], []), false);
+});
 
 /* ------------------------------------------------------------------------ done */
 

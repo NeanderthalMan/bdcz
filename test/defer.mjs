@@ -493,6 +493,19 @@ check(
 
 const readState = () => JSON.parse(fs.readFileSync(path.join(process.env.BEADCAUSE_CONFIG_DIR, 'state.json'), 'utf8'));
 
+/**
+ * The ambiguous answer above stayed in the inbox, so it must not be written down as an
+ * answer — that drew "⟳ You answered this 11h ago" over four cards that had never left
+ * (bc-b9wn0). It is kept as a pending reply, which the card draws as "pick an option".
+ */
+check(() => {
+  const rec = readState().answered?.['demo/zz-1'];
+  assert.ok(rec?.pending, `no pending reply: ${JSON.stringify(rec)}`);
+  assert.equal(rec.pending.response, 'Do it however you like.');
+  // zz-1 was answered for real earlier in this file; that answer must stand untouched.
+  assert.notEqual(rec.response, 'Do it however you like.', `recorded as a settled answer: ${JSON.stringify(rec)}`);
+}, 'an ambiguous typed answer is recorded as a pending reply, not as an answer');
+
 const get = (pathname) =>
   new Promise((resolve, reject) => {
     const req = http.request(

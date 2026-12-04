@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+/**
+ * `b7e-stores` — sync this host's learning stores with the tailnet hub, or check that they
+ * agree, instead of comparing `git for-each-ref refs/beadcause` counts by hand on two machines.
+ *
+ *     b7e-stores                 sync once now (the daemon does this every stores.seconds)
+ *     b7e-stores --check         compare every replicated ref with the hub; exit 1 if any differ
+ *     b7e-stores --init          create the hub (a local path, on the hub's own host)
+ *     b7e-stores --hub <url>     a hub other than stores.hub, for this run only
+ *     b7e-stores --json          the machine-readable form
+ *
+ * bc-ip8t0.1 measured the gap this closes by hand — `for-each-ref` on the laptop and on
+ * studio, family by family, 1,172 session archives against 70 — and bc-ip8t0.35 built the
+ * sync it decided on: lib/storesync.js does all of the work, and its header says which ref
+ * families travel, which stay home, and why no cl- (Northwind) ref ever leaves the laptop.
+ * This file is argv and printing.
+ *
+ * Exit codes: `0` ok (synced, or the check found every store in agreement). `1` the check
+ * found refs that differ, a host that has stopped syncing, or a checkout it could not
+ * compare; or a sync had a checkout it could not sync. `2` refused — bad usage, or no hub.
+ *
+ * b7e-stores is deliberately NOT on DEFAULT_TOOL_LIST: it pushes to and fetches from a remote
+ * and moves refs in every checkout the daemon serves, a session has no business replicating
+ * stores, and the daemon runs it on its own clock. `--check` is safe to run by hand.
+ *
+ * @grant excluded
+ */
+import '../lib/skillcall.js';
+import { loadConfig } from '../lib/config.js';
+import { checkoutsOf } from '../lib/skills.js';
+import { syncAll, checkAll, initHub, STAYS_HOME, PROJECTED } from '../lib/storesync.js';
+
+const USAGE = `usage: b7e-stores [--check | --init] [--hub <url>] [--json]
+  (no flag)            sync every replicated store with the hub once, now
+  --check              compare with the hub and exit 1 if any store differs
+  --init               create the hub as a bare repo (a local path, on the hub's host)
+  --hub <url>          use this hub instead of stores.hub
+  --json               the machine-readable form instead of the printed report
+  -h, --help           this text`;
+
+function fail(msg, code) {
+  console.error(`b7e-stores: ${msg}`);
+  process.exit(code);
+}
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const known = new Set(['--check', '--init', '--json', '--hub']);
+let hubArg = null;
+for (let i = 0; i < argv.length; i++) {
+  if (!known.has(argv[i])) fail(`unknown argument ${argv[i]}\n${USAGE}`, 2);
+  if (argv[i] === '--hub') {
+    hubArg = argv[++i];
+    if (!hubArg) fail('--hub needs a url', 2);
+  }
+}
+const JSON_MODE = argv.includes('--json');
+const CHECK = argv.includes('--check');
+const INIT = argv.includes('--init');
+if (CHECK && INIT) fail('--check and --init are two different runs', 2);
+
+const cfg = loadConfig();
+const hub = hubArg || cfg?.stores?.hub;
+if (!hub) fail('no hub — set stores.hub in the config (an ssh url on the tailnet, or a path on the hub host), or pass --hub', 2);
+const run = { ...cfg, stores: { ...(cfg.stores || {}), hub } };
+
+if (INIT) {
+  try {
+    const r = await initHub(hub);
+    if (JSON_MODE) console.log(JSON.stringify(r, null, 2));
+    else console.log(r.created ? `created the hub at ${hub}` : `${hub} is already a hub`);
+    process.exit(0);
+  } catch (err) {
+    fail(err.message, 2);
+  }
+}
+
+const skippedLines = (skipped) => skipped.map((s) => `  ${s.workspace}: not synced — ${s.why}`);
+
+if (CHECK) {
+  const v = await checkAll({ cfg: run, checkoutsOf });
+  if (JSON_MODE) console.log(JSON.stringify(v, null, 2));
+  else {
+    console.log(`stores on ${v.host} against ${hub}`);
+    const absent = v.results.filter((r) => r.absent).map((r) => r.key);
+    for (const r of v.results.filter((x) => !x.absent)) {
+      if (r.problem) console.log(`  ${r.key}: could not compare — ${r.problem}`);
+      else if (!r.differ.length) console.log(`  ${r.key}: ${r.same} ref(s), all in agreement`);
+      else {
+        const by = {};
+        for (const d of r.differ) by[d.state] = (by[d.state] || 0) + 1;
+        console.log(`  ${r.key}: ${r.differ.length} of ${r.same + r.differ.length} ref(s) differ — ${Object.entries(by).map(([k, n]) => `${n} ${k}`).join(', ')}`);
+        for (const d of r.differ.slice(0, 10)) console.log(`      ${d.state.padEnd(11)} refs/beadcause/${d.rest}`);
+        if (r.differ.length > 10) console.log(`      … and ${r.differ.length - 10} more`);
+      }
+    }
+    for (const h of v.hosts) console.log(`  host ${h.host}: last synced ${h.at || 'never'}${v.stale.includes(h) ? '  ← STALE' : ''}`);
+    for (const l of skippedLines(v.skipped)) console.log(l);
+    if (absent.length) console.log(`  no git checkout, nothing to compare: ${absent.join(', ')}`);
+    console.log(v.diverged ? 'DIVERGED — the hosts do not agree; run b7e-stores to sync, or read the lines above' : 'in agreement');
+  }
+  process.exit(v.diverged ? 1 : 0);
+}
+
+const out = await syncAll({ cfg: run, checkoutsOf });
+if (JSON_MODE) console.log(JSON.stringify({ ...out, staysHome: STAYS_HOME, projected: PROJECTED }, null, 2));
+else {
+  console.log(`stores on ${out.host} synced with ${hub}`);
+  const absent = out.results.filter((r) => r.absent).map((r) => r.key);
+  for (const r of out.results.filter((x) => !x.absent)) {
+    if (r.problem) console.log(`  ${r.key}: NOT synced — ${r.problem}`);
+    else
+      console.log(
+        `  ${r.key}: ${r.pushed} pushed, ${r.pulled} pulled, ${r.merged} merged, ${r.deleted} deleted, ${r.kept} kept here` +
+          (r.errors.length ? ` — ${r.errors.length} retried next time (${r.errors[0]})` : '')
+      );
+  }
+  for (const l of skippedLines(out.skipped)) console.log(l);
+  if (absent.length) console.log(`  no git checkout, nothing to sync: ${absent.join(', ')}`);
+  if (!out.heartbeat) console.log('  (no heartbeat left on the hub — nothing synced)');
+}
+process.exit(out.results.some((r) => r.problem) ? 1 : 0);

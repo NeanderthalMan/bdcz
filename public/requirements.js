@@ -180,7 +180,7 @@
 
   refreshBtn?.addEventListener('click', load);
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = `<div class="empty"><strong>This device is not paired.</strong>Open the inbox first — it is where a token is set.</div>`;
   } else {
     load();

@@ -305,6 +305,46 @@ check('a base that resolves nowhere exits 2, not 1 — a usage problem, not a ve
 
 /* ------------------------------------------------------------------------- verdict */
 
+/* ================================================================ gate evidence (bc-ip8t0.36) */
+
+console.log('\nthe gate-evidence refusal — asked of gateEvidence itself, not a copy\n');
+
+check('deliverVerdict refuses with gateEvidence\'s own message when no green run exists', () => {
+  const gate = { required: true, ok: false, message: 'no green gate run for abc1234' };
+  const v = shipcheck.deliverVerdict({ branch: 'feat', base: 'main', dirty: [], gate });
+  assert.equal(v.refuses, true);
+  assert.equal(v.reason, gate.message);
+});
+
+check('a satisfied or not-required gate does not refuse', () => {
+  for (const gate of [{ required: true, ok: true, tests: 't' }, { required: false, why: 'docs-only' }, null]) {
+    assert.equal(shipcheck.deliverVerdict({ branch: 'feat', base: 'main', dirty: [], gate }).refuses, false);
+  }
+});
+
+await checkAsync('shipcheck() on a gated repo with code and no gate record refuses, naming b7e-shipgate', async () => {
+  const work = makeRepo('gated', { 'bin/b7e-gate': '#!/bin/sh\n', 'scripts/test.mjs': '//\n' });
+  git(work, 'checkout', '-q', '-b', 'feature');
+  fs.writeFileSync(path.join(work, 'code.js'), 'export {};\n');
+  git(work, 'add', '-A');
+  git(work, 'commit', '-q', '-m', 'code');
+  const r = await shipcheck.shipcheck(work);
+  assert.equal(r.gate.required, true);
+  assert.equal(r.verdict.refuses, true);
+  assert.match(r.verdict.reason, /no green gate run/);
+  assert.match(r.verdict.reason, /b7e-shipgate --dir/);
+});
+
+await checkAsync('shipcheck() on a repo with no gate is not refused over evidence', async () => {
+  const work = makeRepo('ungated');
+  git(work, 'checkout', '-q', '-b', 'feature');
+  fs.writeFileSync(path.join(work, 'code.js'), 'export {};\n');
+  git(work, 'add', '-A');
+  git(work, 'commit', '-q', '-m', 'code');
+  const r = await shipcheck.shipcheck(work);
+  assert.equal(r.verdict.refuses, false);
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 if (failures) {

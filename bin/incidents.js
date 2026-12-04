@@ -6,6 +6,7 @@
  *   beadcause-incidents -w beadcause --period 90d     what happened in the last 90 days
  *   beadcause-incidents -w beadcause --reviews        which resolved incidents owe a review
  *   beadcause-incidents -w beadcause --reviews --file file the ones that are owed
+ *                                                    (the daemon's sweep does this hourly — lib/incidentsweep.js)
  *   beadcause-incidents -w beadcause --vulns          npm audit, on a remediation clock
  *   beadcause-incidents -w beadcause --vulns --file   file what is new, close what is fixed
  *   beadcause-incidents -w beadcause --tabletop       the scenarios worth walking
@@ -29,6 +30,8 @@ import { Bd } from '../lib/bd.js';
 import { loadConfig } from '../lib/config.js';
 import { control as corpusRecord, frameworkOf, isControl, satisfiedBy } from '../lib/controls.js';
 import { beadToIssue } from '../lib/filing.js';
+import { fileReviews } from '../lib/incidentsweep.js';
+import { readOwed } from '../lib/owed.js';
 import {
   breaches,
   CRITERIA,
@@ -38,7 +41,6 @@ import {
   INCIDENT_LABEL,
   periodEvidence,
   register,
-  reviewBead,
   reviewsOwed,
   SCOPE,
   SEVERITIES,
@@ -217,7 +219,10 @@ async function incidents() {
 /* ------------------------------------------- the reviews, and filing the ones owed */
 
 async function reviews(clocks) {
-  const owed = reviewsOwed(clocks);
+  // Including the incidents whose close is waiting on a review: the merge queue merged the
+  // fix and the close gate held it (bc-ip8t0.18). lib/owed.js is that ledger.
+  const closing = Object.values(readOwed()).filter((r) => r.workspace === ws.name).map((r) => r.id);
+  const owed = reviewsOwed(clocks, { closing });
   if (!owed.length) {
     console.log('every resolved incident that owes a post-incident review has one.');
     return;
@@ -230,19 +235,12 @@ async function reviews(clocks) {
     console.log('\n--file files them.');
     return;
   }
-  for (const c of owed) {
-    // Held, not endorsed — deliberately unlike the incident itself. A P0 crash behind a
-    // tap defeats the point of filing it automatically; a review is work somebody has to
-    // sit down and do, and queueing that without being asked is how an advocate spends a
-    // night on a form. The record exists either way, which is what the clock reads.
-    const issue = beadToIssue(reviewBead(c, { workspace: ws.name }), { from: c.id });
-    try {
-      const id = await bd.create(ws, issue, { actor: cfg.actor });
-      console.log(`filed ${id} — the review of ${c.id}`);
-    } catch (err) {
-      console.error(`could not file the review of ${c.id}: ${String(err.message).split('\n')[0]}`);
-    }
-  }
+  // Held, not endorsed — deliberately unlike the incident itself. A P0 crash behind a
+  // tap defeats the point of filing it automatically; a review is work somebody has to
+  // sit down and do, and queueing that without being asked is how an advocate spends a
+  // night on a form. The record exists either way, which is what the clock reads. The
+  // writes are lib/incidentsweep.js's, shared with the daemon's sweep (bc-ip8t0.18).
+  await fileReviews({ bd, ws, actor: cfg.actor, owed, log: console });
 }
 
 /* ------------------------------------------------------------- the vulnerabilities */

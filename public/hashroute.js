@@ -127,6 +127,11 @@
    */
   const VIEWS = [
     { id: 'epics', hash: '', paths: ['/', '/index.html'] },
+    // Efforts (bc-kaxkj): one card per effort the picked person owns, each opening into
+    // its graph. One of Work's details panes, like Advocates and Releases — Adam's answer
+    // on #320 was "Work holds the Effort cards" — so the Work pill lights over it and
+    // Work's health line links to it. A fresh tab still lands on Inbox.
+    { id: 'efforts', hash: '#efforts', paths: ['/efforts'] },
     { id: 'history', hash: '#history', paths: ['/history', '/history.html'] },
     {
       id: 'advocates',
@@ -253,7 +258,7 @@
    * to another pane.
    *
    * So the check is here rather than at each call site, and it is the whole reason this
-   * exists as a function: `queryFor('loremia.briefs')` is `''` while the ledger is up, and
+   * exists as a function: `queryFor('acme.briefs')` is `''` while the ledger is up, and
    * `''` for a card hash, and `''` for Home — which has no name for a query to hang on.
    */
   const queryFor = (view, hash) => {
@@ -290,7 +295,7 @@
     Everything above answers *which view*. This answers *which space and workspace the
     page is scoped to*, and the two live in different halves of the URL on purpose:
 
-        /bdcoz/personal/loremia#loremia.briefs?b=README
+        /bdcoz/personal/acme#acme.briefs?b=README
         \____ path: the scope ____/\____ hash: the view ____/
 
     The first shape considered put the view in the path, and it would have meant reversing
@@ -312,8 +317,8 @@
     silence five repos on every device — the exact failure the "All stays, and stays the
     default" paragraph in public/spacebar.js exists to prevent. So the picker still owns
     the write, and this only narrows what one page is looking at. That is also what makes
-    the separation real: a phone on `/bdcoz/northwind/architecture` and a laptop on
-    `/bdcoz/personal/loremia` stop arguing over one server-side value.
+    the separation real: a phone on `/bdcoz/globex/architecture` and a laptop on
+    `/bdcoz/personal/acme` stop arguing over one server-side value.
   */
 
   /** The first segment of a scoped address. One word, so a scope is unmistakable. */
@@ -322,7 +327,7 @@
   /**
    * The scope an address names, or `null` for an address that names none.
    *
-   *   scopeOfPath('/bdcoz/personal/loremia') -> { space: 'personal', workspace: 'loremia' }
+   *   scopeOfPath('/bdcoz/personal/acme') -> { space: 'personal', workspace: 'acme' }
    *   scopeOfPath('/bdcoz/personal')         -> { space: 'personal', workspace: '' }
    *   scopeOfPath('/')                       -> null
    *   scopeOfPath('/bdcoz')                  -> null
@@ -337,7 +342,7 @@
    * and holds no list of spaces — it could not check one if it wanted to, which is why an
    * unknown slug is a scope like any other here and is dropped by whoever looks it up.
    *
-   * A third segment is refused rather than ignored. `/bdcoz/personal/loremia/briefs` is
+   * A third segment is refused rather than ignored. `/bdcoz/personal/acme/briefs` is
    * somebody carrying the view in the path — the shape this deliberately did not take —
    * and answering it with the scope alone would silently drop the half they meant most.
    *
@@ -362,7 +367,7 @@
   /**
    * The address for one scope. `/` for no scope, which is the unscoped page.
    *
-   * A workspace with no space is refused — `/bdcoz//loremia` is not an address, and a
+   * A workspace with no space is refused — `/bdcoz//acme` is not an address, and a
    * three-segment form with an empty middle would be one. Callers that know only the
    * workspace should look its space up first; `spaceFor` in lib/spaces.js is that lookup,
    * and the server does exactly this to upgrade the `/v/<ws>/<id>` hop.
@@ -427,7 +432,7 @@
    *
    * **The id is `<workspace>.<id>` and the hash is that id verbatim.** A dot rather than
    * a slash or a colon, because decision 1 reads both of those as the shape of a bead card
-   * key — a view hashed `#loremia/studio` would parse as a card, and the pill would open
+   * key — a view hashed `#acme/studio` would parse as a card, and the pill would open
    * the inbox looking for a bead that does not exist. A bare word with a dot in it is not
    * a card under any of the three shapes, and `parse` consults `NAMED` before `isCardKey`
    * either way, so the two halves still cannot collide.

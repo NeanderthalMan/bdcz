@@ -40,6 +40,7 @@
   // `?open=<number>` lands with that card already expanded — a link to one candidate's
   // evidence rather than to the list it is in (bc-sj8k.4). Honoured once, on the first load.
   let openOnLoad = Number(new URLSearchParams(location.search).get('open')) || 0;
+  const askedFor = openOnLoad;
 
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -519,6 +520,9 @@
       const q = new URLSearchParams();
       if (refresh) q.set('refresh', '1');
       if (from) q.set('from', from);
+      // And the one a link asked for, so it is on top as well as open (bc-sj8k.5). Kept for
+      // every load rather than the first, unlike `openOnLoad`: the order should not jump on refresh.
+      if (askedFor) q.set('open', String(askedFor));
       const res = await fetch(`/api/demo${q.size ? `?${q}` : ''}`, { headers: { 'x-beadcause-token': token } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       // Which side answered — bin/router.js stamps every proxied response with it.
@@ -647,7 +651,7 @@
     load(true);
   });
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = `<div class="empty"><strong>This device is not paired.</strong>Open the inbox first — it is where a token is set.</div>`;
   } else {
     load(false);

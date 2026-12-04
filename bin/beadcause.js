@@ -7,11 +7,14 @@
 // `--qr` are excluded inside it — the first is command-substituted in a shell script.
 import '../lib/logstamp.js';
 import { loadConfig, loadState, saveState, reconcileBaseUrl, workspaceRoots, CONFIG_PATH, OBSERVING } from '../lib/config.js';
+import { refreshSkills } from '../lib/claudeskills.js';
+import { refreshHooks } from '../lib/claudehooks.js';
 import { createApp, startPoller, listen } from '../lib/server.js';
 import { advocatedWorkspaces, workerLimit, globalWorkerCap } from '../lib/advocate.js';
 import { buildStamp } from '../lib/build.js';
+import { orphanClock } from '../lib/orphanguard.js';
 import { beginShutdown, installCrashHandlers } from '../lib/crash.js';
-import { declareOwnDeploy, ownWorkspace } from '../lib/deploy.js';
+import { declareOwnDeploy, reportWorkspace } from '../lib/deploy.js';
 import { hotSwapProblem, problemBanner } from '../lib/service.js';
 import { attachTerminalSocket, attachUpgrade, releaseSockets } from '../lib/termsocket.js';
 import { cleartextWarning, closeServer, localBaseUrl, startRenewal } from '../lib/tls.js';
@@ -21,7 +24,9 @@ import { startSlack, slackStatusLine, slackTokenWarnings } from '../lib/slack.js
 import { repoStatusLine, repoWarnings } from '../lib/repos.js';
 import { flush } from '../lib/commonrepo.js';
 import { describeEnsure, ensureJsonMergeDriver } from '../lib/jsonmergedriver.js';
+import { describeWorktreeHook, ensureWorktreeHook } from '../lib/worktreehook.js';
 import { restoreTerminals, shutdownTerminals, startTerminalReaper, terminalsEnabled } from '../lib/terminal.js';
+import { startRemoteWaitWatcher } from '../lib/remotewait.js';
 import { bootAt, resumeAfterReboot } from '../lib/rebootresume.js';
 import { loadRegister, saveRegister, startRegisterPoll } from '../lib/sessionregister.js';
 import { TOP_WINDOW } from '../lib/top.js';
@@ -148,15 +153,15 @@ let role = startStandby ? 'standby' : 'active';
  *
  * The workspace is **this checkout's own**, not `cfg.workspaces[0]`. A beadcause bug
  * belongs on the beadcause graph, and the first configured workspace is very often the one
- * wired to a team's JIRA. Falling back to the first is deliberate too: a daemon whose
- * checkout matches no configured workspace still has crashes worth recording, and a bead
- * on the wrong graph beats no bead at all.
+ * wired to a team's JIRA. A daemon that cannot name a graph of its own files nothing
+ * (reportCrash skips 'no-daemon-armed', logged): a crash filed into somebody else's
+ * tracker — the team's JIRA-wired one on the work Mac — is worse than none (bc-xl7n.273).
  *
  * `where` is a function because `role` moves. A standby promoted an hour ago should say
  * `active` on the bead it files, and a string built here would be quietly wrong for
  * exactly the crashes that are hardest to reason about afterwards.
  */
-const ownWs = cfg.workspaces.find((w) => w.name === ownWorkspace(cfg)) || cfg.workspaces[0];
+const ownWs = cfg.workspaces.find((w) => w.name === reportWorkspace(cfg)) || null;
 installCrashHandlers(cfg, {
   bd: app.bd,
   workspace: ownWs,
@@ -214,6 +219,26 @@ let inflight = 0;
 let resumed = false;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+/**
+ * A skill an update added gets linked here, on the promotion every merge already ends in,
+ * instead of waiting for the next `npm run install-service` (bc-wj4kq). The rules —
+ * main checkout only, new links only, never throws — are `refreshSkills`'s.
+ */
+const linkNewSkills = () => {
+  for (const r of refreshSkills({ root: ROOT })) {
+    console.log(`[beadcause] linked the new /${r.name} skill → ${r.dest}`);
+  }
+};
+/**
+ * And a hook an update added gets wired the same way, at the same moment (bc-ip8t0.32) —
+ * otherwise a host only ever has the hooks that existed the day it was installed. The
+ * rules — main checkout only, additions only, never throws — are `refreshHooks`'s.
+ */
+const wireNewHooks = () => {
+  for (const r of refreshHooks({ root: ROOT })) {
+    console.log(`[beadcause] wired a Claude Code hook into ${r.real}: ${r.command}`);
+  }
+};
 const bringBackAfterBoot = () => {
   if (resumed) return;
   resumed = true;
@@ -277,7 +302,7 @@ const control = (req, res) => {
 
   // Any authenticated control call is proof a router is still watching. See the
   // orphan guard below for why that matters.
-  lastContact = Date.now();
+  orphan.heard();
 
   const reply = (obj) => {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -305,12 +330,15 @@ const control = (req, res) => {
       // that needs reconciliation rather than a second restore.
       if (terminalsEnabled(cfg)) restoreTerminals(cfg);
       if (!reaper && terminalsEnabled(cfg)) reaper = startTerminalReaper(cfg);
+      if (!remoteWait) remoteWait = startRemoteWaitWatcher(cfg);
       if (!slack) slack = startSlack(cfg);
       // The windows a reboot killed, and the register that remembers them — see
       // `bringBackAfterBoot` above for why this has to happen here and not only at an
       // active start.
       bringBackAfterBoot();
       if (!registerPoll) registerPoll = startSessionRegister();
+      linkNewSkills();
+      wireNewHooks();
       if (role !== 'active') console.log('[beadcause] promoted to active — polling');
       role = 'active';
       return reply({ ok: true, role, reaping: reaper !== null });
@@ -319,6 +347,8 @@ const control = (req, res) => {
       poller = null;
       if (reaper) clearInterval(reaper);
       reaper = null;
+      if (remoteWait) clearInterval(remoteWait);
+      remoteWait = null;
       if (registerPoll) clearInterval(registerPoll);
       registerPoll = null;
       slack?.stop();
@@ -488,6 +518,8 @@ if (terminalsEnabled(cfg)) restoreTerminals(cfg);
 if (!startStandby) {
   bringBackAfterBoot();
   registerPoll = startSessionRegister();
+  linkNewSkills();
+  wireNewHooks();
 }
 /**
  * The reaper is the active backend's alone — a standby must never run it.
@@ -503,6 +535,13 @@ if (!startStandby) {
  * sweeping, the same way exactly one is ever polling.
  */
 let reaper = !startStandby && terminalsEnabled(cfg) ? startTerminalReaper(cfg) : null;
+/**
+ * A handoff on another machine that has stopped to wait for Adam, shown here — bc-d2ope,
+ * lib/remotewait.js. Active only, for the reaper's reason: a standby would open a second
+ * window on every one. Null on a host that is not a Mac or whose `remoteWorkspaces` name
+ * no `ssh` to attach through.
+ */
+let remoteWait = startStandby ? null : startRemoteWaitWatcher(cfg);
 
 /**
  * The orphan guard: an active backend nobody is steering shuts itself down.
@@ -517,16 +556,21 @@ let reaper = !startStandby && terminalsEnabled(cfg) ? startTerminalReaper(cfg) :
  * stay up forever.
  */
 const ORPHAN_MS = 60000;
-let lastContact = Date.now();
+const ORPHAN_TICK_MS = 5000;
+// Silence counts only while the loop was free to hear the router — lib/orphanguard.js,
+// bc-s7nxp. A loop stalled for a minute by a swapping Mac used to read as a dead router.
+const orphan = orphanClock({ orphanMs: ORPHAN_MS, intervalMs: ORPHAN_TICK_MS });
 if (internalPort) {
   setInterval(() => {
-    if (Date.now() - lastContact < ORPHAN_MS) return;
+    const { orphaned, stalledMs } = orphan.tick();
+    if (stalledMs) console.error(`[beadcause] event loop stalled ${Math.round(stalledMs / 1000)}s — not counted as router silence`);
+    if (!orphaned) return;
     console.error(`[beadcause] no router contact in ${ORPHAN_MS / 1000}s — exiting rather than polling unsupervised`);
     // A deliberate exit, so nothing a teardown knocks over is a bug worth filing — the
     // same reason `shutdown` says it. Not a duplicate of that one: this path bypasses it.
     beginShutdown();
     process.exit(0);
-  }, 5000).unref();
+  }, ORPHAN_TICK_MS).unref();
 }
 
 console.log(`[beadcause] config      ${CONFIG_PATH}`);
@@ -597,6 +641,10 @@ console.log(`[beadcause] build       ${build} (${role}${internalPort ? `, intern
 if (!OBSERVING) {
   const line = describeEnsure(ensureJsonMergeDriver(ROOT));
   if (line) (/could not/.test(line) ? console.warn : console.log)(`[beadcause] ${line}`);
+  // bc-lca3m.6: the same move for a fresh worktree's node_modules and public/vendor — a
+  // post-checkout hook in the common git dir, so `git worktree add` borrows both.
+  const hook = describeWorktreeHook(ensureWorktreeHook(ROOT));
+  if (hook) (/could not|not installed/.test(hook) ? console.warn : console.log)(`[beadcause] ${hook}`);
 }
 
 /**

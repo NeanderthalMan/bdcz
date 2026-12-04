@@ -46,7 +46,7 @@ if (!fs.existsSync(path.join(PUBLIC, 'vendor', 'purify.js'))) {
 
 /* ---------------------------------------------------------------- fixtures */
 
-const FILE = '/srv/a/loremia/drafts/CHAPTER_25.md';
+const FILE = '/srv/a/soylent/drafts/CHAPTER_25.md';
 const SOURCE = [
   '# Chapter 25',
   '',
@@ -89,7 +89,7 @@ function serve() {
       return res.end(SOURCE);
     }
     if (p === '/api/confluence') return json({ configured: false });
-    if (p === '/api/workspaces') return json({ workspaces: [{ name: 'beadcause' }, { name: 'loremia' }] });
+    if (p === '/api/workspaces') return json({ workspaces: [{ name: 'beadcause' }, { name: 'soylent' }] });
     if (p === '/api/comment') {
       return body().then((b) => {
         seen.comments.push(b);
@@ -200,7 +200,7 @@ try {
     await sleep(150);
     if (!(await waitFor(s, `!!document.querySelector('#doc h2')`))) throw new Error('the document never rendered');
   };
-  const WITH_BEAD = `p=${encodeURIComponent(FILE)}&ref=feat%2Fch25&ws=loremia&bead=lm-42`;
+  const WITH_BEAD = `p=${encodeURIComponent(FILE)}&ref=feat%2Fch25&ws=soylent&bead=lm-42`;
   await open(WITH_BEAD);
   await evalJs(s, `localStorage.clear(), localStorage.setItem('beadcause.token', ${JSON.stringify(TOKEN)}), true`);
 
@@ -269,7 +269,7 @@ try {
   await shot(s, 'sent');
   check('exactly one comment for the batch', seen.comments.length === 1, String(seen.comments.length));
   const c = seen.comments[0] || {};
-  check('on the bead from the URL', c.workspace === 'loremia' && c.id === 'lm-42', JSON.stringify({ w: c.workspace, id: c.id }));
+  check('on the bead from the URL', c.workspace === 'soylent' && c.id === 'lm-42', JSON.stringify({ w: c.workspace, id: c.id }));
   const doc = parseBlock(c.text);
   check('its body is a docnotes block that parses', Boolean(doc), c.text);
   check('file, the ref that resolved, and the blob', doc?.file === FILE && doc?.ref === RESOLVED && doc?.blob === BLOB, JSON.stringify(doc && { file: doc.file, ref: doc.ref, blob: doc.blob }));
@@ -291,12 +291,12 @@ try {
   seen.comments.length = 0;
   await tap(s, '.dn-send');
   check('it offers to file a bead', await waitFor(s, `/No bead to send these to/.test(document.querySelector('.dn-sheet')?.textContent || '')`));
-  check('in the workspace the path names', (await evalJs(s, `document.querySelector('.dn-ws')?.value`)) === 'loremia');
+  check('in the workspace the path names', (await evalJs(s, `document.querySelector('.dn-ws')?.value`)) === 'soylent');
   await shot(s, 'file-a-bead');
   await tap(s, '.dn-sheet .dn-save');
   await waitFor(s, `/Sent 1 note to lm-new1/.test(document.querySelector('.dn-tray')?.textContent || '')`);
   const made = seen.creates[0] || {};
-  check('filed as "Notes on <file>", labelled human', made.title === 'Notes on CHAPTER_25.md' && made.workspace === 'loremia' && made.labels?.includes('human'), JSON.stringify(made));
+  check('filed as "Notes on <file>", labelled human', made.title === 'Notes on CHAPTER_25.md' && made.workspace === 'soylent' && made.labels?.includes('human'), JSON.stringify(made));
   check('and the notes went to it, once', seen.comments.length === 1 && seen.comments[0].id === 'lm-new1' && parseBlock(seen.comments[0].text)?.notes?.length === 1);
 } finally {
   await close();

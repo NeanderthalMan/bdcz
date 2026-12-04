@@ -402,12 +402,13 @@ check('the standing list carries severity too, on a comment the reviewer has not
 
 /* --------------------------------------------------------- the delivering worker's half */
 
+// Only where review is gated (bc-ip8t0.2) — test/unreviewedloop.mjs pins the other side.
 check('the delivering worker is told a review is coming and that it will be handed back', () => {
   const text = workPromptFor(
     'beadcause',
     { id: 'bc-7qo', title: 'the thing' },
     1,
-    { repo: 'NeanderthalMan/beadcause', base: 'main', method: 'merge', autoMerge: true, deliver: 'beadcause-deliver' },
+    { repo: 'NeanderthalMan/beadcause', base: 'main', method: 'merge', autoMerge: true, reviewRequired: true, deliver: 'beadcause-deliver' },
     'Adam'
   );
   assert.match(text, /ReviewAdvocate/);

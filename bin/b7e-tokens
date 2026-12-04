@@ -2,7 +2,7 @@
 /**
  * `b7e-tokens` — where the tokens go: every Claude Code session on this Mac, by the kind of session that opened it.
  *
- *     b7e-tokens                     by kind, Epic Advocate first vs repeat visits, conflict repeats per PR, per effort
+ *     b7e-tokens                     by kind, Effort Advocate first vs repeat visits, conflict repeats per PR, per effort
  *     b7e-tokens --since 7d          only sessions started in the last 7 days (or --since 2026-11-01)
  *     b7e-tokens --top 30            longer per-epic and per-PR tables (default 15)
  *     b7e-tokens --kind worker       one kind's sessions, heaviest first
@@ -25,13 +25,14 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { projectsRoots } from '../lib/transcript.js';
 import { scanTranscripts, summarize, render, fmt, weightedOf, rawOf, KIND_NAMES } from '../lib/tokenspend.js';
 
 const argv = process.argv.slice(2);
 const HELP = [
-  'b7e-tokens                     by kind, Epic Advocate first vs repeat visits, conflict repeats per PR, per effort',
+  'b7e-tokens                     by kind, Effort Advocate first vs repeat visits, conflict repeats per PR, per effort',
   'b7e-tokens --since 7d          only sessions started in the last 7 days (or --since 2026-11-01)',
   'b7e-tokens --top 30            longer per-epic and per-PR tables (default 15)',
   "b7e-tokens --kind worker       one kind's sessions, heaviest first",

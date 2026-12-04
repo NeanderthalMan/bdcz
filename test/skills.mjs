@@ -45,6 +45,7 @@ fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 const {
   CANDIDATE_STATES,
   UNTRACKED,
+  MEASURED,
   candidateState,
   checkoutsOf,
   commandOf,
@@ -165,22 +166,23 @@ checks('a title somebody rewrote yields no command rather than a wrong one', () 
 
 console.log('\nthe metrics nothing records');
 
-checks('there are some, and each says what it is', () => {
-  assert.ok(UNTRACKED.length >= 4, `only ${UNTRACKED.length} untracked metrics listed`);
-  for (const u of UNTRACKED) {
-    assert.ok(u.id, 'an entry with no id');
-    assert.ok(u.metric?.length > 10, `${u.id}: no metric written`);
-    assert.ok(u.why?.length > 30, `${u.id}: "not tracked" with no reason is an apology, not a plan`);
+checks('none since bc-ip8t0.16 — each former row is measured, and says where from', () => {
+  // Time to adopt needed a shipping moment and prompt bytes needed a prompt size; both are
+  // recorded now (lib/skilleffect.js, `promptBytes` in lib/sessionlog.js).
+  assert.deepEqual(UNTRACKED, [], `still untracked: ${UNTRACKED.map((u) => u.id).join(', ')}`);
+  for (const id of ['adopt', 'bytes']) {
+    const m = MEASURED.find((x) => x.id === id);
+    assert.ok(m, `${id} left UNTRACKED without a MEASURED row saying where it went`);
+    assert.ok(m.metric?.length > 10, `${id}: no metric written`);
+    assert.ok(m.from?.length > 30, `${id}: measured, but not said from what`);
+    assert.match(m.by || '', /^bc-[a-z0-9.]+$/, `${id}: by is "${m.by}"`);
   }
 });
 
-checks('and each names the bead that would make it a number', () => {
+checks('anything that does fall back into UNTRACKED names its bead', () => {
   for (const u of UNTRACKED) assert.match(u.owed || '', /^bc-[a-z0-9.]+$/, `${u.id}: owed is "${u.owed}"`);
-});
-
-checks('no metric is listed twice', () => {
-  const ids = UNTRACKED.map((u) => u.id);
-  assert.equal(new Set(ids).size, ids.length, ids.join(', '));
+  const ids = [...UNTRACKED, ...MEASURED].map((u) => u.id);
+  assert.equal(new Set(ids).size, ids.length, `a metric is both measured and not: ${ids.join(', ')}`);
 });
 
 /* --------------------------------------------------------------- one checkout */
@@ -393,6 +395,39 @@ checks('the thresholds are on the payload, so the page can say when it will next
   assert.ok(view.audit.every >= 1);
   assert.ok(view.audit.minSessions >= 1);
   assert.ok(view.audit.max >= view.audit.minSessions);
+});
+
+checks('with no call recorded, every command reads zero and nothing is called dead', () => {
+  for (const s of view.library) assert.deepEqual(s.usage, { calls: 0, sessions: 0, lastAt: null, firstAt: null }, s.command);
+  assert.equal(view.usage.since, null);
+  assert.equal(view.usage.deadReady, false);
+  assert.deepEqual(view.usage.dead, []);
+});
+
+await checksAsync('recorded calls become per-command counts, and dead only once the log is old enough', async () => {
+  const now = Date.parse('2026-11-18T12:00:00Z');
+  const day = 86400000;
+  const at = (daysAgo) => new Date(now - daysAgo * day).toISOString();
+  const calls = [
+    { at: at(40), skill: 'b7e-context', session: 's1', bead: 'bc-1', agent: 'worker' },
+    { at: at(2), skill: 'b7e-context', session: 's2', bead: 'bc-2', agent: 'worker' },
+    { at: at(1), skill: 'b7e-context', session: 's2', bead: 'bc-2', agent: 'worker' },
+    { at: at(1), skill: 'b7e-context', session: '', bead: '', agent: '' },
+    { at: at(1), skill: 'b7e-elsewhere', session: 's3', bead: '', agent: '' },
+  ];
+  const got = await skillsView(bd, cfg, [ws], { calls, now });
+  const ctx = got.library.find((s) => s.command === 'b7e-context');
+  assert.equal(ctx.usage.calls, 4);
+  assert.equal(ctx.usage.sessions, 2, 'a call with no session is a call, not a session');
+  assert.equal(ctx.usage.lastAt, at(1));
+  assert.equal(got.usage.total, 4, 'a command not in this library is not counted against it');
+  assert.equal(got.usage.sessions, 2);
+  assert.equal(got.usage.deadReady, true);
+  assert.deepEqual(got.usage.dead, ['b7e-brief']);
+
+  const young = await skillsView(bd, cfg, [ws], { calls: calls.slice(1), now });
+  assert.equal(young.usage.deadReady, false, 'two days of log cannot call anything dead');
+  assert.deepEqual(young.usage.dead, []);
 });
 
 checks('what nothing measures rides along with everything that does', () => {

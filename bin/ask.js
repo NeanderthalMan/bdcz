@@ -45,7 +45,9 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';
+import { findWorkspace, clientWorkspaces } from '../lib/remotews.js';
 import { beadRow, park, questionType } from '../lib/park.js';
+import { NO_EFFORT_HELP, questionHomeSync } from '../lib/homing.js';
 import { addresseeLabel, meHandles } from '../lib/addressee.js';
 import { bylineFor } from '../lib/byline.js';
 import { cfgForWorkspace } from '../lib/accounts.js';
@@ -67,6 +69,9 @@ const title = arg('--title', '-t');
 const file = arg('--file', '-f');
 const priority = arg('--priority', '-p') ?? '1';
 const blocks = arg('--blocks', '-b');
+// The effort this question is for — bc-or3e3. Left off, it is worked out from `--blocks`;
+// with neither, the command refuses before anything is filed (see below).
+const parentArg = arg('--parent', '--effort');
 
 /**
  * Who this question is for — and why the default is *this machine's person*.
@@ -92,12 +97,12 @@ const blocks = arg('--blocks', '-b');
 const addressee = arg('--for') ?? meHandles(cfgForWorkspace(cfg, wsName))[0] ?? '';
 const forLabel = addresseeLabel(addressee);
 
-const ws = cfg.workspaces.find((w) => w.name === wsName);
+const ws = findWorkspace(cfg, wsName);
 if (!ws || !title) {
   console.error(
-    'usage: beadcause-ask -w <workspace> -t <title> [-f brief.md] [-p 1] [-b <blocked-issue-id>] [--for <who|everyone>] [--no-options]'
+    'usage: beadcause-ask -w <workspace> -t <title> [-f brief.md] [-p 1] [-b <blocked-issue-id>] [--parent <effort>] [--for <who|everyone>] [--no-options]'
   );
-  console.error(`workspaces: ${cfg.workspaces.map((w) => w.name).join(', ')}`);
+  console.error(`workspaces: ${clientWorkspaces(cfg).map((w) => w.name).join(', ')}`);
   process.exit(1);
 }
 
@@ -164,11 +169,31 @@ if (blocks && !target) {
 }
 const type = questionType(target?.issue_type);
 
+/**
+ * Under which effort — bc-or3e3, and a refusal for the same reason the decision block is
+ * one: it is free here and costs a lost question anywhere later. The Inbox groups a
+ * question only through its parent, so one filed loose sits under "Unhomed questions"
+ * where nobody working the effort sees it.
+ *
+ * `--parent` wins. Otherwise the effort of the bead it parks, from one step *above* that
+ * bead (bd refuses an epic blocked by its own child — lib/homing.js). A `--blocks` bead
+ * that is itself a top-level epic has no legal parent for this question at all; that one
+ * is filed loose and the Inbox groups it by the edge, so it is not refused. Only a
+ * question with nothing to say what it is for is.
+ */
+let parent = String(parentArg || '').trim();
+if (!parent && blocks) parent = questionHomeSync(bd, { parks: [blocks] }).parent;
+if (!parent && !blocks) {
+  console.error(`beadcause-ask: nothing was asked. ${NO_EFFORT_HELP}`);
+  process.exit(1);
+}
+
 const out = bd([
   'create',
   '--title', title,
   '--type', type,
   '--priority', String(priority),
+  ...(parent ? ['--parent', parent, '--no-inherit-labels'] : []),
   '--label', 'human',
   ...(forLabel ? ['--label', forLabel] : []),
   '--description', body,

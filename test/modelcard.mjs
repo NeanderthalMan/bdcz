@@ -84,7 +84,7 @@ check('an untiered bead is routed to the expensive fallback, and says which way 
   // everything created by hand, everything out of JIRA.
   assert.deepEqual(modelCard(bead([])), {
     tier: '',
-    model: 'opus[1m]',
+    model: 'opus',
     fallback: true,
     problem: null,
     ran: [],
@@ -106,14 +106,14 @@ check('a rated bead is routed by its tier, and is not a fallback', () => {
     pressures: [],
   });
   assert.equal(modelCard(bead(['complexity:medium'])).model, 'sonnet[1m]');
-  assert.equal(modelCard(bead(['complexity:high'])).model, 'opus[1m]');
+  assert.equal(modelCard(bead(['complexity:high'])).model, 'opus');
 });
 
 check('two tiers is a problem and never a tier — it must not be drawn as one', () => {
   const m = modelCard(bead(['complexity:low', 'complexity:high']));
   assert.equal(m.tier, '', 'a contradiction leaked out as a tier the cards would print');
   assert.ok(m.problem, 'and nothing was left to say why');
-  assert.equal(m.model, 'opus[1m]', 'a bead nobody can route falls to the expensive one');
+  assert.equal(m.model, 'opus', 'a bead nobody can route falls to the expensive one');
   assert.equal(m.fallback, true);
 });
 
@@ -152,8 +152,8 @@ check('an unworked bead never diverges from anything', () => {
 });
 
 check('nothing throws on a row with no labels, or no row at all', () => {
-  assert.equal(modelCard({ id: 'bc-x1' }).model, 'opus[1m]');
-  assert.equal(modelCard(null).model, 'opus[1m]');
+  assert.equal(modelCard({ id: 'bc-x1' }).model, 'opus');
+  assert.equal(modelCard(null).model, 'opus');
   assert.equal(modelCard(undefined).fallback, true);
 });
 

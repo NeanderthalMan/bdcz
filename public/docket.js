@@ -287,6 +287,7 @@
     ruled: '⚑',
     replied: '✎',
     commented: '💬',
+    reviewed: '🔎',
     closed: '●',
     session: '🖥',
     'pr-opened': '⇧',
@@ -318,6 +319,7 @@
     else if (e.kind === 'ruled') what = '<strong>you ruled</strong>';
     else if (e.kind === 'replied') what = '<strong>you said</strong>';
     else if (e.kind === 'commented') what = `${voice ? `${voice}${who} ` : ''}commented`;
+    else if (e.kind === 'reviewed') what = e.approved ? 'review <strong>approved</strong>' : 'review asked for changes';
     else if (e.kind === 'closed') what = 'closed';
     else if (e.kind === 'session') what = 'a session ran';
     else if (e.kind === 'pr-opened') what = `#${esc(e.number)} opened${e.repo ? ` in ${esc(e.repo)}` : ''}`;
@@ -553,7 +555,7 @@
 
   setTitle();
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
   } else if (bead && !ws) {
     out.innerHTML = `<div class="empty"><strong>No workspace named</strong>A docket is one workspace's

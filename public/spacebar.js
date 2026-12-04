@@ -39,8 +39,8 @@
   ## What it selects, and why the two levels stay
 
   A space is a *group* of workspaces that share a notification policy (lib/spaces.js) —
-  "Personal", "Northwind". A workspace is one repo. The picker offers both, because both
-  are things you mean: "Northwind, all of it" is a workday, and "beadcause" is an hour.
+  "Personal", "Globex". A workspace is one repo. The picker offers both, because both
+  are things you mean: "Globex, all of it" is a workday, and "beadcause" is an hour.
   Coarsest first, each space's repos indented under it, so the list reads as the
   hierarchy it is. Everything is one flat `<select>` all the same: a native dropdown is
   a wheel on a phone and a real menu on a laptop, needs no outside-click handling, and
@@ -124,16 +124,26 @@
   than either half being wrong on its own. A row with no workspace at all — a session
   outside every repo — is out while anything is selected and back the moment nothing is.
 
-  ## There are no numbers, and that is deliberate
+  ## The numbers, and the one place they may come from
 
-  This control drew three of them until bc-ka5y.1: a pill on the bar, a `· N` tail on
-  every repo row, and a total on each space. All three are gone, and so is the
-  `counts` map behind them and the warning marker that flagged a sum taken over a sweep
-  with a hole in it. **Do not put one back.** They were a second count of a list that is already on
-  screen, published from whichever page happened to be drawing — which meant every page
-  had to keep them in step with what it was showing, and the failure was silent and
-  looked exactly like the truth. What the picker says now is *where you are*, which is
-  a question about the config and cannot drift from anything.
+  This control drew three of them until bc-ka5y.1 — a pill on the bar, a `· N` tail on
+  every repo row, and a total on each space — and that bead took all three out, because
+  they were a second count of a list already on screen, published from whichever page
+  happened to be drawing, and a count that drifted from its list looked exactly like the
+  truth.
+
+  bc-ce19i put a `(N)` back on every row of the dropdown, at Adam's ask, on terms that
+  answer that objection rather than forget it:
+
+  - **One publisher.** Only the inbox calls `counts()` (`publishSpaceCounts` in
+    public/app.js), and it counts the rows it has just rendered with `inHome` — the very
+    test the Inbox pill's number is summed by (public/inboxfilter.js). So `kappa (3)` is
+    what the Inbox pill reads once you pick kappa, not a second opinion about it.
+  - **No number is better than an old one.** A page with no inbox behind it never
+    receives counts and draws its rows bare. Nothing is cached across pages: a stale `(N)`
+    is the silent failure bc-ka5y.1 was about.
+
+  What the picker otherwise says is still *where you are*, a question about the config.
 
   What remains adoptable is the shape: the spaces, the configured workspaces, and the
   selection. Our `/api/spaces` fetch is for the pages that sweep nothing, and it is in
@@ -159,20 +169,16 @@
      would have to know about. Prefixed so it can never collide with `space:`/`ws:`. */
   const ADD = 'add:beadspace';
 
-  /**
-   * The picker's door to Settings (bc-qzng7.1) — the other row that is an action rather
-   * than a place, and the reason "tap the space name" is how Settings is reached.
+  /*
+   * Settings has a button of its own, beside the space name (bc-qzng7.13). It was this
+   * list's first row from bc-qzng7.1 until then — "tap the space name" — and the answer to
+   * bc-qzng7.6 took it out: a list of places with one action at the top of it is a list
+   * you have to read past every time you change space, and the picker is for spaces.
+   * The ＋ row below stays, because adding a space *is* a change to the list of spaces.
    *
-   * The space name *is* this `<select>`, so tapping it already opens a list, and the
-   * settings of the space you are looking at belong at the top of that list rather than
-   * behind a second control beside it. It is first rather than last because it is about
-   * the selection the list opens on; the add row stays last because it is about a space
-   * that does not exist yet.
-   *
-   * Where it goes depends on the page: the shell shows its own `config` pane, every
+   * Where the gear goes depends on the page: the shell shows its own `config` pane, every
    * other page loads `/settings`, which the daemon hops to that same pane.
    */
-  const SETTINGS = 'go:settings';
 
   /** Open Settings — the shell's pane where there is one, the document everywhere else. */
   function openSettings() {
@@ -220,8 +226,12 @@
 
   const state = {
     /** `summarise()` rows: { name, workspaces, count, quiet, muted }. The shape and the
-     *  flags are read; `count` is not — see "there are no numbers" above. */
+     *  flags are read; `count` is not — it is the server's questions-only tally, not the
+     *  Inbox pill's number. See "the numbers" above. */
     spaces: [],
+    /** The inbox's own tallies — `{ total, spaces, workspaces }` — or null on a page with
+     *  no inbox behind it, which draws every row without a number. */
+    counts: null,
     /** Every configured workspace, whether or not anything is waiting in it. */
     workspaces: [],
     filter: { space: ALL, workspace: ALL },
@@ -302,7 +312,7 @@
   /* ------------------------------------------------- a scope in the address (bc-xnj67) */
 
   /*
-    `/bdcoz/personal/loremia` — the space and the workspace *this page* is looking at.
+    `/bdcoz/personal/acme` — the space and the workspace *this page* is looking at.
 
     ## Why it does not write
 
@@ -321,7 +331,7 @@
     screen.
 
     That split is what makes the separation real rather than cosmetic. A phone on
-    `/bdcoz/northwind/architecture` and a laptop on `/bdcoz/personal/loremia` are two
+    `/bdcoz/globex/architecture` and a laptop on `/bdcoz/personal/acme` are two
     pages with two answers, neither arguing with the other over one value in `state.json`.
     An unscoped `/` is untouched by all of this and behaves exactly as it always has.
 
@@ -420,7 +430,7 @@
     holding a cut-down label, the caret, and the select laid over both of them at
     `opacity: 0`. That was not decoration. The picker shares the top row with the mark
     (bc-khoe.5), so its *width* is part of the bar's budget, and a native select draws its
-    selected option whole — `northwind-platform` on that row is a bar with no room left on
+    selected option whole — `globex-platform` on that row is a bar with no room left on
     it. Worse, an auto-width select sizes to its *widest* option rather than its selected
     one, so a bare one is over budget even while a short repo is picked.
 
@@ -451,7 +461,8 @@
   el.innerHTML = `<div class="spacepick">
       <select id="space-pick" aria-label="Which group or bead-space to show — everything outside it is hidden"></select>
       <span class="spacepick-caret" aria-hidden="true">▾</span>
-    </div>`;
+    </div>
+    <button type="button" class="spacegear" id="space-settings" aria-label="Settings" title="Settings">⚙</button>`;
   /* Directly after the brand, not at the end of the bar. It used to be a row of its own so
      the order of the bar's children did not matter; on a shared row it does — /monitor
      keeps a live tally in `.sheet-actions`, and appending would put the picker beyond it,
@@ -462,6 +473,10 @@
   else bar.append(el);
 
   const sel = el.querySelector('#space-pick');
+
+  /* The gear beside the name (bc-qzng7.13). Inside `.spacebar`, so it is hidden and shown
+     with the picker and sits after it on every page that draws one. */
+  el.querySelector('#space-settings').addEventListener('click', openSettings);
 
   /** The rows as they were last written, so an unchanged paint touches no DOM. */
   let drawn = null;
@@ -492,6 +507,26 @@
   const option = (value, text, on) => {
     if (on) held = true;
     return `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(text)}</option>`;
+  };
+  /** ` (N)` for a row, from the inbox's tallies — `''` while there are none. A key the
+   *  tally never saw is zero: the inbox counted every row it had. The one exception is a
+   *  repo whose sweep failed, and every total that includes one: `(N?)`, because a count
+   *  over a hole is a floor and not a fact — the banner above the list says which repo
+   *  and why. */
+  const tail = (bucket, key) => {
+    if (!state.counts) return '';
+    const n = bucket === 'total' ? state.counts.total : state.counts[bucket]?.[key];
+    const unknown = state.counts.unknown;
+    const covers =
+      bucket === 'total'
+        ? state.workspaces
+        : bucket === 'workspaces'
+          ? [key]
+          : key === STRAY
+            ? strays()
+            : state.spaces.find((s) => s.name === key)?.workspaces || [];
+    const unsure = unknown.length > 0 && covers.some((w) => unknown.includes(w));
+    return ` (${Number(n) || 0}${unsure ? '?' : ''})`;
   };
 
   /**
@@ -563,7 +598,7 @@
          to end. It is also what `label()` has always answered here, so the bar and the
          row it is selected in finally say the same thing. Ten characters either way,
          which is what `scripts/topbar-check.mjs` measures the bar against. */
-      const rows = [option(SETTINGS, '⚙ Settings', false), option(ALL, 'Everything', now === ALL)];
+      const rows = [option(ALL, `Everything${tail('total')}`, now === ALL)];
 
       for (const s of state.spaces) {
         // The synthetic group is drawn once, below, and not here. `summarise()` emits a
@@ -580,8 +615,8 @@
         // A space whose every workspace has left the config is config drift, not a place
         // to go. Its own row stays — it is still what the filter may be pinned to.
         rows.push(`<optgroup label="${esc(s.name)}${s.quiet ? ' 🔕' : ''}">`);
-        rows.push(option(`space:${s.name}`, `${s.name} — all`, now === `space:${s.name}`));
-        for (const w of inside) rows.push(option(`ws:${w}`, w, now === `ws:${w}`));
+        rows.push(option(`space:${s.name}`, `${s.name} — all${tail('spaces', s.name)}`, now === `space:${s.name}`));
+        for (const w of inside) rows.push(option(`ws:${w}`, `${w}${tail('workspaces', w)}`, now === `ws:${w}`));
         rows.push('</optgroup>');
       }
 
@@ -593,8 +628,8 @@
       // no settings to be quiet by.
       if (rest.length || now === `space:${STRAY}`) {
         rows.push(`<optgroup label="${esc(STRAY)}">`);
-        rows.push(option(`space:${STRAY}`, `${STRAY} — all`, now === `space:${STRAY}`));
-        for (const w of rest) rows.push(option(`ws:${w}`, w, now === `ws:${w}`));
+        rows.push(option(`space:${STRAY}`, `${STRAY} — all${tail('spaces', STRAY)}`, now === `space:${STRAY}`));
+        for (const w of rest) rows.push(option(`ws:${w}`, `${w}${tail('workspaces', w)}`, now === `ws:${w}`));
         rows.push('</optgroup>');
       }
 
@@ -798,12 +833,6 @@
       window.beadcause?.addSpace?.open?.();
       return;
     }
-    // Settings is the same shape: put the control back on the real selection, then go.
-    if (sel.value === SETTINGS) {
-      paint();
-      openSettings();
-      return;
-    }
     set(filterOf(sel.value));
   });
 
@@ -895,6 +924,12 @@
     get filter() {
       return state.filter;
     },
+    /** Whether the first `/api/spaces` (or a page's own payload) has landed. Until it has,
+     *  `filter` is the boot-time `Everything`, not what is stored. public/viewbar.js reads
+     *  this before taking you off a repo view the picker is not on. */
+    get known() {
+      return !!state.known;
+    },
     matches,
     label,
     spaceOf,
@@ -911,6 +946,25 @@
     },
     set,
     adopt,
+    /**
+     * The `(N)` on each row — bc-ce19i. Called by the inbox alone, on every render, with
+     * `{ total, spaces, workspaces }` tallied by the Inbox pill's own test. Repaints only
+     * when a number actually moved, because `paint()` rebuilding the options under an
+     * open native dropdown shuts it on a phone; the rows-string guard in `paint()` is the
+     * second line of that defence.
+     */
+    counts(tally) {
+      if (!tally || typeof tally !== 'object') return;
+      const next = {
+        total: Number(tally.total) || 0,
+        spaces: { ...(tally.spaces || {}) },
+        workspaces: { ...(tally.workspaces || {}) },
+        unknown: Array.isArray(tally.unknown) ? tally.unknown.filter((w) => typeof w === 'string') : [],
+      };
+      if (JSON.stringify(next) === JSON.stringify(state.counts)) return;
+      state.counts = next;
+      paint();
+    },
     /**
      * Redraw from the server, strongly.
      *

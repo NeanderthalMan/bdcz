@@ -29,6 +29,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { loadConfig, loadState } from '../lib/config.js';
 import { liveSessions, workspaceFor } from '../lib/claude.js';

@@ -13,8 +13,10 @@
  *     only whether its chip was up. A board behind the other subtab is not being looked
  *     at, and every wake it acts on costs a `gh` sweep per repo.
  *   - **Merge queue** is this file. It draws every merge-bead in the order the queue tries
- *     them. There is no priority: `sweepMergeQueue` sorts by bead id, and `position` on
- *     each entry (lib/queues.js) is that order. Each repo has a header with what the queue
+ *     them: priority, then bead id (`queueOrder` in lib/mergeadvocate.js, bc-7uw3j), and
+ *     `position` on each entry (lib/queues.js) is that order. *Merge next* puts a row at
+ *     P0, the front; *Back in line* returns it to P1. A banner above the list pauses and
+ *     resumes the whole queue (lib/mergepause.js) — a pause holds everything, P0 included. Each repo has a header with what the queue
  *     last learned about its base, because a red base is what holds everything behind it.
  *     The header also names which source answered, GitHub or a local `b7e-gate` run.
  *
@@ -156,7 +158,7 @@
      pane wake on, plus `red-base`, which is the one event about why the queue is still. */
   const EVENTS = [...(window.beadcause?.stream?.BOARD_EVENTS || ['merged', 'changes', 'pr-declined', 'deploy', 'advocate']), 'red-base'];
 
-  const state = { data: null, error: null, mounted: false };
+  const state = { data: null, error: null, actionError: null, mounted: false };
 
   /** The reading for a repo card, matched on its key, or on its workspace when that has
    *  only one reading. */
@@ -186,7 +188,14 @@
         ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">#${esc(e.number)}</a>`
         : `#${esc(e.number)}`
       : '';
-    const pos = e.position ? `<span class="mq-pos" title="Tried in this order: by bead id, there is no priority">${esc(e.position)}</span>` : '';
+    const pos = e.position ? `<span class="mq-pos" title="Tried in this order: priority, then bead id">${esc(e.position)}</span>` : '';
+    const front = e.front ? '<span class="pill mq-front" title="At the front of the line (P0)">Next</span>' : '';
+    const move =
+      e.mergeBead && e.workspace
+        ? `<button class="board-btn mq-move" type="button" data-front="${e.front ? '0' : '1'}" data-ws="${esc(e.workspace)}" data-id="${esc(
+            e.mergeBead
+          )}">${e.front ? 'Back in line' : 'Merge next'}</button>`
+        : '';
     // A held entry's sentence is the base line's, already drawn once above the list.
     const reason = e.refused && e.stage !== 'held' ? `<p class="mq-why">${esc(e.refused)}</p>` : '';
     const tries = e.attempts ? ` · ${esc(e.attempts)} tried, ${esc(e.attemptsLeft)} left` : '';
@@ -194,13 +203,14 @@
     return `<li class="mq-row st-${esc(e.stage)}">
       ${pos}
       <div class="mq-main">
-        <span class="mq-title">${pr} ${esc(title)}</span>
+        <span class="mq-title">${front}${pr} ${esc(title)}</span>
         <span class="mq-sub"><span class="pill pr-stage st-${esc(e.stage)}" title="${esc(e.note)}">${esc(e.stageLabel || e.stage)}</span>
           <code>${esc(e.mergeBead)}</code>${e.bead ? ` for <code>${esc(e.bead)}</code>` : ''}${tries}${downs}${
             e.at ? ` · ${esc(ago(e.at))}` : ''
           }</span>
         ${reason}
       </div>
+      ${move}
     </li>`;
   }
 
@@ -219,6 +229,53 @@
       ${entries.length ? `<ol class="mq-list">${entries.map(entryHtml).join('')}</ol>` : ''}
     </article>`;
   }
+
+  /**
+   * The pause banner — bc-7uw3j. Always drawn, so pausing is one tap from the list and a
+   * held queue cannot be mistaken for an idle one. Not drawn in an observer, which refuses
+   * the write anyway.
+   */
+  function pauseHtml(p, observing) {
+    if (observing) return '';
+    if (p?.paused) {
+      const who = p.by ? ` by ${esc(p.by)}` : '';
+      const when = p.at ? ` ${esc(ago(p.at))}` : '';
+      const till = p.until ? ` Resumes on its own at ${esc(new Date(p.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}.` : ' Holds until resumed.';
+      const why = p.reason ? `<span class="mq-pause-why">${esc(p.reason)}</span>` : '';
+      return `<div class="card mq-pause on"><p><strong>Merge queue paused</strong>${who}${when}. Nothing merges, P0 included.${till}</p>${why}
+        <button class="board-btn merge" type="button" data-pause="resume">Resume</button></div>`;
+    }
+    return `<div class="mq-pause"><button class="board-btn" type="button" data-pause="pause">Pause queue</button>
+      <button class="board-btn" type="button" data-pause="pause" data-for="1h">Pause 1h</button></div>`;
+  }
+
+  async function post(path, body) {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'x-beadcause-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const got = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(got.error || `HTTP ${res.status}`);
+    return got;
+  }
+
+  out.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-pause], button.mq-move');
+    if (!b || b.disabled) return;
+    b.disabled = true;
+    try {
+      if (b.dataset.pause === 'resume') await post('/api/mergequeue/resume');
+      else if (b.dataset.pause === 'pause') await post('/api/mergequeue/pause', { for: b.dataset.for || null });
+      else await post('/api/mergequeue/front', { workspace: b.dataset.ws, id: b.dataset.id, front: b.dataset.front === '1' });
+      state.actionError = null;
+      await load({ refresh: !b.dataset.pause });
+    } catch (err) {
+      state.actionError = err.message;
+      b.disabled = false;
+      render();
+    }
+  });
 
   function boardHtml() {
     const d = state.data;
@@ -246,9 +303,11 @@
       : '';
     const body = repos.map((r) => repoHtml(r, bases)).join('') + orphanCard;
     const foot =
-      '<p class="board-foot board-quiet">Entries are tried in bead-id order, a couple per tick. There is no priority.</p>';
-    if (!body) return `${stale}${errors}<div class="empty"><strong>The merge queue is empty</strong>Nothing delivered is waiting to merge.</div>`;
-    return stale + errors + body + foot;
+      '<p class="board-foot board-quiet">Entries are tried front of the line first, then in bead-id order, a couple per tick.</p>';
+    const failed = state.actionError ? `<p class="board-foot bad">That did not go through: ${esc(state.actionError)}</p>` : '';
+    const top = stale + errors + failed + pauseHtml(d.mergePause, d.observing);
+    if (!body) return `${top}<div class="empty"><strong>The merge queue is empty</strong>Nothing delivered is waiting to merge.</div>`;
+    return top + body + foot;
   }
 
   function render() {
@@ -331,7 +390,7 @@
     load();
   }
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
     return;
   }

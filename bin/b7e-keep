@@ -9,7 +9,7 @@
  *   b7e-keep --where SEQ_A
  *   b7e-keep --list SEQ_A
  *
- * bc-2pysw — see `lib/keep.js` for the fuller history (twenty delmar pull requests merged
+ * bc-2pysw — see `lib/keep.js` for the fuller history (twenty pull requests in one content repo merged
  * in one sitting and took four contact sheets' links with them four minutes later) and for
  * why a keep makes three copies rather than one. This file is the argv parsing and the
  * printing around `lib/keep.js`'s `keep`, the same split every other `b7e-*` command uses.
@@ -25,6 +25,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { keep, keepRoot, keeps, readLatest, vaultModule } from '../lib/keep.js';
 
 const USAGE = `usage: b7e-keep <path> [<path> ...] [--as <name>] [--no-vault] [--json]

@@ -4,7 +4,7 @@
  * reasons in lib/graph.js. The two that shape this file:
  *
  * - **It grows.** Nodes arrive five at a time, in dependency order, instead of the
- *   whole graph landing at once after a wait. loremia is 108 nodes and takes five
+ *   whole graph landing at once after a wait. acme is 108 nodes and takes five
  *   seconds to fetch; a blank screen for five seconds reads as broken, where a
  *   counter that starts at "5 of 108" reads as working.
  * - **A node is a way in, not a label.** bd's 130x40 boxes truncate every title.
@@ -415,7 +415,7 @@
     // fit — the point of this is to get everything *in*, not to magnify.
     const k = Math.min(1, Math.min(w / (x1 - x0), h / (y1 - y0)));
     // `zoom.transform` isn't clamped by scaleExtent but every gesture is, so a
-    // graph big enough to fit below the floor — loremia's 128 beads land at 0.13
+    // graph big enough to fit below the floor — acme's 128 beads land at 0.13
     // on a phone — opens on a view a finger can never get back to: the first
     // pinch out stops at 0.15 and half the graph is off screen for good. Let the
     // floor follow the fit down.
@@ -2879,7 +2879,7 @@
   });
 
   if (!workspace) return fail('No workspace given.');
-  if (!token) return fail('This device is not paired. Open the inbox first.');
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') return fail('This device is not paired. Open the inbox first.');
 
   if (bead) {
     scopeEl.hidden = false;

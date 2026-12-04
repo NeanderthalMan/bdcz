@@ -10,7 +10,13 @@
 #
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LABEL="n12n.beadcause"
+
+# The Claude Code status line goes first, on both platforms: it is only removed when it
+# is the one install.sh set (lib/statusline.js), and a segment left pointing at a daemon
+# that is gone would show a red dot in every session for ever.
+( cd "$ROOT" && node lib/statusline.js uninstall 2>/dev/null | sed 's/^/==> /' ) || true
 LEGACY_LABELS=("com.neo.beadcause" "com.beadcause" "n8l.beadcause" "m4m.beadcause")
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,9 +27,19 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ( cd "$ROOT" && node scripts/claude-permissions.mjs --uninstall ) || \
   echo " warn could not remove the Claude Code allow rules for bd — carrying on." >&2
 
+# The Claude Code hooks install.sh wired (bc-ip8t0.24) — claim-guard and bash-guard,
+# from any checkout; hooks of your own are kept. Never fatal.
+( cd "$ROOT" && node scripts/claude-hooks.mjs --uninstall ) || \
+  echo " warn could not remove the Claude Code hooks — carrying on." >&2
+
 # The Claude Code skills install.sh linked from skills/ (bc-eszkl) — only its own links.
 ( cd "$ROOT" && node scripts/claude-skills.mjs --uninstall ) || \
   echo " warn could not remove the Claude Code skill links — carrying on." >&2
+
+# The command shims install.sh wrote into ~/.local/bin, and its PATH block (bc-rqxn7) —
+# only those still marked as beadcause's.
+( cd "$ROOT" && node scripts/bin-shims.mjs --uninstall ) || \
+  echo " warn could not remove the beadcause command shims — carrying on." >&2
 
 # Linux: a systemd user unit (bc-obucr.3), chosen the way install.sh chooses it.
 SERVICE_MANAGER="${BEADCAUSE_SERVICE_MANAGER:-}"
@@ -47,7 +63,7 @@ fi
 # The monitor agent goes first: it is a child of this install, and leaving it loaded
 # would open a window at every login for a daemon that is no longer there. The same
 # holds for each legacy label's monitor.
-AGENTS=("$LABEL.monitor" "$LABEL")
+AGENTS=("$LABEL.tray" "$LABEL.monitor" "$LABEL")
 for legacy in "${LEGACY_LABELS[@]}"; do AGENTS+=("$legacy.monitor" "$legacy"); done
 for label in "${AGENTS[@]}"; do
   plist="$HOME/Library/LaunchAgents/$label.plist"
@@ -61,5 +77,9 @@ for label in "${AGENTS[@]}"; do
   fi
   [ -f "$plist" ] && { echo "==> removing $plist"; rm -f "$plist"; }
 done
+
+# The menu bar icon's app bundle, and a directly-started icon launchd never owned
+# (bc-rme1a). Its agent went with the loop above; tray.sh remove is safe to repeat.
+bash "$ROOT/scripts/tray.sh" remove || true
 
 echo "==> done. Config and token kept at ~/.config/beadcause (delete it by hand to fully reset)."

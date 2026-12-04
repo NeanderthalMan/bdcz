@@ -64,6 +64,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { OWNER_ENV, findOwner } from '../lib/gate.js';

@@ -39,6 +39,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { buildPlate, toolsAvailable } from '../lib/plate.js';
 
 const USAGE = `usage: b7e-plate <path|glob> [<path|glob> ...] [--max N] [--cols N] [--width PX]

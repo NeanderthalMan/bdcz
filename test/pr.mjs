@@ -2490,8 +2490,8 @@ check(
 world({
   prs: { 42: rawPR() },
   mergeCleanupFailure:
-    "failed to delete local branch worktree-epicadvocate-foundation-x8k: failed to run git: error: Cannot delete " +
-    "branch 'worktree-epicadvocate-foundation-x8k' checked out at '/repo/.claude/worktrees/epicadvocate-foundation-x8k'",
+    "failed to delete local branch worktree-effortadvocate-foundation-x8k: failed to run git: error: Cannot delete " +
+    "branch 'worktree-effortadvocate-foundation-x8k' checked out at '/repo/.claude/worktrees/effortadvocate-foundation-x8k'",
 });
 resetLog();
 let landedAnyway = null;

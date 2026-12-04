@@ -63,8 +63,10 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import YAML from 'yaml';
+import { parseBeadYaml } from '../lib/yamlforgive.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { parseProposal } from '../lib/proposal.js';
@@ -137,7 +139,7 @@ if (!fromKnown) fail(`${ws.name} has no bead ${from}`, 4);
 const raw = file ? fs.readFileSync(file, 'utf8') : fs.readFileSync(0, 'utf8');
 let spec;
 try {
-  spec = YAML.parse(raw);
+  spec = parseBeadYaml(raw);
 } catch (err) {
   fail(`that is not valid YAML — ${err.message.split('\n')[0]}`, 3);
 }

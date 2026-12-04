@@ -253,7 +253,7 @@ try {
 
   await check('the inbox has a ＋, and it says what it does', () => {
     assert.match(html, /id="compose"/, 'no ＋ on the inbox');
-    assert.match(html, /aria-label="Start a chat session[^"]*"/, '＋ has no accessible name');
+    assert.match(html, /aria-label="Start a chat[^"]*"/, '＋ has no accessible name');
   });
 
   await check('it creates through the endpoint that already creates them', () => {

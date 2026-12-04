@@ -227,6 +227,171 @@ await check('the queue reports itself, so a screen can draw it', async () => {
   assert.deepEqual(seen[seen.length - 1], [], 'emptied on delivery, so the strip hides itself');
 });
 
+/* ---------------------------------------------- a reaped tab (bc-ip8t0.64) */
+
+/** A localStorage that outlives a "page": the same object handed to the next load. */
+const phone = () => {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), keys: () => [...m.keys()] };
+};
+let mintCount = 0;
+/** One page load: a fresh queue over the same storage and conversation key. */
+function load(storage, { key = 'console:a', fail = null, hold = false } = {}) {
+  const sent = [];
+  let release;
+  const q = sendQueue.create({
+    deliver: async (text, opts) => {
+      sent.push({ text, once: opts?.once });
+      if (hold) await new Promise((r) => (release = r));
+      if (fail) throw fail;
+    },
+    persist: { key, storage, mint: () => `nonce-${++mintCount}-abcdefgh` },
+  });
+  q.restore();
+  return { q, sent, release: () => release?.() };
+}
+
+await check('a message queued mid-turn is still in that strip after a reload', async () => {
+  const store = phone();
+  const a = load(store);
+  a.q.sync(true);
+  a.q.say('typed during the turn');
+  a.q.say('and this too');
+  // the tab is reaped here: nothing runs, nothing is flushed
+  const b = load(store);
+  assert.deepEqual([...b.q.list().map((x) => x.text)], ['typed during the turn', 'and this too']);
+  assert.deepEqual([...b.sent], [], 'restored into the strip, not sent blind');
+  const text = b.q.take(b.q.list()[0].ref);
+  assert.equal(text, 'typed during the turn', 'and still editable');
+  const c = load(store);
+  assert.deepEqual([...c.q.list().map((x) => x.text)], ['and this too'], 'a taken message does not come back');
+});
+
+await check('restored messages go when the conversation is idle, as one turn', async () => {
+  const store = phone();
+  const a = load(store);
+  a.q.sync(true);
+  a.q.say('one');
+  a.q.say('two');
+  const b = load(store);
+  b.q.sync(true);
+  await tick();
+  assert.deepEqual(b.sent, [], 'a running turn still holds them');
+  b.q.sync(false);
+  await tick();
+  assert.deepEqual(b.sent.map((s) => s.text), ['one\n\ntwo']);
+  assert.equal(store.keys().length, 0, 'delivered, so nothing is owed on the phone');
+  assert.equal(load(store).q.size(), 0);
+});
+
+await check('restored messages on an already-idle conversation are sent on the first sync', async () => {
+  const store = phone();
+  const a = load(store);
+  a.q.sync(true);
+  a.q.say('left over');
+  const b = load(store);
+  b.q.sync(false);
+  await tick();
+  assert.deepEqual(b.sent.map((s) => s.text), ['left over']);
+});
+
+await check('each conversation has its own shelf', async () => {
+  const store = phone();
+  const a = load(store, { key: 'console:a' });
+  a.q.sync(true);
+  a.q.say('for a');
+  const other = load(store, { key: 'console:b' });
+  assert.equal(other.q.size(), 0, "never delivered into a stranger's thread");
+  assert.equal(load(store, { key: 'console:a' }).q.size(), 1);
+});
+
+await check('a delivery on the wire when the tab died is replayed under the same nonce, as the same batch', async () => {
+  const store = phone();
+  const a = load(store, { hold: true });
+  a.q.say('on the wire'); // idle, so it goes at once and never comes back
+  await tick();
+  assert.equal(a.sent.length, 1);
+  assert.ok(a.sent[0].once, 'sent with a nonce');
+  // tab reaped before the reply: the owed batch is still on the phone
+  const b = load(store);
+  assert.deepEqual([...b.q.list().map((x) => x.text)], ['on the wire'], 'drawn in the strip');
+  b.q.sync(false);
+  await tick();
+  assert.equal(b.sent[0].once, a.sent[0].once, 'the replay carries the first copy’s nonce, so the daemon can recognise it');
+  assert.equal(b.sent[0].text, 'on the wire');
+});
+
+await check('a replayed batch goes alone — anything said since does not ride on its nonce', async () => {
+  const store = phone();
+  const a = load(store, { hold: true });
+  a.q.say('on the wire');
+  await tick();
+  const b = load(store);
+  b.q.sync(true);
+  b.q.say('said after the reload');
+  b.q.sync(false);
+  await tick();
+  assert.deepEqual(b.sent.map((s) => s.text), ['on the wire']);
+  b.q.sync(true);
+  b.q.sync(false);
+  await tick();
+  assert.deepEqual(b.sent.map((s) => s.text), ['on the wire', 'said after the reload']);
+  assert.notEqual(b.sent[1].once, b.sent[0].once);
+});
+
+await check('editing one message of a replayed batch frees the rest from its nonce', async () => {
+  const store = phone();
+  const a = load(store, { hold: true });
+  a.q.sync(true);
+  a.q.say('x');
+  a.q.say('y');
+  a.q.sync(false); // both go as one, on the wire when the tab dies
+  await tick();
+  const b = load(store);
+  assert.equal(b.q.size(), 2);
+  b.q.take(b.q.list()[0].ref);
+  b.q.sync(false);
+  await tick();
+  assert.equal(b.sent.length, 1);
+  assert.equal(b.sent[0].text, 'y');
+  assert.notEqual(b.sent[0].once, a.sent[0].once, 'a different batch, so it must not borrow the old nonce');
+});
+
+await check('a refusal from the daemon drops the nonce — it memoises refusals — but silence keeps it', async () => {
+  const store = phone();
+  const refused = load(store, { fail: Object.assign(new Error('busy'), { status: 409 }) });
+  refused.q.say('into a 409');
+  await tick();
+  const first = refused.sent[0].once;
+  refused.q.sync(true);
+  refused.q.sync(false);
+  await tick();
+  assert.notEqual(refused.sent[refused.sent.length - 1].once, first, 'a retry after an answer gets a fresh nonce');
+
+  const store2 = phone();
+  const dark = load(store2, { fail: new Error('Failed to fetch') });
+  dark.q.say('into the dark');
+  await tick();
+  dark.q.sync(true);
+  dark.q.sync(false);
+  await tick();
+  assert.equal(dark.sent[1].once, dark.sent[0].once, 'no answer: it may have landed, so the retry is the same delivery');
+});
+
+await check('a week-old shelf is dropped, and storage that throws changes nothing', async () => {
+  const store = phone();
+  store.setItem('beadcause.sendq.console:a', JSON.stringify({ at: Date.now() - 8 * 86400000, items: [{ text: 'stale' }] }));
+  assert.equal(load(store).q.size(), 0);
+  assert.equal(store.keys().length, 0, 'and it is cleaned up');
+  const broken = { getItem() { throw new Error('off'); }, setItem() { throw new Error('off'); }, removeItem() { throw new Error('off'); } };
+  const { q, sent } = load(broken);
+  q.sync(true);
+  q.say('works without storage');
+  q.sync(false);
+  await tick();
+  assert.deepEqual(sent.map((s) => s.text), ['works without storage']);
+});
+
 // Honest about what is not covered here: whether the textarea and the send button
 // are actually usable mid-turn is a property of the two pages, not of this file, and
 // it needs a real layout to be worth anything. `scripts/queue-check.mjs` drives the

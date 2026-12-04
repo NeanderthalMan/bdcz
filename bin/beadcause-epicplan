@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `beadcause-epicplan` — the one door an Epic Advocate can walk through to record either
+ * `beadcause-epicplan` — the one door an Effort Advocate can walk through to record either
  * answer for a childless epic (or a group plan), validated, instead of hand-typing the
  * markers.
  *
@@ -8,7 +8,7 @@
  *
  * bc-jvt0.6. `bin/plan.js` (`beadcause-plan`) already owns both documents — `groups:` and
  * `whole:` — and validates, writes and hands the epic back atomically, in that order. The
- * Epic Advocate (lib/foundation.js's `epic-advocate` role) cannot run it: its allowlist has
+ * Effort Advocate (lib/foundation.js's `effort-advocate` role) cannot run it: its allowlist has
  * no `node` grant (`Bash(node:*)` would be far too wide — see the role's own comment beside
  * `writes: true`), and `beadcause-plan` is not on PATH regardless, because it is a
  * package.json rename of `bin/plan.js` and this install has never had the `npm link` that
@@ -24,7 +24,7 @@
  * `DEFAULT_TOOL_LIST`, the read-only surface every `dispatch` reply agent gets, and this is
  * neither read-only nor for `dispatch`. It is a tracker *write*, scoped to the one agent
  * that plans epics, classified directly in `lib/grants.js`'s `GRANTS` and granted only to
- * `epic-advocate` in lib/foundation.js — the same shape `beadcause-get` and
+ * `effort-advocate` in lib/foundation.js — the same shape `beadcause-get` and
  * `beadcause-requirements` already use for a hand-written, single-purpose grant. That is
  * also why it is filename-is-the-command rather than a `package.json` rename: no `npm
  * link` this install has ever had stands between an agent and running it.

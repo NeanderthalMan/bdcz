@@ -45,7 +45,8 @@
   - **A fetch the page abandoned.** An `AbortError` is the long poll being torn down,
     which is bookkeeping, not a failure.
   - **A moment's failure of the long poll.** `/api/poll`, and `/api/console/poll` which
-    is its counterpart for a chat, are parked almost all of the time, so they are what
+    is its counterpart for a chat, are parked almost all of the time, and `/api/questions`
+    is the inbox's timed poll whenever the log cannot be followed (bc-zgs8g), so they are what
     every momentary loss of the connection lands on — a phone waking, a tailnet
     reconnecting, an extension that wraps `fetch`. The app recovers on its own
     and the staleness banner says so meanwhile. A poll that has been failing for *half a
@@ -560,13 +561,43 @@
    * console's `#pulse` goes quiet meanwhile. Each path keeps its own clock in `strikes`,
    * so the two cannot add up to a stretch neither of them had.
    *
+   * `/api/questions` is the inbox's poll for whenever the log cannot be followed — a
+   * wide scope, an old daemon, a park that failed. `schedulePoll` in public/app.js asks it
+   * on a 25- or 60-second timer, and the `visibilitychange` handler beside it asks it the
+   * moment a tab comes back: the instant a Mac wakes, before its tailnet has. It is
+   * also a slow request — a `bd` sweep per workspace, routinely one to five seconds — so
+   * it is out for a real share of the page's life, and it is what a blip lands on when
+   * the log is not being followed. That is bc-zgs8g: one "Failed to fetch" at 13:05:08 on
+   * 2026-11-28, from the same extension's interceptor, while the daemon's own log shows it
+   * answering `/api/questions` at 13:04:42 and sweeping on as normal straight after. Its
+   * caller, `load()`, does not toast: it keeps what is on screen, paints "Can't reach
+   * the server" only over an empty list, and the next tick asks again. Both intervals are
+   * inside `FORGET_MS`, so a questions poll that really is down still files, on the
+   * first tick at least `SUSTAINED_MS` after the first failure.
+   *
+   * `/api/unendorsed` is the same case (bc-xl7n.261): the endorse queue's `load()`
+   * (public/endorse.js) asks it at page load, does not toast a failure, keeps the queue
+   * on screen with `state.error` set, and asks again on the next stream event, on
+   * `catchUp()` or on the refresh button. One "Failed to fetch" from the same extension's
+   * interceptor on 2026-08-13 (al-v1o) was filed as a P0 and never recurred.
+   *
+   * `/api/deploys` is the releases view's deploy strip (bc-vadsf). `scheduleDeploys` in
+   * public/releases.js asks it every thirty seconds while the log is not being followed,
+   * every four while a deploy is live, and on every `deploy` event — so on a releases tab
+   * left open it is out as often as the questions poll is on the inbox, and it catches the
+   * same blips. Five single "Failed to fetch"es on 2026-11-29, hours apart, from the same
+   * extension's interceptor, with the daemon's log showing no restart, swap or deploy at
+   * any of them. Its caller, `loadDeploys`, does not toast: it sets `state.gone`, keeps the
+   * strip, and schedules the next tick. Both intervals are inside `FORGET_MS`, so a deploy
+   * route that really is down still files on the first tick `SUSTAINED_MS` in.
+   *
    * This is deliberately narrower than `QUIET` above, which also holds `/api/presence`.
    * The heartbeat is a short request on a timer, out for a few milliseconds at a time; it
    * is only caught by an outage that a dozen other requests are catching too, and the
    * echo rule already folds those onto one bead. The poll is the one that is out when
    * nothing else is.
    */
-  const PARKED = ['/api/poll', '/api/console/poll'];
+  const PARKED = ['/api/poll', '/api/console/poll', '/api/questions', '/api/unendorsed', '/api/deploys'];
 
   /**
    * How long a parked path must have been failing, with nothing answering, to be news.
@@ -709,14 +740,14 @@
           // view whose own generator failed with nothing held to fall back on. What failed
           // is a script this daemon spawned on another repo's behalf, and `pull` in
           // public/viewhost.js has already drawn the reason in the place the board would
-          // be. bc-3wf1r, filed when loremia's `studio` generator ran past its 30s.
+          // be. bc-3wf1r, filed when acme's `studio` generator ran past its 30s.
           // The literal is repeated from lib/repoviews.js because public/ has no import
           // bridge to lib/; test/repoviews.mjs is what keeps the two in step.
           //
           // `x-beadcause-tracker-timeout` is on the 504 lib/server.js answers when a `bd`
           // was killed at its ceiling, or refused while its workspace sat out a timeout —
           // on a route whose page draws the reason on the card it came from (bc-v6024,
-          // filed twice when loremia's Dolt went unreadable under an answer). The literal
+          // filed twice when acme's Dolt went unreadable under an answer). The literal
           // is lib/bd.js's `TIMEOUT_HEADER`; test/reporter.mjs keeps the two in step.
           //
           // None files. `answered` above still clears any standing failure either way,

@@ -10,9 +10,14 @@
 #
 # Two paths, in this order:
 #
-#   1. The **local beadcause daemon**, if one answers. POST /api/handoff, and the
-#      daemon opens the successor itself — so the window shows up in its session
-#      list, on the console, and under its "never two on one bead" guard.
+#   1. The **beadcause daemon that serves the workspace**, if one answers. POST
+#      /api/handoff, and the daemon opens the successor itself — so the window shows up
+#      in its session list, on the console, and under its "never two on one bead" guard.
+#      That is this machine's loopback daemon for a workspace it serves, and the daemon
+#      named in config.json's `remoteWorkspaces` for one it does not (bc-d2ope): on the
+#      laptop every personal workspace is studio's, so its handoffs open in studio's tmux,
+#      not in a local iTerm. A handoff labelled `host:mac` (lib/hostbound.js) is never
+#      sent to a remote daemon — its work needs the Mac — and opens locally instead.
 #   2. The **iTerm2 fallback**, which is what this script has always done: a new
 #      window (or tab with --tab), cd to <project-dir> so the shell resolves the
 #      right BEADS_DIR, and an interactive `claude --permission-mode
@@ -113,28 +118,68 @@ workspace_for() {
   where="$(printf '%s' "$where" | jq -r '.path // empty' 2>/dev/null || true)"
   [ -n "$where" ] || return 0
   want="$(cd "$where" 2>/dev/null && pwd -P || echo "$where")"
-  jq -r '.workspaces[]? | "\(.name)\t\(.dir)"' "$CFG" 2>/dev/null | while IFS=$'\t' read -r name dir; do
-    [ -n "$dir" ] || continue
+  # Then the remote ones (bc-d2ope), each at its `dir` or, like lib/remotews.js
+  # `findWorkspace`, at `<root>/<name>/.beads` for each workspaceRoot and ~/beads.
+  { jq -r '.workspaces[]? | "\(.name)\t\(.dir)"' "$CFG" 2>/dev/null
+    jq -r --arg home "$HOME" '
+      ((.workspaceRoots // []) + [$home + "/beads"]) as $roots
+      | (.remoteWorkspaces // {}) | to_entries[]
+      | .key as $n
+      | if (.value.dir // "") != "" then [.value.dir] else [$roots[] | . + "/" + $n] end
+      | .[] | "\($n)\t\(sub("^~"; $home) | if endswith("/.beads") then . else . + "/.beads" end)"
+    ' "$CFG" 2>/dev/null
+  } | { found=""; while IFS=$'\t' read -r name dir; do
+    # No `break`: closing the pipe early SIGPIPEs the jq still writing, and under
+    # pipefail that is exit 141 out of the whole script. Read to the end; first match wins.
+    [ -z "$found" ] && [ -n "$dir" ] || continue
     if [ "$dir" = "$where" ] || [ "$(cd "$dir" 2>/dev/null && pwd -P || true)" = "$want" ]; then
-      echo "$name"; break
+      echo "$name"; found=1
     fi
-  done
+  done; }
 }
 [ -n "$WS" ] || WS="$(workspace_for)"
 
 # ---------------------------------------------------------------- path 1: daemon
 #
-# Plain HTTP to 127.0.0.1 and never HTTPS: tls.enabled is true in the config, but
-# what answers on loopback is HTTP — an https:// probe returns nothing at all, and
-# a probe that always fails is a daemon path that never runs.
-#
 # /api/health is the one route in front of the token gate (lib/server.js), and its
-# payload names the workspaces this daemon serves. Checking that list here is what
-# turns "wrong Mac, or a workspace it doesn't know" into a clean fall-through
+# payload names the workspaces that daemon serves. Checking that list here is what
+# turns "wrong machine, or a workspace it doesn't know" into a clean fall-through
 # rather than a 400 out of requireWorkspace.
 #
-# Echoes the port on success and the reason on failure, so the caller has one line
-# to print either way.
+# Echoes the daemon's base URL on success and the reason on failure, so the caller has
+# one line to print either way.
+# Which daemon this workspace belongs to — lib/remotews.js `daemonFor`, in shell. A name
+# in `remoteWorkspaces` is another machine's (studio's, for every personal workspace on the
+# laptop), reached at its `url` with its own `token`, falling back to this install's. Plain
+# HTTP to 127.0.0.1 otherwise, never HTTPS: tls.enabled is true in the config, but what
+# answers on loopback is HTTP — an https:// probe returns nothing at all.
+is_remote() {
+  [ -n "$WS" ] && jq -e --arg w "$WS" '.remoteWorkspaces[$w].url // empty | length > 0' "$CFG" >/dev/null 2>&1
+}
+daemon_base() {
+  if is_remote; then
+    jq -r --arg w "$WS" '.remoteWorkspaces[$w].url' "$CFG" | sed 's:/*$::'
+  else
+    echo "http://127.0.0.1:$(jq -r '.port // 4318' "$CFG" 2>/dev/null || echo 4318)"
+  fi
+}
+daemon_token() {
+  jq -r --arg w "$WS" '(.remoteWorkspaces[$w].token // .token) // empty' "$CFG" 2>/dev/null || true
+}
+
+# Does this handoff need *this* Mac (`host:mac` / `host:macos`, lib/hostbound.js)? Asked
+# the way workspace_for asks, from a fresh shell in <dir>, so `bd` reads the right graph.
+# A `bd` that cannot answer is "no": the remote daemon is still the better guess.
+host_bound_here() {
+  [ "$(uname -s)" = Darwin ] || return 1
+  local sh bd labels
+  sh="$(command -v zsh || command -v bash)"
+  bd="$(jq -r '.bdBin // "bd"' "$CFG" 2>/dev/null || echo bd)"
+  labels="$(cd "$DIR" && env -u BEADS_DIR "$sh" -c "$(printf '%q' "$bd") show $(printf '%q' "$ID") --json" 2>/dev/null \
+    | jq -r '(if type == "array" then .[0] else . end).labels[]? // empty' 2>/dev/null || true)"
+  printf '%s\n' "$labels" | grep -qiE '^host:(mac|macos)$'
+}
+
 daemon_says() {
   [ "$USE_DAEMON" = 1 ] || { echo "--no-daemon"; return 1; }
   [ -n "$WS" ]              || { echo "no workspace in $CFG holds the graph bd resolves in $DIR — pass -w"; return 1; }
@@ -142,25 +187,32 @@ daemon_says() {
   command -v jq   >/dev/null || { echo "no jq"; return 1; }
   [ -r "$CFG" ]              || { echo "no $CFG"; return 1; }
 
-  local port health
-  port="$(jq -r '.port // 4318' "$CFG" 2>/dev/null || echo 4318)"
-  [ -n "$(jq -r '.token // empty' "$CFG" 2>/dev/null || true)" ] || { echo "no token in $CFG"; return 1; }
+  local base health
+  base="$(daemon_base)"
+  if is_remote && host_bound_here; then
+    echo "$ID is labelled host:mac — not sending it to ${base}"; return 1
+  fi
+  [ -n "$(daemon_token)" ] || { echo "no token in $CFG"; return 1; }
 
-  health="$(curl -fsS -m 2 "http://127.0.0.1:${port}/api/health" 2>/dev/null || true)"
-  [ -n "$health" ] || { echo "no daemon on 127.0.0.1:${port}"; return 1; }
+  # 8 s, not 2 (bc-pbjzu). A daemon that is down refuses the connection at once, so
+  # the timeout only ever runs out on one that is up and slow — and under a load
+  # average of 110 a live daemon took over 5 s here, the 2 s probe called it absent,
+  # and the handoff opened in iTerm while the daemon was still answering.
+  health="$(curl -fsS -m 8 "${base}/api/health" 2>/dev/null || true)"
+  [ -n "$health" ] || { echo "no daemon on ${base}"; return 1; }
 
   if ! printf '%s' "$health" | jq -e --arg w "$WS" '.workspaces | index($w)' >/dev/null 2>&1; then
-    echo "daemon on :${port} does not serve the '$WS' workspace"; return 1
+    echo "daemon on ${base} does not serve the '$WS' workspace"; return 1
   fi
-  echo "$port"
+  echo "$base"
 }
 
 post_handoff() {
-  local port="$1" body out code token rc=0
+  local base="$1" body out code token rc=0
   # Re-read rather than reuse `daemon_says`'s TOKEN: that function runs in a command
   # substitution — it has to, its stdout is the port — so every variable it sets dies
   # with the subshell, and an empty token here is a 401 that reads like a refusal.
-  token="$(jq -r '.token // empty' "$CFG" 2>/dev/null || true)"
+  token="$(daemon_token)"
   body="$(jq -nc --arg w "$WS" --arg i "$ID" '{workspace:$w, id:$i}')"
   # Body and status in one call: the refusals carry a sentence worth printing, and
   # a 409 discarded in favour of "it didn't work" is a fall-back nobody can debug.
@@ -171,7 +223,7 @@ post_handoff() {
   out="$(curl -sS -m "${OPEN_HANDOFF_TIMEOUT:-90}" -o /dev/stdout -w '\n%{http_code}' \
           -H 'Content-Type: application/json' \
           -H "x-beadcause-token: ${token}" \
-          -d "$body" "http://127.0.0.1:${port}/api/handoff" 2>/dev/null)" || rc=$?
+          -d "$body" "${base}/api/handoff" 2>/dev/null)" || rc=$?
   code="$(printf '%s' "$out" | tail -n1)"
   DAEMON_BODY="$(printf '%s' "$out" | sed '$d')"
   DAEMON_CODE="${code:-000}"
@@ -224,7 +276,10 @@ relying on it.
 Before you stop, put it on the tracker, not only in this window (Adam does not read
 terminals, and the window is closed once it goes quiet): bd comments add ${ID} with where
 things stand, and file every question for Adam as its own bead — bd create --type=decision
---priority=1 --assignee=adam --labels=human,author-decision — then bd dep add ${ID} <it>."
+--priority=1 --assignee=adam --labels=human,author-decision --parent=<effort> — then bd dep add ${ID} <it>.
+--parent is required (a guard refuses the create without it): the epic or P0 this work belongs
+to, from bd show ${ID} --json | jq -r '.[0].parent' or bd list --type=epic --status=open —
+never ${ID} itself, since bd refuses a bead blocked by its own child."
 
 open_iterm() {
   if [ "$(uname -s)" != Darwin ]; then
@@ -242,7 +297,9 @@ open_iterm() {
   {
     printf 'rm -f %q\n' "$RUNNER"
     printf 'cd %q || return\n' "$DIR"
-    printf 'claude -n %q --permission-mode auto %q\n' "handoff $ID" "$PROMPT"
+    # BEADCAUSE_CLAUDE_LOCAL: this is the local path on purpose (a host:mac handoff, or no
+    # daemon would take it), so scripts/claude-studio.sh must not send it to studio.
+    printf 'BEADCAUSE_CLAUDE_LOCAL=1 claude -n %q --permission-mode auto %q\n' "handoff $ID" "$PROMPT"
   } > "$RUNNER"
 
   TYPED="source $(printf '%q' "$RUNNER")"
@@ -299,9 +356,9 @@ APPLESCRIPT
 
 # ----------------------------------------------------------------------- do it
 
-if PORT="$(daemon_says)"; then
+if BASE="$(daemon_says)"; then
   if [ "$DRY" = 1 ]; then
-    echo "--- would ask the local beadcause on 127.0.0.1:${PORT}:"
+    echo "--- would ask the beadcause on ${BASE}:"
     echo "    POST /api/handoff   {\"workspace\":\"$WS\",\"id\":\"$ID\"}"
     echo "--- and would fall back to iTerm if it refused:"
     open_iterm
@@ -317,11 +374,11 @@ if PORT="$(daemon_says)"; then
     echo "open-handoff: beadcause already has $WS/$ID${WHY:+ — $WHY} — not opening another" >&2
     exit 0
   }
-  if post_handoff "$PORT"; then opened; fi
+  if post_handoff "$BASE"; then opened; fi
   if daemon_has_it; then taken; fi
   if in_flight; then
     echo "open-handoff: beadcause took longer than ${OPEN_HANDOFF_TIMEOUT:-90}s (curl $DAEMON_RC) — it may still be opening $ID; asking again rather than opening a second window" >&2
-    if post_handoff "$PORT"; then opened; fi
+    if post_handoff "$BASE"; then opened; fi
     if daemon_has_it; then taken; fi
     if in_flight; then
       echo "open-handoff: beadcause did not answer twice, and may still be opening $ID — NOT opening an iTerm window, because that would be a second successor." >&2
@@ -334,7 +391,7 @@ if PORT="$(daemon_says)"; then
   echo "open-handoff: beadcause refused (${DAEMON_CODE}${WHY:+ — $WHY}) — opening an iTerm window instead" >&2
 else
   # daemon_says echoes the reason on the failure path.
-  echo "open-handoff: no local beadcause ($PORT) — opening an iTerm window instead" >&2
+  echo "open-handoff: no beadcause to open it ($BASE) — opening an iTerm window instead" >&2
 fi
 
 open_iterm

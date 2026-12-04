@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { isHostBoundElsewhere, hostsOf } from '../lib/hostbound.js';
+const row = (...labels) => ({ labels });
+const mac = { platform: 'darwin', env: {}, host: 'adams-mbp' };
+const studio = { platform: 'linux', env: {}, host: 'studio' };
+assert.deepEqual(hostsOf(row('x', 'host:Mac')), ['mac']);
+assert.equal(isHostBoundElsewhere(row('x'), studio), false, 'unlabelled runs anywhere');
+assert.equal(isHostBoundElsewhere(row('host:mac'), studio), true);
+assert.equal(isHostBoundElsewhere(row('host:mac'), mac), false);
+assert.equal(isHostBoundElsewhere(row('host:studio'), studio), false);
+assert.equal(isHostBoundElsewhere(row('host:mac', 'host:linux'), studio), false, 'any listed host');
+assert.equal(isHostBoundElsewhere(row('host:gpu'), { ...studio, env: { BEADCAUSE_HOST_TAGS: 'gpu' } }), false);
+console.log('hostbound ok');

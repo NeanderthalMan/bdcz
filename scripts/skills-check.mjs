@@ -18,7 +18,7 @@
 //      title as text rather than a link looks identical until somebody taps it.
 //   3. **It overflows 393px.** Every long string here comes from somewhere else — a bead
 //      title, a `Revoked before endorsement …` reason, a repo key like
-//      `northwind/atrium-service` — so the page is only ever as narrow as the widest thing
+//      `globex/atrium-service` — so the page is only ever as narrow as the widest thing
 //      the tracker hands it, which is not a thing its author can see.
 //
 // It runs against a stub server rather than the daemon: the payload is `/api/skills`'s and
@@ -67,9 +67,16 @@ const FULL = {
       command: 'b7e-context',
       where: ['beadcause'],
       candidate: { id: 'bc-dgx7.31', workspace: 'beadcause', state: 'accepted' },
+      usage: { calls: 412, sessions: 57, lastAt: '2026-08-17T08:10:00Z', firstAt: '2026-07-01T09:00:00Z' },
     },
-    { command: 'b7e-landed', where: ['beadcause', 'northwind/atrium-service'], candidate: null },
+    {
+      command: 'b7e-landed',
+      where: ['beadcause', 'hooli/atrium-service'],
+      candidate: null,
+      usage: { calls: 0, sessions: 0, lastAt: null, firstAt: null },
+    },
   ],
+  usage: { since: '2026-07-01T09:00:00Z', total: 412, sessions: 57, deadDays: 30, deadReady: true, dead: ['b7e-landed'] },
   candidates: {
     counts: { filed: 4, waiting: 1, accepted: 1, declined: 1, superseded: 1 },
     rows: [
@@ -114,7 +121,7 @@ const FULL = {
       },
       {
         id: 'bc-9kq5',
-        workspace: 'northwind',
+        workspace: 'hooli',
         title: 'b7e-notes — read the repo notes for a checkout',
         command: 'b7e-notes',
         state: 'superseded',
@@ -152,8 +159,8 @@ const FULL = {
       problem: '',
     },
     {
-      key: 'northwind/atrium-service',
-      workspace: 'northwind',
+      key: 'hooli/atrium-service',
+      workspace: 'hooli',
       repo: 'atrium-service',
       dir: '/y',
       library: ['b7e-landed'],
@@ -165,9 +172,7 @@ const FULL = {
     },
   ],
   untracked: [
-    { id: 'calls', metric: 'Calls per skill, and how many distinct sessions made them', why: 'Nothing records a skill call yet, and neither a shell nor an exited session leaves a trace of one.', owed: 'bc-dgx7.6' },
     { id: 'adopt', metric: 'Time to adopt — a skill landing to its first call by a session that did not build it', why: 'Both ends are missing: nothing stamps the shipping moment and nothing records the call.', owed: 'bc-dgx7.6' },
-    { id: 'dead', metric: 'Dead skills — no call in thirty days', why: 'A skill with no calls recorded is indistinguishable from one whose calls nothing records.', owed: 'bc-dgx7.6' },
     { id: 'bytes', metric: 'Prompt bytes removed, and cost per session before and after', why: 'Nothing measures a prompt either side of the swap that would remove them.', owed: 'bc-dgx7.4' },
   ],
   errors: [],
@@ -181,6 +186,7 @@ const EMPTY = {
   candidates: { counts: { filed: 0, waiting: 0, accepted: 0, declined: 0, superseded: 0 }, rows: [] },
   audit: { ...FULL.audit, runs: 0, audited: 0, misses: [], lastAt: null },
   checkouts: [],
+  usage: { since: null, total: 0, sessions: 0, deadDays: 30, deadReady: false, dead: [] },
 };
 
 /* ------------------------------------------------------------------- the server */

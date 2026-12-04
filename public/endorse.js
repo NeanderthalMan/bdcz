@@ -1400,7 +1400,7 @@
     stream.start();
   }
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
   } else {
     // The queue as another document left it, drawn before the request has left. Not

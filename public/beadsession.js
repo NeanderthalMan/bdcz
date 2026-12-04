@@ -518,7 +518,7 @@
 
   setTitle();
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
   } else if (!bead || !ws) {
     out.innerHTML = `<div class="empty"><strong>No bead named</strong>A finished session is addressed by

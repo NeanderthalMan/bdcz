@@ -43,6 +43,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';

@@ -156,6 +156,22 @@ console.log('\nthe workspaces that were already working');
   const pinned = { workspaces: [sorrel], sessionDirs: { sorrel: BUILDING } };
   check('sessionDirs.<workspace> still overrides both', resolveSessionDir(pinned, sorrel) === BUILDING, resolveSessionDir(pinned, sorrel));
 
+  // `~/…` is the form lib/newspace.js writes. bc-obucr.9: read raw it was "missing".
+  check(
+    'sessionDirs written as ~ resolves to the home directory',
+    resolveSessionDir({ workspaces: [sorrel], sessionDirs: { sorrel: '~' } }, sorrel) === os.homedir(),
+    resolveSessionDir({ workspaces: [sorrel], sessionDirs: { sorrel: '~' } }, sorrel)
+  );
+  const underHome = path.relative(os.homedir(), HERE);
+  if (underHome && !underHome.startsWith('..') && !path.isAbsolute(underHome)) {
+    const tilded = `~/${underHome}`;
+    check(
+      'sessionDirs written as ~/<dir> resolves to that real directory',
+      resolveSessionDir({ workspaces: [sorrel], sessionDirs: { sorrel: tilded } }, sorrel) === HERE,
+      resolveSessionDir({ workspaces: [sorrel], sessionDirs: { sorrel: tilded } }, sorrel)
+    );
+  }
+
   refusal(
     'and sessionDirs pointing at a missing directory still refuses',
     () => resolveSessionDir({ workspaces: [sorrel], sessionDirs: { sorrel: path.join(tmp, 'gone') } }, sorrel),
@@ -308,6 +324,33 @@ console.log('\nthe reverse map (lib/deploy.js)');
   check('a repo sharing a duplicate token still maps back — it is approved, it is the workspace', ownWorkspace(cfg, AUDIT) === 'northwind');
   check('an unapproved checkout under the same root maps to nothing', ownWorkspace(cfg, path.join(ROOT, 'webhook-service')) === null);
   check('and a single-repo workspace still maps by its session directory', ownWorkspace({ workspaces: [sorrel] }, path.join(BEADS, 'sorrel')) === 'sorrel');
+}
+
+/* --------------------- 7. workspaceFor without projectRoot — the session's workspace */
+
+console.log('\nworkspaceFor with no projectRoot (lib/claude.js)');
+
+{
+  // bc-obucr.9: on the Ubuntu box (no projectRoot) this answered null for every session,
+  // and every advocate filters its sessions by it — so none was ever reaped or adopted.
+  const { workspaceFor } = await import(LIB('claude.js'));
+  const studioHome = path.join(tmp, 'checkouts', 'studio');
+  const studio = { name: 'studio', dir: path.join(BEADS, 'studio', '.beads') };
+  const cfg = { workspaces: [sorrel, studio], sessionDirs: { studio: studioHome } };
+  check('the workspace home itself maps to its workspace', workspaceFor(cfg, path.join(BEADS, 'sorrel')) === 'sorrel');
+  check(
+    'a worktree under a sessionDirs pin maps to the pinned workspace',
+    workspaceFor(cfg, path.join(studioHome, '.claude', 'worktrees', 'st-u1c')) === 'studio',
+    String(workspaceFor(cfg, path.join(studioHome, '.claude', 'worktrees', 'st-u1c')))
+  );
+  check('a sibling with the home as a name prefix does not', workspaceFor(cfg, `${studioHome}-other`) === null);
+  check('a directory outside every home maps to nothing — never the home directory catch-all', workspaceFor(cfg, os.homedir()) === null);
+  const nested = { workspaces: [sorrel, studio], sessionDirs: { studio: path.join(BEADS, 'sorrel', 'inner') } };
+  check(
+    'the deepest home wins when one sits inside another',
+    workspaceFor(nested, path.join(BEADS, 'sorrel', 'inner', 'x')) === 'studio',
+    String(workspaceFor(nested, path.join(BEADS, 'sorrel', 'inner', 'x')))
+  );
 }
 
 forgetRepos();

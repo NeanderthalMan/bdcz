@@ -958,7 +958,7 @@ function openers() {
 const KIND_CONSTANTS = {
   MERGE_ADVOCATE: (await import(LIB('mergeadvocate.js'))).MERGE_ADVOCATE,
   REVIEW_ADVOCATE: (await import(LIB('reviewadvocate.js'))).REVIEW_ADVOCATE,
-  EPIC_ADVOCATE: (await import(LIB('epicadvocate.js'))).EPIC_ADVOCATE,
+  EFFORT_ADVOCATE: (await import(LIB('effortadvocate.js'))).EFFORT_ADVOCATE,
 };
 
 /** The kinds a function body declares, whether as a string or as one of the constants. */

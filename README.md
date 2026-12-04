@@ -32,6 +32,10 @@ npm run install-service
 That answers on `http://127.0.0.1:4318`, on this Mac only. Phone support is off by
 default — `npm run install-service -- --phone` adds Tailscale and prints the pairing QR.
 
+Once installed, `npm restart`, `npm stop`, `npm start` and `npm run status` drive the
+service (launchd or systemd) from that checkout. In any other checkout or worktree,
+`npm start` runs a foreground router instead; `npm run start:fg` always does.
+
 Setup shows every default first and asks one thing: **simple installation** (keep those
 defaults) or **customized** (go through each setting). `-- --simple` skips even that.
 
@@ -56,7 +60,7 @@ service after editing `lib/` — is in **[docs/install.md](docs/install.md)**.
 - **The compliance programme is the app.** Controls, evidence, the registers and the
   gap assessment are generated from the running system, not maintained beside it —
   [compliance](docs/compliance.md#the-control-corpus--six-standards-in-one-closed-vocabulary).
-- **Roughly ninety `b7e-*` commands** are the surface agents use to ask this repo
+- **Over a hundred and fifty `b7e-*` commands** are the surface agents use to ask this repo
   about itself — [the b7e tools](docs/b7e-tools.md).
 
 ## The documentation
@@ -77,7 +81,7 @@ plus `docs/b7e/`, a file per `b7e-*` tool (bc-fmk4v) — and
 | [incidents.md](docs/incidents.md) | An error filing itself as a P0, and the nonconformity that is not a refusal |
 | [advocates.md](docs/advocates.md) | An agent per repo whose job is the queue reaching zero — dispatch, epics, relays, sessions |
 | [b7e-tools.md](docs/b7e-tools.md) | The `b7e-*` command surface: how a tool declares itself, and the Skills view |
-| [b7e/](docs/b7e/) | One file per `b7e-*` tool — roughly a hundred of them, each with what it takes and what it answers. `b7e-readme <term>` and `b7e-which` read the directory; there is deliberately no committed list, because a list is one more place every new tool would have to append to |
+| [b7e/](docs/b7e/) | One file per `b7e-*` tool — over a hundred and fifty of them, each with what it takes and what it answers. `b7e-readme <term>` and `b7e-which` read the directory; there is deliberately no committed list, because a list is one more place every new tool would have to append to |
 | [landing.md](docs/landing.md) | A branch, a pull request, and a merge queue |
 | [compliance.md](docs/compliance.md) | The control corpus, control-to-evidence, the generated registers, and the AI policy, scope, interested parties and roles |
 | [android.md](docs/android.md) | The Android app, chat sessions, the terminal, and progress |
@@ -85,6 +89,7 @@ plus `docs/b7e/`, a file per `b7e-*` tool (bc-fmk4v) — and
 | [integrations.md](docs/integrations.md) | Signing in with Google, Slack, Confluence, and the access register |
 | [config.md](docs/config.md) | Every key in `~/.config/beadcause/config.json` |
 | [development.md](docs/development.md) | `npm test`, the gate, the suites, a second instance in observer mode, and notes on `bd` |
+| [model-floor.md](docs/model-floor.md) | Each role's fast evals run on haiku, sonnet and opus — the cheapest model the evidence supports |
 
 **For the picture before the prose:** `node scripts/flowchart.mjs` writes `docs/flowchart.html`,
 and `/flow` in the app draws the same map live. It includes a bead's whole life with every

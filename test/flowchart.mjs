@@ -19,7 +19,7 @@
 //     wiring mistake.
 //   - **An agent kind exists in lib/foundation.js and is nowhere on the map.** This is
 //     the drift the whole file is written against. A sixth kind is added the way the
-//     fifth was (lib/epicadvocate.js), and the map goes on describing five.
+//     fifth was (lib/effortadvocate.js), and the map goes on describing five.
 //   - **`public/flow.js` does not parse.** It is inlined verbatim into the standalone
 //     page by scripts/flowchart.mjs, so a syntax error there is a blank doc as well as a
 //     blank screen — and it has one hazard nothing else in `public/` has: the whole
@@ -147,7 +147,7 @@ check('the agents that may write are the ones that should', () => {
   const writers = map.agents.filter((a) => a.writes).map((a) => a.id).sort();
   assert.deepEqual(
     writers,
-    ['dispatch', 'epic-advocate', 'merge-advocate', 'review-advocate', 'worker'],
+    ['dispatch', 'effort-advocate', 'merge-advocate', 'review-advocate', 'worker'],
     `writers are now: ${writers.join(', ')}`
   );
   assert.equal(map.agents.find((a) => a.id === 'advocate').writes, false, 'the repo advocate may not invent work');

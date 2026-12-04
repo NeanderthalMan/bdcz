@@ -74,10 +74,18 @@ check('the package set covers what the suites shell out to', () => {
   for (const p of ['tmux', 'zsh', 'expect', 'lsof', 'jq']) assert.ok(PACKAGES.includes(p), p);
   assert.match(setupScript(), /chmod 1777 \/tmp/);
 });
+check('generated public/vendor is not copied in (a worktree fills it with dangling symlinks)', () => {
+  assert.match(setupScript(), /--exclude=\.\/public\/vendor/);
+});
 check('the checkout is mounted read-only and suites run as the non-root user', () => {
   assert.ok(runArgs('c', 'img', '/d').includes('/d:/src:ro'));
   const a = execArgs('c', 'test/x.mjs');
   assert.equal(a[a.indexOf('-u') + 1], 'node');
+});
+check('PID 1 reaps, and a suite has a live parent — not the zombie and ppid-0 of a bare exec', () => {
+  assert.ok(runArgs('c', 'img', '/d').includes('--init'));
+  const a = execArgs('c', 'test/x.mjs');
+  assert.deepEqual(a.slice(-5), ['sh', '-c', 'node "$1"; exit $?', 'sh', 'test/x.mjs']);
 });
 check('--all drops browse and non-suite files', () => {
   assert.deepEqual(allSuites(['test/b.mjs', 'test/a.mjs', 'test/browse.mjs', 'test/helpers/x.mjs', 'test/x.json']), ['test/a.mjs', 'test/b.mjs']);

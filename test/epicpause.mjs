@@ -5,7 +5,7 @@
  *     npm test
  *     node test/epicpause.mjs
  *
- * bc-lco2. An EpicAdvocate had two states — a window or no window — and no way to say
+ * bc-lco2. An EffortAdvocate had two states — a window or no window — and no way to say
  * "stop". Everything that could hold a subtree back held it for contention: a twin, a
  * branch, a lease, a file. None of those is a decision, and every one of them clears
  * itself once the other thing finishes, so the only way to stop an epic was to close it
@@ -56,7 +56,7 @@ const REPO = path.join(tmp, 'projects', 'alpha');
 fs.mkdirSync(REPO, { recursive: true });
 
 const { createAdvocates } = await import(LIB('advocate.js'));
-const { isPaused, PAUSED_LABEL, pausedEpics } = await import(LIB('epicadvocate.js'));
+const { isPaused, PAUSED_LABEL, pausedEpics } = await import(LIB('effortadvocate.js'));
 const { pauseMessage } = await import(LIB('session.js'));
 const { indexFrom } = await import(LIB('ancestry.js'));
 const { debriefFamily } = await import(LIB('memory.js'));
@@ -508,21 +508,26 @@ await check('and the worker door is what hands them over', () => {
   const from = src.indexOf('export async function openWorkSession');
   assert.ok(from > 0, 'openWorkSession has been renamed — re-point this check');
   const body = src.slice(from, src.indexOf('\n}\n', from));
-  // The *field*, not the variable it is handed: what matters is that the worker's brief
-  // carries a `debriefs` section read from the store, and the local name for the bead row
-  // has already changed once under this check.
-  assert.match(body, /debriefs: await debriefsFor\(dir, \w+\)/, 'a resumed worker is briefed without what the paused ones wrote');
+  // Since bc-dgx7.4 the brief no longer carries the debriefs inline: its first command is
+  // `b7e-context`, which reads them through lib/orient.js with the same `debriefFamily`.
+  // So the hand-over is three links — the door builds the brief with `workPromptFor`, the
+  // brief opens with `contextStart`, and orient reads the family's debriefs.
+  assert.match(body, /workPromptFor\(/, 'the worker door no longer builds its brief with workPromptFor');
+  const brief = src.slice(src.indexOf('export function workPromptFor'));
+  assert.match(brief.slice(0, brief.indexOf('\nexport ', 1)), /\$\{contextStart\(workspace, id\)\}/, 'a resumed worker is not told to run b7e-context');
+  const orient = read('lib/orient.js');
+  assert.match(orient, /debriefFamily\(await debriefBeads\(dir\), row\)/, 'b7e-context does not read what the paused ones wrote');
 });
 
 /* -------------------------------------------------------------------- the wiring */
 
 await check('the launch door refuses a paused P0', () => {
-  // A source assertion, like test/epicadvocate.mjs's door check and for its reason: the
+  // A source assertion, like test/effortadvocate.mjs's door check and for its reason: the
   // real door opens an iTerm window. What matters is that the button cannot get round a
   // pause the sweep respects — two doors, one rule.
   const src = read('lib/session.js');
-  const from = src.indexOf('export async function openEpicAdvocateSession');
-  assert.ok(from > 0, 'openEpicAdvocateSession has been renamed — re-point this check');
+  const from = src.indexOf('export async function openEffortAdvocateSession');
+  assert.ok(from > 0, 'openEffortAdvocateSession has been renamed — re-point this check');
   const body = src.slice(from, src.indexOf('\n}\n', from));
   assert.match(body, /isPaused\(row\)/, 'the launch door does not check the pause');
   assert.match(body, /status: 409/, 'and it does not refuse with a status the app can read');
@@ -553,7 +558,7 @@ await check("the press's outcome is drawn where the press was, not inside a shut
 });
 
 await check('and a paused epic keeps its card rather than losing it', () => {
-  const src = read('lib/epicadvocate.js');
+  const src = read('lib/effortadvocate.js');
   const from = src.indexOf('export function wantsAdvocate');
   const body = src.slice(from, src.indexOf('\n}\n', from));
   assert.ok(

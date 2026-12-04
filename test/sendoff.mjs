@@ -165,11 +165,12 @@ const OPENERS = {
   openConflictSession: { agent: 'worker', done: false },
   openMergeAdvocateSession: { agent: 'merge-advocate', done: false },
   openReviewAnswerSession: { agent: 'worker', done: false },
+  openRedFixSession: { agent: 'worker', done: false },
   openReviewAdvocateSession: { agent: 'review-advocate', done: false },
   openWorkSession: { agent: 'worker', done: true },
   resumeWorkSession: { agent: 'worker', done: true, resume: true },
   openPlanSession: { agent: 'worker', done: true },
-  openEpicAdvocateSession: { agent: 'epic-advocate', done: true },
+  openEffortAdvocateSession: { agent: 'effort-advocate', done: true },
   openResumedWindow: { resumed: true },
   openCommandWindow: { command: true },
 };

@@ -120,10 +120,15 @@ audio:
   repaired before the card is drawn, though quoting them yourself is clearer:
   a bare markdown link (`- [x](y)` is a YAML flow sequence), and **a colon inside a
   sentence** — `response: … fetches them from gdrive4t: at build …` reads as a nested
-  mapping and costs the *whole* block, question and every option with it. The repair
-  runs only after the ordinary parse has failed, and only on the keys that carry
-  prose (`question`, `context`, `label`, `title`, `response`, `answer`, `hint`,
-  `detail`, `id`), so a block that already parses is never rewritten.
+  mapping and costs the *whole* block, question and every option with it.
+  **Rule: if a value contains a colon, wrap it in double quotes** —
+  `description: "One crop-edit round: whole hide coat, …"`. The repair does exactly
+  that for you, on **any key** (it once covered only a list of prose keys, and
+  dv-5eu.255 lost a decision to a `description:`), in every bead-YAML parser —
+  `decision`, `delivery`, `proposal`, `amendment`, draft, curate, skills, samejob,
+  the merge-queue notes and the `beadcause-propose`/`plan`/`file`/`filed`/`plancheck`
+  inputs (`lib/yamlforgive.js`). It runs only after the ordinary parse has failed and
+  never touches a block scalar's body, so a block that already parses is never rewritten.
 - **Write the prose as paragraphs; the hard wrap doesn't survive.** bd stores a
   description, notes, design or acceptance hard-wrapped at about 78 columns, and
   on a phone each of those lines wraps again — so anything that came out of bd
@@ -837,14 +842,14 @@ reach them without a server:
   the sentence says `npm run onboard`.
 
 **Every add and every link ends by asking which of its epics are yours** (bc-9i62w). The
-epic board and the Epic Advocate are both keyed off the `owner:` label, so a tracker whose
+epic board and the Effort Advocate are both keyed off the `owner:` label, so a tracker whose
 epics nobody owns is one the app can show you and do nothing with. The moment it arrives is
 the one moment all of its epics are new to you at once, so that is when the dialog asks.
 It lists the bead-space's open epics and P0s (for a bead-repo, the ones in the bead-space
 it was attached to), and each row has two boxes:
 
 - **Mine** puts your `owner:` label on it;
-- **Advocate** also opens an Epic Advocate on it now, and ticks Mine with it, because an
+- **Advocate** also opens an Effort Advocate on it now, and ticks Mine with it, because an
   advocate answers to its owner.
 
 **None of them is the default and a real answer.** Nothing is ticked, and the button says
@@ -892,7 +897,7 @@ weekend.
 
 So a space's settings are **`/config`**, which is now the **This space** page of the
 [Settings screen](navigating.md#settings--the-space-its-advocate-and-everything-else)
-(bc-qzng7.1) — reached by tapping the space name, whose first row is ⚙ Settings, and no
+(bc-qzng7.1) — reached from the ⚙ beside the space name (bc-qzng7.13), and no
 longer a pill. The per-repo rows below became their own page, **Repos in this space**. The
 diagram is the card as it was when it had a pill, the ninth on the row:
 

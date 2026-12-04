@@ -36,6 +36,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import {

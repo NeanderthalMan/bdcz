@@ -255,7 +255,7 @@ try {
   /* ---- the window comes up: a way in ---- */
 
   // What the next sweep would carry once the session has renamed itself into something
-  // `namesBead` can find (lib/epicadvocate.js).
+  // `namesBead` can find (lib/effortadvocate.js).
   advocate = { pid: PID, name: `Beadcause - ${P0} the epic`, status: 'busy', at: null, opening: false };
   await press('#refresh');
   const linked = await waitFor(`document.querySelector('.p0-card a.p0-advocate') !== null`, 6000);

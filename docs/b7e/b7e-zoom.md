@@ -17,8 +17,9 @@ b7e-zoom graphic-novel/Teaser_01/panels/P50v_f1.png 0,0,800,600 --json
 ```
 
 **Where the bytes are.** A panel id is looked up as `graphic-novel/<set>/panels/<id>.png`
-(then `.jpg`, `.jpeg`, `.webp`) in the worktree first and in the `media_vault` cache
-(`~/.cache/delmar-media`, or `$DELMAR_MEDIA_CACHE`) second; a path is tried as typed,
+(then `.jpg`, `.jpeg`, `.webp`) in the worktree first and in the repo's media cache
+second — `~/.cache/<repo>-media`, or `$<REPO>_MEDIA_CACHE`, where `<repo>` is the main
+checkout's directory name, so a linked worktree shares it; a path is tried as typed,
 then from the repo root, then under the cache, which is what makes a vaulted path work.
 The report says which one answered. An id present in two sets is refused with both named,
 not guessed between, and a miss lists every place looked.

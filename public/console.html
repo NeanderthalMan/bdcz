@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Beadcause · chat session</title>
+  <title>Beadcause · chats</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -14,7 +14,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="dot" id="pulse"></span>
-      <h1 id="title">Chat session</h1>
+      <h1 id="title">Chats</h1>
     </div>
     <div class="sheet-actions">
       <!--
@@ -66,7 +66,7 @@
            selected tab holds none, so it is a control that appears with something to
            control rather than a permanent zero. -->
       <button id="ws-dismissed" class="chip show-dismissed" aria-pressed="false" hidden></button>
-      <button id="ws-new" class="icon-btn new-console" aria-label="Start a chat session">＋</button>
+      <button id="ws-new" class="icon-btn new-console" aria-label="Start a chat">＋</button>
     </div>
     <!-- On All there is no repo to start in, so ＋ asks rather than going dead.
          This is the row that used to sit under "Start one in", kept for exactly
@@ -134,6 +134,7 @@
        other script, because it can only catch what loads after it — and it is purely
        additive, so a page that fails to load it behaves exactly as it did before. -->
   <script src="/report.js"></script>
+  <script src="/copyid.js" defer></script>
   <!-- The beads that go round the brand dot while this page is fetching. Loaded on
        every page that has a dot to put them on, and driven from report.js's own count of
        what is in flight rather than from anything this view says. See public/orbit.js. -->

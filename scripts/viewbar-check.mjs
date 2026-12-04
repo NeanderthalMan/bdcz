@@ -236,7 +236,7 @@ const litFor = (urlPath) => {
    the property that lets one row say the same thing on twelve pages. What the fixture is
    for is the *rest* of each page: a script that throws on a malformed payload can take
    the layout with it, and then the row is being measured on a page that never rendered. */
-const WORKSPACES = ['beadcause', 'ada.log', 'loremia', 'ehden', 'sorrel'];
+const WORKSPACES = ['beadcause', 'acme.test', 'soylent', 'kappa', 'globex'];
 const SPACEPAY = {
   spaces: [{ name: 'Personal', workspaces: WORKSPACES, count: 3, quiet: false }],
   workspaces: WORKSPACES,
@@ -594,11 +594,12 @@ const PROBE = `(() => {
      and is nobody's duplicate, which is why the notice is asked of the top bar only. */
   const spare = homes.find((a) => a.closest('.topbar'));
   /* The route to /admin. It was a row in the menu behind the mark (bc-khoe.5); since
-     bc-qzng7.1 it is a row of Settings → This machine, and Settings is the space
-     picker's first row (public/spacebar.js). So the door to ask about is that row. */
+     bc-qzng7.1 it is a row of Settings → This machine, and Settings is the ⚙ button
+     beside the space picker (public/spacebar.js, since bc-qzng7.13). So the door to ask
+     about is that button. */
   const chip = document.querySelector('#account-chip');
   const picker = document.querySelector('#space-pick');
-  const settingsDoor = document.querySelector('#space-pick option[value="go:settings"]');
+  const settingsDoor = document.querySelector('#space-settings');
   const hoisted = document.querySelector('#account-actions a[href="/admin"], #account-actions a[href="/admin.html"]');
   const plus = document.querySelector('#compose');
   const out = {
@@ -1013,8 +1014,8 @@ try {
       if (m.picker && page.url !== '/admin') {
         if (m.admin) {
           adminFrom.set(page.url, m.admin);
-          ok(`${at}: /admin is reachable from here — ${m.admin === 'hoisted' ? "the page's own ⚙, hoisted into the mark's menu" : 'Settings → This machine, from the space picker'}`);
-        } else bad(`${at}: /admin is reachable from here`, 'the space picker has no ⚙ Settings row and the page has no ⚙ of its own — the rightmost tab\'s destination is stranded');
+          ok(`${at}: /admin is reachable from here — ${m.admin === 'hoisted' ? "the page's own ⚙, hoisted into the mark's menu" : 'Settings → This machine, from the ⚙ beside the space picker'}`);
+        } else bad(`${at}: /admin is reachable from here`, 'there is no ⚙ Settings button beside the space picker and the page has no ⚙ of its own — the rightmost tab\'s destination is stranded');
       }
 
       /* ＋ is the one control on Home that creates rather than answers, and the bottom

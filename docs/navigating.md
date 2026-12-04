@@ -35,12 +35,14 @@
 > - A **Stage** filter on Work (In review, Shipping) swaps the board for the pull
 >   requests at that stage. This is the PR board and Releases as a narrowing. Shipping
 >   links to Releases when nothing is waiting.
-> - The advocate console and Releases are Work's **details panes**. Every address they
+> - The advocate console, Releases and Efforts (`#efforts`, bc-kaxkj: one card per effort,
+>   each opening into a graph of its history) are Work's **details panes**. Every address they
 >   had still works and lights Work, and on them the lit Work pill stays a button: it
 >   is the way back to the board.
 > - **No tab rows under Work** (bc-qzng7.9). The console's Advocates / PRs / Mirror
 >   chips and its Open PRs / Merge queue switch are hidden. The address picks the
 >   section, and Work links to each one:
+>   - `efforts ›` opens Efforts (`#efforts`).
 >   - `details ›` opens the roster (`#advocates`).
 >   - `mirror ›` opens Mirror (`#advocates?tab=mirror`).
 >   - `merge queue ›`, over the In review stage, opens the queue in the order it will
@@ -65,7 +67,7 @@
 >   the view has one, and the floating button goes. Its panels open above the bar.
 > - **Find** (public/find.js): one box for beads, chats, pull requests and every page.
 >   ⌘K / Ctrl+K on a desk; the bar's Find on a phone. Places with no pill of their own
->   (the ledger, the merge queue, Releases, This machine, Foundations, the terminal…) are
+>   (the ledger, the merge queue, Releases, Admin, Foundations, the terminal…) are
 >   reached from here. `is:open`, `is:closed` and `is:all` find the three sides of Beads.
 >   test/findpages.mjs fails the build when a page in public/ is neither in Find nor
 >   named as not a place, with a reason.
@@ -89,7 +91,7 @@
 > The rest of this section describes the row as it was before bc-qzng7 and is kept as
 > the record of why each piece was built. The bar today is: Inbox, Work, ＋, Beads, Find.
 > The ⋯ menu appears only when a repo declares a view of its own. Settings is reached
-> from the space name.
+> from the ⚙ beside the space name.
 
 The standing views — it started as four: the **inbox**, the **chat session**, the
 **sessions** and the **advocates**, with the **pull requests** and the **admin**
@@ -224,8 +226,9 @@ console's own tally ("3 working · 1 to answer"), beside the repo it belongs to 
 standing in for all of them.
 
 **What is not a pill, and why.** **Settings** is not a pill and is not in the ⋯ menu: it is
-behind the space name, because the settings you came to change are the selected space's,
-and the space name is the thing on screen that says which space that is (bc-qzng7.1). The
+the ⚙ beside the space name, because the settings you came to change are the selected
+space's, and the space name is the thing on screen that says which space that is
+(bc-qzng7.1; a button of its own since bc-qzng7.13). The
 epic's rule is four destinations, fixed, and a settings screen is not a fifth — it is where
 you set things up, not somewhere you go to see what is happening. `/admin` is the screen you
 least want under a stray thumb, so it loses the rightmost tab it had — and it does not need
@@ -269,11 +272,11 @@ grouped list, the way a phone's Settings is:
 |---|---|---|
 | This space | `#config?p=space` | Muted, quiet hours and days, push and Slack detail, and the seven policies — who may endorse, what merges itself, approval, review, auto-ship, keeping checks across a downmerge |
 | Advocate | `#config?p=advocate` | Every control on the Advocates view that changes behaviour — capacity (per repo and Mac-wide), Pause, Reclaim sessions, Forget attempts, Turn off/on — and its full status: the counts, and the launchd and build lines behind *details* (open on their own when one is wrong) |
-| Repos in this space | `#config?p=repos` | One row per repo: what it resolves to, and the per-repo overrides |
+| Repos in this space | `#config?p=repos` | One row per repo: what it resolves to, the per-repo on/off overrides, and the branch its pull requests open into (`pr.basePerWorkspace`) |
 | Notifications | `#config?p=notifications` | Android's per-channel settings (only where the app's bridge can open them), the space's muting, Sounds |
 | This machine | `#config?p=machine` | The account (switch or add — the same picker the mark's menu used to open), Admin, Foundations, Terminal |
 | All settings | `#config?p=all` | Every `config.json` key [docs/config.md](config.md#all-settings--every-key-from-the-app) documents, grouped as it groups them and searchable by name and description; each with its value, default, source, a typed editor, and a badge if it waits for a restart. Secrets show only *set* or *not set*. The changes made from here are listed at the foot with Revert (bc-qzng7.5) |
-| Reference | `#config?p=reference` | Flow, Requirements, Skills, Sounds |
+| Reference | `#config?p=reference` | [Glossary](#the-glossary), Flow, Requirements, Skills, Sounds |
 
 **A page is an address, not a tab.** Each row is a plain link to its `#config?p=…`, so a tap
 pushes one history entry and back walks out of the page the way you walked in. The shell
@@ -281,16 +284,43 @@ already carries a view's own query (decision 5 in `public/hashroute.js`) and
 `panes.onQuery` is how the pane hears it move. That is also why there is no row of tabs
 across the top of it — the epic's no-second-row rule.
 
-**Reached from the space name.** The picker's first row is **⚙ Settings**
-(`public/spacebar.js`): the space name is that `<select>`, so tapping it already opens a list,
-and the settings of the space you are looking at belong at the top of it. On the shell it
-shows the pane; on every other page that has the picker it loads `/settings`. The desktop
+**Reached from the ⚙ beside the space name.** `public/spacebar.js` draws a **⚙** button
+right after the picker, on every page that has one, and the picker itself lists spaces only
+— the `＋ Add a bead-space` row at its foot is the one row that is not a place, because
+adding a space is a change to that list. On the shell the gear shows the pane; on every
+other page it loads `/settings`. From bc-qzng7.1 until bc-qzng7.13 Settings was the picker's
+first row instead: tapping the space name already opened a list, so the door went at the top
+of it — and every change of space then meant reading past an action that was not a space. The desktop
 rail and Find that the epic also names as doors are phase 4 (bc-qzng7.4).
 
-**Pages that are documents stay documents.** Admin, Foundations, the terminal and the four
+**Pages that are documents stay documents.** Admin, Foundations, the terminal and the five
 reference pages keep their addresses and their scripts — they are rows that *link* to them —
 and each draws a `‹ Settings` link in its own top bar back to `/settings?p=<its page>`, which
 the daemon hops to that page of the pane.
+
+**Find and Settings name a page from one list.** `PLACES` in `public/pages.js` is every
+place's label, icon and address; Find lists it whole and Settings draws its links to those
+pages with `placeRow(<id>)`. Before bc-ip8t0.10 each kept its own copy, and they had
+drifted — `/admin` was *This machine* in Find (the name of a Settings page that holds it)
+and *Admin* in Settings, and Flow, Requirements and Sounds wore a different icon in each.
+test/findpages.mjs fails the build if config.js draws one of those places with a label of
+its own. index.html loads pages.js eagerly, because Settings is built from it; every other
+page has public/viewbar.js fetch it on the way to Find.
+
+#### The glossary
+
+`/glossary` (Settings → Reference, or Find) is one sentence for each word the screens use
+without stopping to explain it — advocate, endorse, held, effort, the merge queue, the
+ledger and the rest. The sentences are `TERMS` in `public/pages.js`, not prose on the page,
+so a screen that wants to explain a word where it first appears asks
+`window.beadcause.pages.explain(word)` and gets the same sentence the glossary shows; an
+older name a doc may still use (*beadepic*, *chat session*) is listed against the word the
+screen says now. A word is added there and nowhere else.
+
+**One word per thing on screen.** The top-level bead is an **effort** (bc-yjekg.2 — never
+*epic* or *beadepic* in a visible string; `bd`'s type and the code still say epic, see
+[inbox.md](inbox.md#effort--the-word-on-the-screen-for-a-bead-epic)). A conversation is a
+**chat**, and the list of them is **Chats** — the page at `/console` says so in its title too.
 
 **All settings reads the document, not a list of its own.** The rows are docs/config.md's
 table, served by `GET /api/config`, so a key documented tomorrow is on the page tomorrow. A
@@ -2069,19 +2099,21 @@ path.**
   `bd show` per row — the most expensive payload in this table — and it is a page that may
   never be opened today. A floored re-ask would put that sweep on a once-a-minute clock on
   behalf of nobody, which is the bill `/endorse` stopped paying when its own 45-second
-  timer went. So it is held young for as long as the log says nothing has been filed,
-  revoked, amended or asked about, and the moment one of those lands the entry keeps its
-  own age and the TTL takes it. That is what makes arriving at the queue instant more than
-  fifteen minutes after the inbox document loaded, which on a phone left open all day is
-  every arrival — and it is why the entry is worth maintaining rather than merely
-  prewarming.
+  timer went. So it is restamped for as long as the log says nothing has been filed,
+  revoked, amended or asked about, and the moment one of those lands it stops being
+  restamped and is left as it is. Nothing expires it: the entry is durable and is painted
+  at whatever age it has, and the queue's own sweep on arrival corrects it behind the
+  paint. That is what makes arriving at the queue instant however long the inbox document
+  has been open, which on a phone left open all day is every arrival — and it is why the
+  entry is worth maintaining rather than merely prewarming.
 - **`/api/prs` is never re-asked here at all, and that is the decision rather than the
   gap.** It is a `gh` call per repo. A floored re-ask would keep that sweep running once a
   minute, all day, on behalf of a board that may never be opened — which is precisely the
   bill the board page stopped paying when it came off its own timer. What it gets instead
-  is the free half: the board stays warm for as long as the log says no pull request has
-  moved, and the moment one has, the entry keeps its own age and the TTL takes it, exactly
-  as it does today. The inbox does still sweep the board on its own minute — but only when
+  is the free half: the entry keeps being restamped for as long as the log says no pull
+  request has moved, and the moment one has it stops being restamped and is left to the
+  board page's own sweep on arrival, which paints the held rows first and corrects them
+  behind. Nothing expires it. The inbox does still sweep the board on its own minute — but only when
   the kind filter wants pull requests, which is when it is drawing them itself.
 
 So "did the board move" is now asked by two pages, and it is `stream.boardMoved()`, one

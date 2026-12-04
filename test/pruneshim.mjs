@@ -18,7 +18,7 @@
  * entry point was still unversioned, unreviewed and untested, and a shim is small right
  * up until somebody edits it.
  *
- * So the shim is in the repo and `~/.claude/skills/ship/prune-retired.sh` is a symlink to
+ * So the shim is in the repo and `~/.claude/skills/deploy/prune-retired.sh` is a symlink to
  * it. The two assertions that matter are therefore about *resolution*, not about sweeping:
  *
  * 1. Invoked through a symlink, it finds the checkout the real file is in — not the
@@ -176,11 +176,13 @@ check('BEADCAUSE_DIR wins over where the file lives', () => {
 
 console.log('the installed path');
 
-// `~/.claude/skills/ship/prune-retired.sh` is what the `ship` skill has always named. It
+// `~/.claude/skills/deploy/prune-retired.sh` is what the `deploy` skill names (it was
+// `skills/ship/` until 2026-11-23, when Claude Code's bundled `/ship` took the name and
+// the skill moved; the old path left this check skipping silently). It
 // must be a symlink to a checkout's `scripts/prune-retired.sh` — a regular file there is
 // a copy, and a copy is the arrangement that drifted twice. Skipped when absent, because
 // this suite has to pass on a machine that has never installed the skill.
-const INSTALLED = path.join(os.homedir(), '.claude', 'skills', 'ship', 'prune-retired.sh');
+const INSTALLED = path.join(os.homedir(), '.claude', 'skills', 'deploy', 'prune-retired.sh');
 
 check('is a symlink into a checkout, or is not installed at all', () => {
   let stat;
@@ -199,8 +201,20 @@ check('is a symlink into a checkout, or is not installed at all', () => {
   // dangles between this landing on origin/main and that checkout pulling — nothing pulls
   // it on its own, and the deploy that does is a separate step somebody has to run. A
   // dangling link is the expected transient state and `realpathSync` would throw on it.
+  //
+  // Since bc-tnd4y.5 `~/.claude/skills/deploy` is itself a link to this repo's
+  // `skills/deploy/`, and the shim beside the SKILL.md is a *relative* link
+  // (`../../scripts/prune-retired.sh`). Relative links resolve against the directory they
+  // really sit in, so the directory is resolved first; resolving against the path as
+  // spelled would land in `~/.claude/scripts/` and report a dangling link that is not one.
   const raw = fs.readlinkSync(INSTALLED);
-  const target = path.resolve(path.dirname(INSTALLED), raw);
+  let dir = path.dirname(INSTALLED);
+  try {
+    dir = fs.realpathSync(dir);
+  } catch {
+    /* a dangling directory link: resolve as spelled, and the check below says so */
+  }
+  const target = path.resolve(dir, raw);
   assert.equal(path.basename(target), 'prune-retired.sh', `points at ${target}`);
   assert.equal(path.basename(path.dirname(target)), 'scripts', `points at ${target}`);
   const checkout = path.dirname(path.dirname(target));
@@ -209,6 +223,19 @@ check('is a symlink into a checkout, or is not installed at all', () => {
     return;
   }
   assert.ok(fs.existsSync(path.join(checkout, 'bin', 'attic.js')), `${checkout} has no bin/attic.js`);
+});
+
+// The skill itself ships from skills/deploy/ (bc-tnd4y.5), so the shim the SKILL.md names
+// is in this repo too: a link, relative so that it is right in every checkout and worktree,
+// and never a copy of the script.
+check("skills/deploy/prune-retired.sh is a relative link to this repo's shim", () => {
+  const shipped = path.join(ROOT, 'skills', 'deploy', 'prune-retired.sh');
+  assert.ok(fs.lstatSync(shipped).isSymbolicLink(), `${shipped} must be a symlink, not a copy`);
+  const raw = fs.readlinkSync(shipped);
+  assert.ok(!path.isAbsolute(raw), `${shipped} points at an absolute path (${raw}); it must be relative`);
+  assert.equal(fs.realpathSync(shipped), fs.realpathSync(SHIM));
+  const r = shim(['--help'], { at: shipped });
+  assert.equal(r.code, 0, `expected exit 0 through the shipped link, got ${r.code}: ${r.err}`);
 });
 
 /* ------------------------------------------------------------------ finish */

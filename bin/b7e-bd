@@ -23,6 +23,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { REPO_ROOT } from '../lib/affected.js';
 import { loadConfig } from '../lib/config.js';
