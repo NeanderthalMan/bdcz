@@ -31,7 +31,7 @@
   ## Where it runs
 
   The /doc reader (public/doc.js calls `attach` once the document is drawn), and any repo
-  view, through `ctx.notes` in public/viewhost.js — loremia's Briefs pane uses it without
+  view, through `ctx.notes` in public/viewhost.js — acme's Briefs pane uses it without
   copying it. The Android reader adds the same two actions to the system selection menu
   (DocActivity.kt), which call `open('comment' | 'suggest')` here.
 

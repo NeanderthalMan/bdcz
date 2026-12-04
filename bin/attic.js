@@ -4,7 +4,7 @@
  *
  *   beadcause-attic <main-checkout> [--days N] [--dry-run] [--backfill] [--quiet] [--no-pr]
  *
- * Step 7b of the `ship` skill, and repo-agnostic on purpose: beadcause and sorrel share
+ * Step 7b of the `ship` skill, and repo-agnostic on purpose: beadcause and at least one other repo share
  * the retirement convention, so they share the sweep. The gates are `expireRetired` in
  * lib/tidy.js — the same ones the daemon runs on its own tick — and lib/attic.js is what
  * a person needs around them: strays, a report, and `--backfill`. This file is the

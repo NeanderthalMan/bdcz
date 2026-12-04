@@ -208,6 +208,7 @@ function load({ local = new Map(), search = '', denied = false } = {}) {
             say() {},
             sync() {},
             repaint() {},
+            restore() {},
           };
         },
       },

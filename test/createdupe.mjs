@@ -252,7 +252,12 @@ await acheck('a question is not checked — an inbox card is a notification, not
   // `labels` defaults to `['human']`, which is what /api/ask, the sweep card, the
   // stranded-branch finding and the advocate's proposal all file with.
   assert.equal((notesWritten() || '').includes('Looks like a duplicate'), false);
-  assert.equal(calls().some((c) => c[0] === 'export'), false, 'and it costs no read at all');
+  // bc-or3e3: a question naming a bead does read the graph now — to file it under that
+  // bead's effort, not to check it for a twin. One that names none still reads nothing.
+  tracker([open('bc-297u', 'Two sessions are working on the same thing')]);
+  await newBd().create(WS, { title: 'Two sessions are working on the same thing', body: 'Which one wins?' });
+  assert.equal((notesWritten() || '').includes('Looks like a duplicate'), false);
+  assert.equal(calls().some((c) => c[0] === 'export'), false, 'and with no bead named it costs no read at all');
 });
 
 await acheck('a batch that files the same title twice catches its own second bead', async () => {

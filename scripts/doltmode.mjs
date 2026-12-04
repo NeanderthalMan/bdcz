@@ -43,7 +43,8 @@ if (argv.includes('-h') || argv.includes('--help')) {
                                      the policy says about the rest
   npm run dolt-mode -- --dry-run     print the plan and change nothing
   npm run dolt-mode -- --all         every workspace, whatever the policy says
-  npm run dolt-mode -- --force       also change a tracker whose metadata.json is in git
+  npm run dolt-mode -- --force       also change a tracker whose metadata.json is in git,
+                                     in a form that is safe to commit for the whole team
   npm run dolt-mode -- --revert <ws> stop that workspace's server and go back to embedded
 
 The policy lives in ~/.config/beadcause/config.json as "doltServer": one of
@@ -66,7 +67,7 @@ const revertName = revertAt === -1 ? null : argv[revertAt + 1];
  * workspace whose metadata is committed is still refused, because `--force` is the
  * answer to that question and naming a workspace is not.
  *
- * `--revert`'s value is skipped rather than parsed twice — `-- --revert loremia` names
+ * `--revert`'s value is skipped rather than parsed twice — `-- --revert acme` names
  * no workspace to serve. The guard on `revertAt` being -1 is not decoration: without it
  * `revertAt + 1` is 0, and the first workspace anybody named was silently dropped.
  */
@@ -132,6 +133,10 @@ const plans = planDoltModes({ ...cfg, doltServer: policy }, subjects, { force })
 let refused = 0;
 let failed = 0;
 let changed = 0;
+// Trackers whose metadata.json is committed: the file now differs from the repo's, and
+// is written to be committed (bc-1c03d). This script does not commit it. That belongs
+// to the team.
+const toCommit = [];
 
 for (const plan of plans) {
   if (plan.refusal) {
@@ -153,6 +158,7 @@ for (const plan of plans) {
     continue;
   }
   changed += 1;
+  if (plan.tracked && plan.action !== 'bootstrap') toCommit.push(plan);
 }
 
 /* ------------------------------------------------------------------ the tally */
@@ -169,6 +175,18 @@ if (changed) {
         `  first call, so nothing is running yet for a tracker nobody is reading — and\n` +
         `  \`npm run dolt-mode -- --revert <ws>\` is the way back.`
     )
+  );
+}
+for (const plan of toCommit) {
+  console.log(
+    `\n  ${bold(plan.name)}'s .beads/metadata.json is committed in its repo, and has changed.\n` +
+      dim(
+        `  It is written to be committed: the data dir is relative and the key order is bd's.\n` +
+          `  Commit it once, and every clone's bd runs its own server. A teammate's fresh clone\n` +
+          `  then needs \`bd dolt start && bd bootstrap\` (or \`npm run dolt-mode\`) to fetch the data.\n` +
+          `  If the file was marked skip-worktree, clear that first:\n` +
+          `    git -C ${plan.dir} update-index --no-skip-worktree .beads/metadata.json`
+      )
   );
 }
 if (refused) warn(`${refused} workspace(s) were left exactly as they were — see above.`);

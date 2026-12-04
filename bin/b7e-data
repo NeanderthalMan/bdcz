@@ -10,7 +10,7 @@
  *     b7e-data --dir <root> ...            # another checkout; this is how it is tested
  *
  * A worktree's git-LFS assets are ~130-byte pointers; the main checkout holds the real
- * bytes. Three delmar sessions (dv-k4n.70, dv-k4n.73, dv-k4n.105) pointed scripts at the
+ * bytes. Three sessions in one content repo (dv-k4n.70, dv-k4n.73, dv-k4n.105) pointed scripts at the
  * main checkout by hand, more than twenty-five times, under two different variable names.
  * The table of variable -> module -> file lives in the checkout's `.beadcause/data.json`
  * (see lib/data.js); the pointer question is lib/visible.js's. Output says where the
@@ -27,6 +27,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { spawnSync } from 'node:child_process';
 import { discover, envFor, printLine, resolveAll } from '../lib/data.js';
 import { repoRoot } from '../lib/visible.js';

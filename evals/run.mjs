@@ -8,7 +8,30 @@
  *     npm run evals -- --tag fast,slow    # everything, including the multi-run ones
  *     npm run evals -- --all
  *     npm run evals -- --only consoleread
+ *     npm run evals -- --tag fast --only protocol/   # does a work session follow the protocol?
  *     npm run evals -- --tag fast --model haiku
+ *     npm run evals -- --only protocol/worktreefirst --arm base=origin/main --arm candidate=.
+ *     npm run evals -- --only protocol/claimonfile --arm base=HEAD~1 --arm candidate=HEAD --reps 5
+ *
+ * ## Two harness versions, one eval: `--arm`
+ *
+ * A change to a role, a foundation, a skill, CLAUDE.md or a hook used to ship on reading
+ * its diff. `--arm name=<ref|path>`, given twice or more, runs the `--only` eval under each
+ * version of the whole tree — a commit, or a checkout as it stands — `--reps` times each
+ * (default 3, `--width` at a time, default 2), and prints each assertion's pass rate side by
+ * side, where one arm's reps disagreed, and which files differ between the arms. It is
+ * evidence for a person deciding, not a gate: the exit code says only whether every rep
+ * ran. `--out <file>` keeps every rep's full trace. `--lesson-for <bead>` also leaves the
+ * situation, the table and the `--out` path as one comment on the bead that made the edit —
+ * only when passed, never automatically (the report is evidence, not a verdict). evals/arms.mjs says how (bc-lca3m.3).
+ *
+ * ## The same A/B, run for you: evals/watch.mjs
+ *
+ * Every delivery of a branch that changes an instruction file — the work brief, the memory
+ * brief, a foundation, a skill — starts the fast tier base-versus-candidate on haiku, 3 reps a
+ * side, and appends the result to `history.jsonl` under the beadcause config dir.
+ * `node evals/watch.mjs --history` reads it back. The `quality/` group grades the committed
+ * fix with held-out tests and records a score, not only a pass (bc-ip8t0.19).
  *
  * ## Why this is not `npm test`
  *
@@ -50,9 +73,11 @@
  * changed is usually a role, an allowlist, or the model underneath.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EvalFailure, spent, resetSpend } from './helpers.mjs';
+import { parseArm, abRun } from './arms.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -108,8 +133,14 @@ export async function load(entry) {
   return { ...entry, meta, run: mod.run };
 }
 
+const count = (flag, v) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${flag} wants a whole number of at least 1, got ${JSON.stringify(v)}`);
+  return n;
+};
+
 export function parseArgs(argv) {
-  const opts = { tags: null, only: null, model: null, list: false, all: false };
+  const opts = { tags: null, only: null, model: null, list: false, all: false, arms: [], reps: 3, width: 2, out: null, lessonFor: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--list') opts.list = true;
@@ -120,8 +151,24 @@ export function parseArgs(argv) {
     else if (a.startsWith('--only=')) opts.only = a.slice(7);
     else if (a === '--model') opts.model = String(argv[++i] || '');
     else if (a.startsWith('--model=')) opts.model = a.slice(8);
+    else if (a === '--arm') opts.arms.push(parseArm(argv[++i]));
+    else if (a.startsWith('--arm=')) opts.arms.push(parseArm(a.slice(6)));
+    else if (a === '--reps' || a.startsWith('--reps=')) opts.reps = count('--reps', a === '--reps' ? argv[++i] : a.slice(7));
+    else if (a === '--width' || a.startsWith('--width=')) opts.width = count('--width', a === '--width' ? argv[++i] : a.slice(8));
+    else if (a === '--out') opts.out = String(argv[++i] || '');
+    else if (a.startsWith('--out=')) opts.out = a.slice(6);
+    else if (a === '--lesson-for') opts.lessonFor = String(argv[++i] || '');
+    else if (a.startsWith('--lesson-for=')) opts.lessonFor = a.slice(13);
     else if (a === '--help' || a === '-h') opts.help = true;
     else throw new Error(`unknown argument ${a}`);
+  }
+  if (opts.lessonFor !== null && !opts.lessonFor) throw new Error('--lesson-for wants the id of the bead that made the edit');
+  if (opts.lessonFor && !opts.arms.length) throw new Error('--lesson-for leaves an --arm report on a bead, and there is no --arm here');
+  if (opts.arms.length) {
+    // Naming the eval and the arms is asking for the spend; the tier filter has nothing to add.
+    if (!opts.only) throw new Error('--arm needs --only <eval>: an A/B is of one eval (or a few), never the suite');
+    if (opts.arms.length < 2) throw new Error('--arm needs a second --arm to compare against');
+    if (!opts.tags && !opts.all) opts.all = true;
   }
   if (opts.all) opts.tags = [...TAGS];
   if (!opts.tags) opts.tags = ['free'];
@@ -184,6 +231,18 @@ async function main() {
   if (!running.length) {
     console.log(`evals: nothing matched --tag ${opts.tags.join(',')}${opts.only ? ` --only ${opts.only}` : ''}`);
     process.exit(1);
+  }
+
+  if (opts.arms.length) {
+    const out = opts.out || path.join(os.tmpdir(), `evals-ab-${Date.now()}.jsonl`);
+    try {
+      const { errored } = await abRun({ ids: running.map((e) => e.id), arms: opts.arms, reps: opts.reps, width: opts.width, model: opts.model, out, lessonFor: opts.lessonFor });
+      if (errored) console.log(`\n${errored} rep${errored === 1 ? '' : 's'} errored rather than reaching a verdict — see ${out}`);
+      process.exit(errored ? 1 : 0);
+    } catch (err) {
+      console.error(`evals: ${err.message}`);
+      process.exit(2);
+    }
   }
 
   console.log(`evals — ${opts.tags.join(', ')}${opts.model ? ` on ${opts.model}` : ''}\n`);

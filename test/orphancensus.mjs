@@ -8,7 +8,7 @@
  * lib/underroot.js already answers this one bead at a time, and lib/advocate.js's
  * `withoutOrphans` already uses that to hold such a bead out of the ready queue. Neither
  * counts, and neither sees a bead that never reached the ready queue in the first place
- * — a run of epic-advocate passes on bc-xl7n hand-derived the same number often enough
+ * — a run of effort-advocate passes on bc-xl7n hand-derived the same number often enough
  * that it is worth a suite of its own. Six properties, in the order they would break in:
  *
  * 1. **A root counts itself, not its absence.** `underAnyOf` puts a root in its own set;

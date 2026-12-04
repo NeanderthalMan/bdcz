@@ -35,10 +35,22 @@
  * date. See lib/launchagent.js — a stale plist is the one failure that exits 0.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 import { launchAgentProblem } from '../lib/launchagent.js';
+
+// The daemon runs at Nice -5 (scripts/install.sh, bc-pbjzu) so it keeps answering when
+// a session pins every core, and a child inherits that. A deploy is not what the boost
+// is for: it can run a Gradle build, and boosted, that build would compete with the
+// daemon it was meant to sit behind. Raising one's own nice value needs no privilege.
+// Only ever raised: a runner already at 0 or above stays where it was.
+try {
+  if (os.getPriority() < 0) os.setPriority(0);
+} catch {
+  /* the priority is an optimisation; a deploy that cannot change it still deploys */
+}
 
 const RECORD = process.argv[2];
 if (!RECORD) {

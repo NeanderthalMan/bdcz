@@ -115,6 +115,9 @@ function machine({ ready = [bead('al-1', 'a bead two windows died on')], stallHo
       flagFinishedEpics: false,
       flagNotInMain: false,
       sessionLog: false,
+      // The attempt-cap card (bc-ip8t0.14) files a bead of its own for this same retired
+      // queue; this suite counts only the stall report, so it is off here.
+      retiredCard: false,
     },
   };
 

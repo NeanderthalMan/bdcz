@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+/**
+ * `b7e-testdelta` — run vitest and say which failures are the change's own and which are
+ * already red at the base or environmental.
+ *
+ *     b7e-testdelta                               the git checkout cwd is in, base origin/main
+ *     b7e-testdelta --dir ../wt --base origin/main
+ *     b7e-testdelta --json
+ *     b7e-testdelta -- src/pbac                   everything after -- goes to vitest
+ *     b7e-testdelta --vitest /path/to/vitest      a specific binary (how it is tested)
+ *
+ * bc-dgx7.213 (from cl-7339.1 and six more): every session ran vitest in a worktree with
+ * borrowed node_modules, got a red exit, and classified the red by hand — four methods.
+ * Here: one run with the JSON reporter writing to a temp file; if anything failed, the
+ * failing files only are re-run at the base in a throwaway detached worktree (so the
+ * working tree is never touched — git status is compared before and after). Each failure
+ * is NEW, ALREADY-RED or LOAD-ERROR (a missing package, named); a non-zero vitest exit
+ * with no failing test is traced to its cause (a dangling node_modules symlink makes
+ * vitest's cache mkdir fail with ENOTDIR) instead of being reported as a test failure.
+ * Classification lives in lib/testdelta.js.
+ *
+ * Exit codes: `0` no NEW failure. `1` at least one NEW failure. `2` bad usage or no
+ * checkout/vitest to run. `3` vitest produced no report, or exited non-zero for a reason
+ * that is neither a failing test nor a recognised environmental cause.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { classify, environmentCause, missingModule, render, summarise, tally, verdict } from '../lib/testdelta.js';
+
+const USAGE = `usage: b7e-testdelta [--dir <worktree>] [--base <ref>] [--json] [--vitest <bin>] [-- <vitest args>]
+
+Runs vitest in <worktree> (default: the git checkout cwd is in) and labels each failure:
+  NEW          passes at <base> (default origin/main), fails here
+  ALREADY-RED  also fails at <base>
+  LOAD-ERROR   a file could not import a module (the package is named)
+A non-zero vitest exit with no failing test is reported with its environmental cause.
+Exit 0 no NEW, 1 NEW, 2 usage, 3 no report / unexplained exit.`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const fail = (msg, code = 2) => { console.error(`b7e-testdelta: ${msg}`); process.exit(code); };
+
+let dir = null;
+let base = 'origin/main';
+let json = false;
+let vitestOverride = null;
+let extra = [];
+for (let i = 0; i < argv.length; i += 1) {
+  const a = argv[i];
+  const val = () => { if (argv[i + 1] === undefined) fail(`${a} needs a value`); i += 1; return argv[i]; };
+  if (a === '--') { extra = argv.slice(i + 1); break; }
+  else if (a === '--dir') dir = val();
+  else if (a === '--base') base = val();
+  else if (a === '--vitest') vitestOverride = val();
+  else if (a === '--json') json = true;
+  else fail(`unknown argument ${a}\n${USAGE}`);
+}
+
+const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+dir = path.resolve(dir || process.cwd());
+if (!fs.existsSync(dir)) fail(`${dir} does not exist`);
+const topR = git(dir, ['rev-parse', '--show-toplevel']);
+if (topR.status !== 0) fail(`${dir} is not inside a git checkout`);
+const top = fs.realpathSync(topR.stdout.trim());
+const realDir = fs.realpathSync(dir);
+const sub = path.relative(top, realDir);
+
+// Where is vitest, and which node_modules does it live in? existsSync follows symlinks,
+// so a node_modules that dangles is skipped here and the walk continues upward.
+let vitest = vitestOverride && path.resolve(vitestOverride);
+let nmRoot = null;
+if (!vitest) {
+  for (let d = realDir; ; d = path.dirname(d)) {
+    const cand = path.join(d, 'node_modules', '.bin', 'vitest');
+    if (fs.existsSync(cand)) { vitest = cand; nmRoot = d; break; }
+    if (d === path.dirname(d)) break;
+  }
+}
+if (!vitest || !fs.existsSync(vitest)) {
+  const nm = path.join(dir, 'node_modules');
+  let why = 'no node_modules/.bin/vitest in the checkout or above it';
+  try { fs.lstatSync(nm); if (!fs.existsSync(nm)) why = `${nm} is a symlink to ${fs.readlinkSync(nm)}, which does not exist`; } catch { /* absent */ }
+  fail(`cannot find vitest: ${why}`);
+}
+
+const status = () => git(top, ['status', '--porcelain', '--untracked-files=all']).stdout;
+const statusBefore = status();
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'b7e-testdelta-'));
+
+function runVitest(cwd, files, outFile) {
+  const args = ['run', '--reporter=json', `--outputFile=${outFile}`, '--no-color', ...files, ...(files.length ? [] : extra)];
+  const r = spawnSync(vitest, args, { cwd, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0', CI: '1' }, maxBuffer: 256 * 1024 * 1024 });
+  let report = null;
+  try { report = JSON.parse(fs.readFileSync(outFile, 'utf8')); } catch { /* no report */ }
+  if (!report) {
+    // some versions print the JSON on stdout instead of the file
+    try { report = JSON.parse(r.stdout); } catch { /* no */ }
+  }
+  return { exit: r.status ?? 1, output: `${r.stderr || ''}\n${r.stdout && !report ? r.stdout : ''}`, report };
+}
+
+const here = runVitest(realDir, [], path.join(tmp, 'here.json'));
+const summary = here.report ? summarise(here.report, realDir) : null;
+const env = environmentCause(here.output);
+
+let baseSummary = null;
+let baseNote = '';
+const baseFiles = summary ? [...new Set(summary.failed.filter((f) => f.test !== null || !missingModule(f.message)).map((f) => f.file))] : [];
+const needBase = baseFiles.length > 0;
+if (needBase) {
+  const wt = path.join(tmp, 'base');
+  const add = git(top, ['worktree', 'add', '--detach', wt, base]);
+  if (add.status !== 0) baseNote = `base ${base} could not be checked out (${(add.stderr || '').trim().split('\n')[0]}); failures treated as NEW`;
+  else {
+    try {
+      const nmHome = nmRoot || (fs.existsSync(path.join(realDir, 'node_modules')) ? realDir : null);
+      if (nmHome) {
+        const link = path.join(wt, path.relative(top, nmHome), 'node_modules');
+        if (!fs.existsSync(link)) fs.symlinkSync(path.join(nmHome, 'node_modules'), link);
+      }
+      const b = runVitest(path.join(wt, sub), baseFiles, path.join(tmp, 'base.json'));
+      if (b.report) baseSummary = summarise(b.report, path.join(wt, sub));
+      else baseNote = `vitest at base ${base} produced no report; failures treated as NEW`;
+    } finally {
+      git(top, ['worktree', 'remove', '--force', wt]);
+    }
+  }
+}
+
+const labelled = summary ? classify(summary, baseSummary) : [];
+const v = verdict({ vitestExit: here.exit, summary, labelled, env });
+const statusAfter = status();
+const tree = statusBefore === statusAfter ? 'unchanged' : 'CHANGED';
+fs.rmSync(tmp, { recursive: true, force: true });
+
+if (json) {
+  console.log(JSON.stringify({ dir: realDir, base, vitestExit: here.exit, cause: v.cause, environment: env, summary, failures: labelled, tally: v.tally, baseNote: baseNote || null, workingTree: tree }, null, 2));
+} else {
+  console.log(render({ dir: realDir, base, summary, labelled, v, env, vitestExit: here.exit, baseNote }));
+  console.log(`git status ${tree} by this run`);
+}
+process.exit(v.code);

@@ -32,6 +32,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { REPO_ROOT } from '../lib/gate.js';
 import { unlandedFor, describeUnlanded } from '../lib/unlanded.js';

@@ -785,7 +785,7 @@ await check('Releases is Work\'s, lit by the Work pill and reached from its Ship
   // Work pill claims the view, so the row still lights something on all three addresses,
   // and Work's Shipping stage links here when nothing is waiting to ship.
   const bar = read('public/viewbar.js');
-  assert.match(bar, /id: 'epics',[^\n]*views: \['advocates', 'releases'\]/, 'nothing on the row lights on Releases');
+  assert.match(bar, /id: 'epics',[^\n]*views: \['advocates', 'releases'/, 'nothing on the row lights on Releases');
   assert.ok(!/id: 'releases'/.test(bar), 'the Releases pill is back on the row');
   assert.match(read('public/app.js'), /href="#releases"/, 'nothing on Work reaches Releases');
   // The three addresses are declared once, in the grammar, since bc-khoe.30.2 — the row

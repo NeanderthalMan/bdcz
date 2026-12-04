@@ -3,7 +3,7 @@
   view of its own (bc-khoe.10).
 
   Since bc-qzng7.1 this pane is a grouped list of pages — This space, Advocate, Repos in
-  this space, Notifications, This machine, All settings, Reference — each at
+  this space, Notifications, This machine, Pair a device, All settings, Reference — each at
   `#config?p=<page>`. "The Settings screen" further down says why it is shaped that way;
   everything from here to there is the history of the This space page, which is still
   `spaceHtml` and still the bulk of the file.
@@ -179,7 +179,7 @@
    * The picker has two levels and the settings card only ever read the coarse one: pick
    * `beadcause` and it stores `{space: 'Personal', workspace: 'beadcause'}`, the card
    * asked `spaceName()` for the space, and what it drew was Personal — every setting of
-   * it, and a row each for beadcause, loremia, ehden and sorrel. The settings are
+   * it, and a row for each of its repos. The settings are
    * genuinely the space's and stay whole. The rows are not: you narrowed to one repo,
    * and a panel headed "what each repo resolves to" listing three you did not pick is
    * the console answering a question about somebody else's config (bc-me2b).
@@ -337,7 +337,43 @@
       ${btn(false, 'Off', `${r.name} — ${s.off}`)}
       ${btn(null, `Inherit (${onOff(inherited)})`, `Follow the space, which is currently ${onOff(inherited)}`)}
     </div>`;
-    }).join('');
+    }).join('') + repoBase(r);
+  }
+
+  /**
+   * The branch this repo's pull requests open into — `prBase`, `pr.basePerWorkspace` in
+   * the config (bc-qzng7.8). The one per-repo setting that is typed rather than pressed,
+   * so it is the Slack channel row's shape one level down: a box, Set, and Inherit naming
+   * the install-wide `pr.base` it falls back to. There is no Never — a repo with no base
+   * is not a thing a delivery could do.
+   *
+   * Drawn only when the payload carries `own.prBase` (null counts), for `repoTri`'s
+   * reason: an older daemon would refuse the key, and a box that 400s on Set is worse
+   * than no box.
+   *
+   * A multi-repo workspace asks GitHub per repo first and reaches this only when GitHub
+   * will not say (lib/prbase.js), so that row says so rather than promising more.
+   */
+  function repoBase(r) {
+    if (!('prBase' in r.own) || !('prBase' in r.inherits)) return '';
+    const own = r.own.prBase;
+    const fallback = r.inherits.prBase || 'main';
+    const draft = state.baseDraft?.repo === r.name ? state.baseDraft.text : null;
+    const many = typeof r.checkouts === 'number';
+    return `<div class="space-repo-set space-repo-base">
+      <span class="space-repo-what">Pull requests open into${
+        many ? ' <span class="space-repo-moot">— only where GitHub does not name a default branch</span>' : ''
+      }</span>
+      <input type="text" class="repo-base" data-repo="${esc(r.name)}" value="${esc(draft ?? own ?? '')}" placeholder="${esc(
+        fallback
+      )}" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(r.name)} base branch">
+      <button class="adv-btn primary" data-repo-base="set" data-repo="${esc(r.name)}" title="${esc(
+        `${r.name} — open pull requests into the branch typed here`
+      )}">Set</button>
+      <button class="adv-btn${own === null ? ' on' : ''}" data-repo-set="prBase" data-repo="${esc(
+        r.name
+      )}" data-value="null" title="${esc(`Follow pr.base, which is currently ${fallback}`)}">Inherit (${esc(fallback)})</button>
+    </div>`;
   }
 
   /**
@@ -432,6 +468,20 @@
                 id
               )}" aria-pressed="${days.includes(id)}" aria-label="${esc(id)}" title="${esc(id)}">${letter}</button>`
           ).join('')}
+        </div>
+      </div>`,
+
+      // bc-ip8t0.6. Off unless this space says otherwise, and never through a mute —
+      // `p0BreaksQuiet` in lib/spaces.js is the rule this row writes.
+      `<div class="space-row">
+        <div class="space-row-head">
+          <span class="space-what">P0 through quiet hours</span>
+          <span class="space-state ${s.p0BreaksQuiet ? 'live' : 'dim'}">${s.p0BreaksQuiet ? 'rings' : 'off'}</span>
+        </div>
+        <p class="space-help">Let a P0 question ring during quiet hours and quiet days. Everything else stays quiet, and a mute still silences everything.</p>
+        <div class="space-btns">
+          <button class="adv-btn${s.p0BreaksQuiet ? ' on' : ''}" data-space-set="p0BreaksQuiet" data-value="true">Ring for P0</button>
+          <button class="adv-btn${s.p0BreaksQuiet ? '' : ' on'}" data-space-set="p0BreaksQuiet" data-value="null">Stay quiet</button>
         </div>
       </div>`,
 
@@ -532,7 +582,7 @@
       tri(
         'autoShip',
         'Merges ship themselves',
-        'On means a merge runs the repo’s own deploy without waiting for Ship — batched behind a ten-minute settle window, so four merges are one deploy. A beadepic labelled auto-ship or no-auto-ship overrides this for its own work.',
+        'On means a merge runs the repo’s own deploy without waiting for Ship — batched behind a ten-minute settle window, so four merges are one deploy. An effort labelled auto-ship or no-auto-ship overrides this for its own work.',
         s.autoShip,
         g.autoShip
       ),
@@ -542,6 +592,13 @@
         'On means the queue judges an already-passing pull request on the checks it has, instead of waiting for a whole gate run against the base that just arrived — a branch can otherwise pay for three of those over a diff that never changed. Only where the downmerge went in with no conflict; a conflict still gets a resolver. Leave it off in a repo whose CI does not also run on its base, because that run is what would catch two branches breaking it together.',
         s.trustChecksAcrossDownmerge,
         g.trustChecksAcrossDownmerge
+      ),
+      tri(
+        'planGate',
+        'A plan waits for you',
+        'On means an epic’s written plan dispatches none of its groups until you have endorsed it — and a revised plan waits again, but only for the groups that changed. Endorsing it also endorses every bead it names. Off means a plan dispatches on the next tick, with nobody having read its grouping or its prompts.',
+        s.planGate,
+        g.planGate
       ),
     ].join('');
 
@@ -598,6 +655,7 @@
               <span class="tag ${r.autoMerge ? 'ok' : 'warn'}">${r.autoMerge ? 'auto-merge' : 'hands you the PR'}</span>
               ${r.autoMerge && r.requireApproval ? '<span class="tag warn">approval first</span>' : ''}
               ${r.autoMerge && r.reviewRequired ? '<span class="tag warn">reviewed first</span>' : ''}
+              ${r.unreviewed ? '<span class="tag warn">nobody reviews</span>' : ''}
               <span class="tag ${r.autoShip ? 'ok' : 'dim'}">${r.autoShip ? 'ships itself' : 'waits for Ship'}</span>
               ${r.autoMerge && r.trustChecksAcrossDownmerge ? '<span class="tag ok">downmerge keeps its checks</span>' : ''}
               ${
@@ -634,6 +692,16 @@
           `<p class="subtitle">${esc(only)} is not one of this space's repos — pick the space itself above to see the ones that are.</p>`
         : '<p class="subtitle">No configured repo is in this space.</p>';
 
+    /* bc-ip8t0.2: the three switches that are each defensible alone and a closed loop
+       together — `unreviewedLoop` in lib/spaces.js. Said in words over the card, on both
+       halves, because the tags that add up to it are three separate chips on a row and
+       nothing on the screen used to put them together. A reading, not a control: whether
+       to turn review on is the owner's call, and this only makes sure it is a call made
+       knowing. Absent on a daemon older than the field. */
+    const loose = shown.filter((r) => r.unreviewed).map((r) => r.name);
+    const unreviewed = loose.length
+      ? `<div class="adv-note warn unreviewed-loop">⚠ Nobody reviews agent work in ${esc(loose.join(', '))}. A bead an agent files is endorsed automatically, another agent works it and reports its own tests, and the merge queue merges it on green checks — review is off, so no agent or person reads the diff before it is on main. <b>An agent reviews it first</b>, on each repo’s row, is the switch that puts a reviewer in that loop.</div>`
+      : '';
     const missing = d.missing.length
       ? `<div class="adv-note warn">${esc(d.missing.join(', '))} ${
           d.missing.length === 1 ? 'is named by this group and is not a bead-space this Mac serves' : 'are named by this group and are not bead-spaces this Mac serves'
@@ -671,6 +739,7 @@
         <h2>${esc(d.space)}</h2>
         <span class="mon-state ${head.tone}">${esc(head.text)}</span>
       </div>
+      ${unreviewed}
       ${missing}
       ${retired}
       ${said}
@@ -707,20 +776,30 @@
      that *links* to it rather than a copy of it: those pages keep their addresses and
      their own scripts, and each draws a `‹ Settings` link back to the page that holds it.
 
-     Reached from the space name: the picker's first row is ⚙ Settings (public/spacebar.js).
+     Reached from the ⚙ beside the space name (public/spacebar.js, bc-qzng7.13).
      The Config pill that used to reach it is gone, and so are the rows in the mark's menu
      that reached Admin, the account and Android's notification settings — all three are
      here now.
   */
 
+  /**
+   * A page that is a document of its own — Admin, Foundations, Flow… — by its id in
+   * public/pages.js, the list Find reads too, so the two cannot name or draw it apart
+   * (bc-ip8t0.10). index.html loads that file eagerly, before this one is injected.
+   * Without it there is no name to give the page, so the row is left out rather than
+   * drawn under a name of this file's own.
+   */
+  const place = (id) => window.beadcause?.pages?.place?.(id) || { label: '', icon: '', href: '' };
+
   /** Every page of the screen. The key is the `p=` in the address. */
   const PAGES = {
     space: { icon: '🎛', title: 'This space' },
-    advocate: { icon: '📣', title: 'Advocate' },
+    advocate: { icon: '📣', title: 'Advocate', term: 'advocate' },
     repos: { icon: '📦', title: 'Repos in this space' },
     notifications: { icon: '🔔', title: 'Notifications' },
     machine: { icon: '💻', title: 'This machine' },
-    all: { icon: '🗂', title: 'All settings' },
+    pairing: { icon: '📱', title: 'Pair a device' },
+    all: { icon: place('allSettings').icon, title: place('allSettings').label },
     reference: { icon: '📚', title: 'Reference' },
   };
 
@@ -770,6 +849,12 @@
   const group = (heading, rows) =>
     `<section class="settings-group">${heading ? `<h3>${esc(heading)}</h3>` : ''}<ul>${rows.join('')}</ul></section>`;
 
+  /** A row for one of the app's places — see `place` above. */
+  const placeRow = (id, sub) => {
+    const p = place(id);
+    return p.href ? row(p.href, p.icon, p.label, sub) : '';
+  };
+
   /** A page of its own pages: one row per page key, in the order given. */
   const pageRow = (p, sub) => row(pageHref(p), PAGES[p].icon, PAGES[p].title, sub);
 
@@ -808,10 +893,22 @@
       ${group('', [pageRow('notifications', account?.nativeNotifications?.() ? 'Android channels, quiet hours, sounds' : 'Quiet hours, push detail, sounds')])}
       ${group('', [
         pageRow('machine', account?.who ? `Admin, Foundations, Terminal · ${account.who()}` : 'Admin, account, Foundations, Terminal'),
+        pageRow('pairing', 'QR codes to pair a phone and install the app'),
         pageRow('all', 'Every config.json key'),
       ])}
-      ${group('', [pageRow('reference', 'Flow, Requirements, Skills, Sounds')])}
+      ${group('', [pageRow('reference', 'Glossary, Flow, Requirements, Skills, Sounds')])}
     </nav>`;
+  }
+
+  /**
+   * The one-sentence meaning of a page's name, when the name is a word of this app's
+   * (bc-ip8t0.10) — from public/pages.js, the same sentence the glossary shows, with a
+   * link to the rest of the glossary.
+   */
+  function termLine(term) {
+    const pages = window.beadcause?.pages;
+    const def = term && pages?.explain ? pages.explain(term) : '';
+    return def ? `<p class="subtitle">${esc(def)} <a href="${esc(pages.anchor(term))}">Glossary ›</a></p>` : '';
   }
 
   /** One page: a way back to the list, its title, and its body. */
@@ -819,6 +916,7 @@
     `<div class="settings settings-page">
       <a class="settings-back" href="${esc(pageHref(''))}">‹ Settings</a>
       <h2 class="settings-title">${esc(PAGES[p].title)}</h2>
+      ${termLine(PAGES[p].term)}
       ${body}
     </div>`;
 
@@ -835,7 +933,7 @@
         name ? `Muting and quiet hours for ${name}` : 'Muting and quiet hours',
         name ? 'Mute, quiet hours, quiet days, push and Slack detail' : 'Per space — pick one in the bar above'
       ),
-      row('/sounds', '🔊', 'Sounds', 'What each notification sounds like'),
+      placeRow('sounds', 'What each notification sounds like'),
     ]);
   }
 
@@ -845,18 +943,74 @@
       account?.open
         ? actionRow('👤', 'Account', `${account.who ? account.who() : ''} · switch or add one`, ' data-account')
         : '',
-      row('/admin', '⏸', 'Admin', 'Pause the daemon, trackers, devices, sign-in'),
-      row('/foundations', '⚖️', 'Foundations', 'What each agent kind is, and what it may do'),
-      row('/terminal', '⌨️', 'Terminal', 'A shell on this Mac'),
+      placeRow('admin', 'Pause the daemon, trackers, devices, sign-in'),
+      placeRow('foundations', 'What each agent kind is, and what it may do'),
+      placeRow('terminal', 'A shell on this Mac'),
     ]);
+  }
+
+  /* ------------------------------------------------------------ Pair a device
+
+     bc-5273a. The two codes `npm run qr` prints — the pairing link, and the APK when
+     there is one — on a page, because the terminal is on the Mac and the phone being
+     paired is in your hand. Read from `GET /api/pairing` only while this page is open:
+     each code is ~10 KB of SVG and every other page draws nothing from it.
+
+     The pairing code carries the token. Anyone who photographs it is paired, which is the
+     same grant `npm run qr` has always made, so the page says so rather than hiding the
+     code behind a second tap that would protect nothing. */
+
+  /** A timestamp as the phone's own local date and minute — a build made at 09:04 is not "12:04". */
+  function localStamp(ms) {
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  }
+
+  const hostOf = (url) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return String(url || '');
+    }
+  };
+
+  function pairingHtml() {
+    if (state.pairingError && !state.pairing) return `<p class="subtitle">${esc(state.pairingError)}</p>`;
+    const d = state.pairing;
+    if (!d) return '<p class="subtitle">Reading…</p>';
+    const pair = d.pair || {};
+    const refuses = pair.appRefuses
+      ? `<p class="admin-warn"><strong>This code pairs a browser, not the Android app.</strong> The address is plain
+          HTTP, which the app refuses — turn HTTPS on in Admin to pair the app.</p>`
+      : '';
+    const apk = d.apk
+      ? `<section class="card admin-card pair-card">
+          <h3>Install the Android app</h3>
+          <p class="subtitle">${esc(`${d.apk.mb} MB, built ${localStamp(d.apk.built)}`)}. Scan, download, open.</p>
+          <div class="tls-qr">${d.apk.qr}</div>
+          <p class="pair-link"><a href="${esc(d.apk.url)}">${esc(d.apk.url)}</a></p>
+        </section>`
+      : `<p class="subtitle">No Android app is published on this daemon yet — <code>npm run android</code> builds one.</p>`;
+    return `<section class="card admin-card pair-card">
+        <h3>Pair the app</h3>
+        <p class="subtitle">Scan it with the phone’s camera, open the link, then Share › Add to Home Screen.
+          It pairs with <code>${esc(hostOf(pair.origin))}</code>.</p>
+        ${refuses}
+        <div class="tls-qr">${pair.qr || ''}</div>
+        <p class="admin-warn">The code holds this daemon’s token: whoever scans it is signed in. Show it only to a device you mean to pair.</p>
+      </section>
+      ${apk}`;
   }
 
   function referenceHtml() {
     return group('', [
-      row('/flow', '🗺', 'Flow', 'The map — how a bead moves, step by step'),
-      row('/requirements', '📐', 'Requirements', 'The requirement graph and its coverage'),
-      row('/skills', '🧰', 'Skills', 'The b7e tools, their candidates, and what uses them'),
-      row('/sounds', '🔊', 'Sounds', 'Every notification sound, named'),
+      placeRow('glossary', 'What the words on these screens mean, one sentence each'),
+      placeRow('flow', 'The map — how a bead moves, step by step'),
+      placeRow('requirements', 'The requirement graph and its coverage'),
+      placeRow('skills', 'The b7e tools, their candidates, and what uses them'),
+      placeRow('sounds', 'Every notification sound, named'),
     ]);
   }
 
@@ -889,6 +1043,9 @@
     /** `/api/config`, read only while All settings is up. */
     all: null,
     allError: null,
+    /** `/api/pairing`, read only while Pair a device is up. */
+    pairing: null,
+    pairingError: null,
     allQuery: '',
     /** Keys whose row is unfolded. */
     allOpen: new Set(),
@@ -897,6 +1054,16 @@
     /** What the last press on one key said, by key — and `''` for the page itself. */
     allSaid: new Map(),
   });
+
+  /** Settings › Pair a device: both codes, fetched only while that page is open. */
+  async function loadPairing() {
+    try {
+      state.pairing = await api('/api/pairing');
+      state.pairingError = null;
+    } catch (err) {
+      state.pairingError = err.message;
+    }
+  }
 
   async function loadAll() {
     try {
@@ -1503,7 +1670,9 @@
               ? notificationsHtml()
               : p === 'machine'
                 ? machineHtml()
-                : p === 'all'
+                : p === 'pairing'
+                  ? pairingHtml()
+                  : p === 'all'
                   ? allHtml()
                   : referenceHtml();
     return pageShell(p, body);
@@ -1537,7 +1706,7 @@
     // belongs to. The server refuses the write either way (see `POST /api/space`); this
     // is so the refusal is not something you find out by pressing.
     for (const el of out.querySelectorAll(
-      '[data-space-set],[data-repo-set],[data-space-day],[data-space-hours],[data-space-channel],#qh-from,#qh-to,#slack-channel,[data-adv],[data-step],[data-apply],[data-cfg-save],[data-cfg-reset],[data-cfg-revert],[data-cfg-restart],[data-cfg-input]'
+      '[data-space-set],[data-repo-set],[data-repo-base],input.repo-base,[data-space-day],[data-space-hours],[data-space-channel],#qh-from,#qh-to,#slack-channel,[data-adv],[data-step],[data-apply],[data-cfg-save],[data-cfg-reset],[data-cfg-revert],[data-cfg-restart],[data-cfg-input]'
     )) {
       el.disabled = true;
       el.title = 'This instance only watches — the settings belong to the daemon that acts.';
@@ -1592,7 +1761,12 @@
    * pages draw nothing from it.
    */
   async function load() {
-    await Promise.all([loadSpace(), page() === 'advocate' ? loadWork() : null, page() === 'all' ? loadAll() : null]);
+    await Promise.all([
+      loadSpace(),
+      page() === 'advocate' ? loadWork() : null,
+      page() === 'all' ? loadAll() : null,
+      page() === 'pairing' ? loadPairing() : null,
+    ]);
     render();
   }
 
@@ -1691,7 +1865,27 @@
       e.preventDefault();
       const raw = repoSet.dataset.value;
       const value = raw === 'null' ? null : raw === 'true' ? true : raw === 'false' ? false : raw;
+      if (repoSet.dataset.repoSet === 'prBase') state.baseDraft = null;
       saveSpace({ [repoSet.dataset.repoSet]: value }, repoSet, repoSet.dataset.repo);
+      return;
+    }
+
+    // The repo's base branch: typed, so read from the draft (or the box) like the Slack
+    // channel. A blank Set is refused here for the channel's reason — Inherit is the
+    // button beside it, and a blank that quietly meant Inherit is the card deciding.
+    const base = e.target.closest('[data-repo-base]');
+    if (base) {
+      e.preventDefault();
+      const repo = base.dataset.repo;
+      const box = [...out.querySelectorAll('input.repo-base')].find((el) => el.dataset.repo === repo);
+      const typed = ((state.baseDraft?.repo === repo ? state.baseDraft.text : box?.value) || '').trim();
+      if (!typed) {
+        state.spaceSaid = { text: 'Type a branch name, or press Inherit.', bad: true };
+        render();
+        return;
+      }
+      state.baseDraft = null;
+      saveSpace({ prBase: typed }, base, repo);
       return;
     }
 
@@ -1747,6 +1941,11 @@
      limit steppers on the console get the same treatment for the same reason. */
   const onInput = (e) => {
     if (allInput(e)) return;
+    const box = e.target.closest('input.repo-base');
+    if (box) {
+      state.baseDraft = { repo: box.dataset.repo, text: box.value };
+      return;
+    }
     if (!e.target.closest('#slack-channel')) return;
     state.slackDraft = { space: spaceName(), text: e.target.value };
   };
@@ -1811,6 +2010,7 @@
       render();
       if (page() === 'advocate') loadWork().then(render);
       if (page() === 'all') loadAll().then(render);
+      if (page() === 'pairing') loadPairing().then(render);
     });
     /* The account row's words arrive after the first paint, off `/api/accounts`. Only the
        root and This machine draw them, so only those repaint. */
@@ -1828,7 +2028,7 @@
     /* Draw whatever the picker already says before the first request lands: with no
        space selected that is the "pick a space" line, which is the final answer rather
        than a placeholder, and with one it is "Reading this space…". */
-    if (!token) {
+    if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
       // The whole page is behind the token, where on the console this card was one
       // pane of four and could afford to answer "no settings" in the daemon's words.
       // Said plainly instead, and said before anything is fetched: a screen of

@@ -342,12 +342,29 @@
     return `/doc?p=${encodeURIComponent(s)}`;
   }
 
+  /**
+   * The markdown vendor bundle (/vendor/marked.js, purify.js) is a script tag that can 404 —
+   * a daemon served from a checkout whose public/vendor is missing. Failing soft: the text
+   * as escaped <pre>, and one console error naming the real cause (bc-xl7n.272).
+   */
+  let vendorMissingReported = false;
+  function plainMarkdown(md) {
+    if (!vendorMissingReported) {
+      vendorMissingReported = true;
+      console.error('markdown vendor bundle missing (window.marked / window.DOMPurify): showing plain text — run scripts/vendor.js');
+    }
+    return `<pre class="md-plain">${esc(md)}</pre>`;
+  }
+  const hasMarkdown = () =>
+    !!(window.marked && typeof window.marked.parse === 'function' && window.DOMPurify && typeof window.DOMPurify.sanitize === 'function');
+
   /** Same treatment as a question brief: a path in the prose opens in the reader. */
   function renderMarkdown(md) {
     const patched = String(md || '').replace(
       /(^|[^!])\[([^\]]*)\]\(\s*([^)\s]+)\s*\)/g,
       (m, pre, label, href) => (isLocalPath(href) ? `${pre}[${label}](${docUrl(href)})` : m)
     );
+    if (!hasMarkdown()) return plainMarkdown(md);
     return window.DOMPurify.sanitize(window.marked.parse(patched, { breaks: true, gfm: true }), {
       ADD_ATTR: ['target', 'rel'],
     });
@@ -392,7 +409,7 @@
     // The bar belonged to whichever conversation was in front. Arriving here used to be
     // a page load, which cleared it; a switch has to say so itself, or the list sits
     // under another chat's title with its proposal count still offering to open.
-    $('#title').textContent = 'Chat session';
+    $('#title').textContent = 'Chats';
     $('#pulse').classList.remove('busy');
     $('#draft-btn').hidden = true;
 
@@ -592,7 +609,7 @@
     // ＋ on All has no repo to start in; on a repo tab it starts there and says so.
     $('#ws-new').setAttribute(
       'aria-label',
-      now === 'all' ? 'Start a chat session' : `Start a chat session in ${now}`
+      now === 'all' ? 'Start a chat' : `Start a chat in ${now}`
     );
   }
 
@@ -961,7 +978,7 @@
           <span class="work-title">${esc(c.title || 'Untitled')}</span>
           <span class="work-sub"><span class="pill">${esc(c.workspace)}</span>${
             // The checkout, as a second pill beside the workspace rather than folded
-            // into it: with N repos behind one tracker name, "northwind" no longer
+            // into it: with N repos behind one tracker name, "globex" no longer
             // says where this conversation is reading from. Absent for every
             // workspace that is one repo, and for anything an older daemon wrote.
             c.repo?.name ? `<span class="pill">${esc(c.repo.name)}</span>` : ''
@@ -1397,7 +1414,7 @@
    * the queue still holds the words, and showing them in the thread *and* above the
    * composer would read as having said the same thing twice.
    */
-  async function deliver(id, text) {
+  async function deliver(id, text, { once } = {}) {
     const chat = chatFor(id);
     const msg = { role: 'user', text, at: new Date().toISOString() };
     chat.console.messages.push(msg);
@@ -1407,7 +1424,11 @@
       scrollDown(true);
     }
     try {
-      await api('/api/console/message', { method: 'POST', body: JSON.stringify({ id, text }) });
+      await api('/api/console/message', {
+        method: 'POST',
+        headers: once ? { 'x-beadcause-once': once } : {},
+        body: JSON.stringify({ id, text }),
+      });
     } catch (err) {
       const i = chat.console.messages.indexOf(msg);
       if (i >= 0) chat.console.messages.splice(i, 1);
@@ -1440,7 +1461,9 @@
    */
   function makeQueue(id) {
     const q = window.beadcause.sendQueue.create({
-      deliver: (text) => deliver(id, text),
+      deliver: (text, opts) => deliver(id, text, opts),
+      // Unsent words survive a reaped tab, under this conversation's own key.
+      persist: { key: `console:${id}` },
       onError: (err, { willRetry }) => {
         if (err.message === 'token rejected') return; // the dialog is already up
         // A 409 is the console saying "not yet", which is exactly what the queue is
@@ -1463,6 +1486,7 @@
         noteSay(box.value);
       },
     });
+    q.restore();
     return q;
   }
 

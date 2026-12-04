@@ -8,7 +8,7 @@
  * `test/routes.mjs` already does this for `/api` paths: derive what the server actually
  * serves, scrape what the README claims, and fail on either direction disagreeing. There
  * was no equivalent for `~/.config/beadcause/config.json` keys, and the gap was not a
- * hypothetical one. `advocates.maxEpicAdvocates` landed on 2026-08-14 with a default, a
+ * hypothetical one. `advocates.maxEffortAdvocates` landed on 2026-08-14 with a default, a
  * ceiling, a per-workspace override and a tag on `/monitor` that names it to the reader
  * — and no row in the Config table for three days. Nothing anywhere went red.
  *
@@ -97,7 +97,7 @@ const { options: advocateOptions } = await import(LIB('advocate.js'));
 const cfg = loadConfig();
 // `cfg.advocates` off loadConfig() is only ever merged against the partial hand-copy of
 // `advocates.*` defaults inside lib/config.js's own `defaults()` — a second, incomplete
-// mirror of the DEFAULTS this file actually owns (missing `maxEpicAdvocates` among
+// mirror of the DEFAULTS this file actually owns (missing `maxEffortAdvocates` among
 // others, which is its own drift and not this suite's). `options()` is what every
 // consumer of an advocate setting actually calls, so it is the one this checks against.
 cfg.advocates = advocateOptions(cfg);
@@ -212,6 +212,14 @@ const NO_DEFAULT = {
   // the file. Deliberately not in `defaults()`: test/election.mjs pins that lib/config.js
   // carries no `compliance` key, and absent already means "no subject".
   'compliance.subjects': 'lib/boundary.js',
+  // Where the learning stores replicate to — read only if set; unset is "replicate nothing",
+  // and a default hub would be a guess at where somebody's records should go (bc-ip8t0.35).
+  'stores.hub': 'lib/storesync.js',
+  // Additions to the cl- boundary, read only if set; the boundary itself is not a setting.
+  'stores.keepLocal': 'lib/storesync.js',
+  'stores.keepLocalPrefixes': 'lib/storesync.js',
+  // Its default (900) lives beside its only reader, syncEveryMs, like the sweep it times.
+  'stores.seconds': 'lib/storesync.js',
 };
 
 const libSrc = fs

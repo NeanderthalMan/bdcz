@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+/**
+ * Remove a b7e command, its docs page and its registrations in one change — the inverse
+ * of what a new command registers (b7e-register, b7e-scaffold).
+ *
+ *     b7e-retire b7e-thing             what would go, and what blocks it (dry run)
+ *     b7e-retire b7e-thing --apply     do it in the working tree
+ *     b7e-retire b7e-thing --commit    do it and make the one commit (on a branch, never main)
+ *
+ * bc-ip8t0.43, split from bc-ip8t0.17: retiring a command meant finding by hand bin/<cmd>,
+ * docs/b7e/<cmd>.md, the package.json and package-lock.json bin lines (the ~/.local/bin
+ * shim is generated from them, and the next `npm run install-service` removes it), and the
+ * test that spawns it. The grant list needs no edit: lib/tooldecl.js derives it from the
+ * tool's own header. The work is in lib/retire.js.
+ *
+ * It REFUSES (exit 2) while any other file in bin/, lib/, skills/, test/, scripts/ or
+ * public/ still names the command, so a command another command spawns cannot be retired
+ * out from under it. Docs that merely mention it are listed, not blocking. A paired lib/
+ * module is not removed: it may have other users; delete it by hand once nothing else does.
+ *
+ * Exit codes: `0` ok. `2` refused (bad usage, blockers, or main branch). `3` git failed.
+ *
+ * Deliberately NOT on dispatch's allowlist: it deletes files and rewrites package.json and
+ * package-lock.json, and with --commit makes a git commit — a retirement is a decision a
+ * work session makes on a branch, never something the restricted dispatch agent should be
+ * able to do by typing a name.
+ *
+ * @grant excluded
+ */
+import '../lib/skillcall.js';
+import { execFileSync } from 'node:child_process';
+
+import { applyRetire, planRetire } from '../lib/retire.js';
+import { deriveName, repoRoot } from '../lib/enroll.js';
+
+const USAGE = 'usage: b7e-retire <b7e-name> [--apply | --commit]   (default: a dry run)';
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const commit = argv.includes('--commit');
+const apply = commit || argv.includes('--apply');
+const target = argv.filter((a) => !a.startsWith('-'))[0];
+if (!target) {
+  console.error(`b7e-retire: a command name is required\n${USAGE}`);
+  process.exit(2);
+}
+const name = deriveName(target);
+const root = repoRoot();
+const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+const plan = planRetire(root, name);
+for (const r of plan.delete) console.log(`delete  ${r}`);
+for (const e of plan.edits) console.log(`edit    ${e.rel}`);
+for (const r of plan.mentions) console.log(`mention ${r} (still names ${name}; not blocking, check it by hand)`);
+if (plan.blockers.length) {
+  for (const b of plan.blockers) console.error(`b7e-retire: refused — ${b}`);
+  process.exit(2);
+}
+
+if (!apply) {
+  console.log('dry run — pass --apply to do it, --commit to do it and commit');
+  process.exit(0);
+}
+if (commit) {
+  try {
+    if (git('rev-parse', '--abbrev-ref', 'HEAD') === 'main') {
+      console.error('b7e-retire: refused — --commit on main; make a branch first');
+      process.exit(2);
+    }
+    if (git('status', '--porcelain')) {
+      console.error('b7e-retire: refused — the working tree is not clean, so the commit would not be one change');
+      process.exit(2);
+    }
+  } catch (err) {
+    console.error(`b7e-retire: git failed: ${err.message.split('\n')[0]}`);
+    process.exit(3);
+  }
+}
+applyRetire(root, plan);
+console.log(`retired ${name} in the working tree`);
+if (commit) {
+  try {
+    git('add', '-A', '--', ...plan.delete, ...plan.edits.map((e) => e.rel));
+    git('commit', '-m', `Retire ${name}: its bin file, docs page, bin-map lines and test`);
+    console.log(`committed: ${git('log', '--oneline', '-1')}`);
+  } catch (err) {
+    console.error(`b7e-retire: git failed: ${err.message.split('\n')[0]}`);
+    process.exit(3);
+  }
+}

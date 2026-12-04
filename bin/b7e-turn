@@ -3,8 +3,8 @@
  * `b7e-turn` — whose move is this bead, an agent's or Adam's, in one call.
  *
  *     b7e-turn -w beadcause -b bc-dgx7.193
- *     b7e-turn -w loremia -b lm-dbaoa --siblings
- *     b7e-turn -w loremia -b lm-s1etp --json
+ *     b7e-turn -w acme -b lm-dbaoa --siblings
+ *     b7e-turn -w acme -b lm-s1etp --json
  *
  * bc-dgx7.193: eight windows opened on beads whose next move was Adam's and each worked
  * that out by hand. lib/turn.js holds the rules, so the advocate can call the same function.
@@ -17,6 +17,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig, loadState } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { turn, render, humanPattern } from '../lib/turn.js';

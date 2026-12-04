@@ -55,7 +55,7 @@ const check = (name, cond, detail = '') => (cond ? ok(name) : bad(name, detail))
 
 /* ------------------------------------------------------------------ the fixture */
 
-const WORKSPACES = ['beadcause', 'sorrel', 'loremia'];
+const WORKSPACES = ['beadcause', 'globex', 'soylent'];
 const SPACEPAY = {
   spaces: [{ name: 'Personal', workspaces: WORKSPACES, count: 3, quiet: false }],
   workspaces: WORKSPACES,

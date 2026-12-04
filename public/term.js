@@ -153,7 +153,7 @@
     $('#live').innerHTML = live
       .map((t) => {
         const sleeping = t.status === 'resumable';
-        // The workspace, then the checkout it came up in — `northwind · atrium-service`.
+        // The workspace, then the checkout it came up in — `globex · atrium-service`.
         // Undefined for every workspace that is one repo, and for a card an older
         // daemon served, and dropped from the line either way.
         const bits = [t.repo?.name ? `${t.workspace} · ${t.repo.name}` : t.workspace];

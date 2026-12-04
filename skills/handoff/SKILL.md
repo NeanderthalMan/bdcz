@@ -237,6 +237,7 @@ work each question actually blocks. Split them.
 ```bash
 bd create --type=decision --priority=1 --assignee=adam \
           --labels=human,author-decision \
+          --parent=<effort> \
           --title="<the question itself, with the options in it>" \
           --description="<the contradiction: what disagrees, in which files, with line refs and the exact conflicting values. How it surfaced.>" \
           --design="<the options as a bulleted list, one per option, each led with a **bold label**. Close with RECOMMEND <label> — and the reason.>" \
@@ -277,7 +278,14 @@ bd create --type=decision --priority=1 --assignee=adam \
   `author-decision` marks it as genuinely blocked on him rather than on an agent.
   Add the project's own topic labels too.
 - **`--priority=1`** if it blocks the next action; `2` otherwise.
-- **`--parent=<epic>`** where the project uses epics, so it doesn't float loose.
+- **`--parent=<effort>` is required.** The Inbox groups questions only by their
+  parent, so one filed loose lands under "Unhomed questions", away from the effort
+  it is about — and a guard (`scripts/bash-guard.sh`) refuses the create without
+  it. `<effort>` is the epic or P0 this work belongs to: the parent of the bead
+  you were working (`bd show <id> --json | jq -r '.[0].parent'`, or the one above
+  that), or one of `bd list --type=epic --status=open`. **Never the bead the
+  question will block** — bd refuses `bd dep add <bead> <question>` when the
+  question is that bead's own child.
 
 ### Wire the block into the graph
 
@@ -374,16 +382,23 @@ inside that looks exactly like a session that has already claimed one, so it nev
 That script has **two paths, and it picks between them itself.** You still run the
 one command either way.
 
-**1. The local beadcause daemon, when one answers.** It reads `port` and `token`
-from `~/.config/beadcause/config.json`, probes
-`http://127.0.0.1:<port>/api/health` (2s, plain HTTP — `tls.enabled` is true but
-what answers on loopback is HTTP, and an `https://` probe returns nothing), and
-POSTs `{"workspace":"<ws>","id":"<id>"}` to **`/api/handoff`** when that health
-payload lists the handoff's workspace. The daemon opens the successor itself, so
-the window lands in its session list, on the console, and under its "never two
-sessions on one bead" guard. The workspace is derived from the project dir by the
-same rule as `_bd_set_workspace` (`~/projects/<repo>/…` → `<repo>`,
-anything else → `architecture`); `-w <workspace>` overrides it.
+**1. The beadcause daemon that serves the workspace, when one answers.** For a
+workspace this machine's daemon serves, that is `http://127.0.0.1:<port>` (plain
+HTTP — `tls.enabled` is true but what answers on loopback is HTTP). For a name in
+`remoteWorkspaces` in `~/.config/beadcause/config.json` it is that entry's `url`,
+with that entry's `token` (bc-d2ope) — so on the laptop, where every personal
+workspace is studio's, **a personal handoff opens on studio, in its tmux**
+(`tmux attach -t bc-<workspace>` there), not in a local iTerm. A handoff labelled
+`host:mac` is never sent to another machine; it opens here. When such a successor
+stops to wait for an answer, the laptop's daemon notices (studio's `GET /api/waiting`)
+and opens an iTerm window attached to its tmux window over `ssh`, if that
+`remoteWorkspaces` entry names one (`"ssh": "studio"`). The script probes
+`/api/health` and POSTs `{"workspace":"<ws>","id":"<id>"}` to **`/api/handoff`**
+when that health payload lists the handoff's workspace. The daemon opens the
+successor itself, so the window lands in its session list, on the console, and
+under its "never two sessions on one bead" guard. The workspace is whatever graph
+`bd` resolves in the project dir, matched against the config's `workspaces` and
+`remoteWorkspaces`; `-w <workspace>` overrides it.
 
 **On the daemon path `-d` chooses the workspace, not the window's directory.**
 The daemon resolves that itself, from the workspace's checkout and the bead's

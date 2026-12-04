@@ -14,7 +14,7 @@
  *
  * **The split is Adam's answer to bc-w156.2 and it is a hybrid**, so it is worth stating
  * exactly, because two of the three options that were offered are wrong and this suite is
- * the only thing that says which behaviour shipped. Verbatim: *"shown under EpicAdvocate
+ * the only thing that says which behaviour shipped. Verbatim: *"shown under EffortAdvocate
  * if they were produced by its work or by the agents it spawns. per workspace
  * otherwise."* Per-advocate on its own was rejected because a bead no advocate owns would
  * vanish from the console; per-workspace on its own does not answer what was asked. So
@@ -167,7 +167,7 @@ fs.writeFileSync(
           heldBead('bc-mid'),
           heldBead('bc-loose'),
           heldBead('bc-orphan'),
-          // Filed while bc-epic's own EpicAdvocate was planning bc-epic itself
+          // Filed while bc-epic's own EffortAdvocate was planning bc-epic itself
           // (`filed-while:bc-epic` — bc-xl7n.65's own shape, `--parent bc-epic`), then
           // hand-adopted afterwards to sit under `bc-later`, an unrelated bead with no
           // advocate of its own. `bc-adopted`'s CURRENT parent says bc-later; only the
@@ -257,7 +257,7 @@ await check('a `filed-while` stamp wins over wherever the bead sits now — bc-x
     adopted.under,
     ['bc-epic', 'bc-root'],
     'the chain above where it was FILED — bc-epic itself, then its own ancestor — not above ' +
-      'bc-later, where a triage pass moved it afterwards. Self-inclusive: the EpicAdvocate ' +
+      'bc-later, where a triage pass moved it afterwards. Self-inclusive: the EffortAdvocate ' +
       'that planned bc-epic filed this straight under bc-epic, and the ancestry walk this ' +
       'replaces would never put an epic above itself.'
   );
@@ -381,7 +381,7 @@ async function drawConsole(payload, open) {
 const advocate = (workspaceName, epics) => ({
   workspace: workspaceName,
   workers: [],
-  epicAdvocates: epics,
+  effortAdvocates: epics,
   limit: 2,
   epicLimit: 2,
   queue: 0,

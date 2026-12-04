@@ -29,6 +29,11 @@
  *
  *   npm run configure -- --simple    take the defaults without asking (works with no TTY)
  *   npm run configure -- --custom    skip the choice, straight to the questions
+ *   npm run configure -- --only signin,slack   ask just those sections (ids in SECTIONS)
+ *
+ * bc-cqjil: on a Mac that is already configured, the first screen is a numbered menu of
+ * the settings with their current values instead — pick one or several, answer only
+ * those, and everything else is left exactly as it was.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -54,6 +59,8 @@ const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 const args = process.argv.slice(2);
 const MODE = args.includes('--simple') || args.includes('--defaults') ? 'simple' : args.includes('--custom') ? 'custom' : null;
 
+// Read before loadConfig(), which writes the file on a first run — see the menu at the end.
+const INSTALLED = fs.existsSync(CONFIG_PATH);
 const cfg = loadConfig();
 
 // Reassigned by question 1: adding a root changes which workspaces exist, and every
@@ -125,7 +132,7 @@ function summary(c) {
     // is the state `readSpaces` deliberately starts every install in.
     `  confluence        : ${confluenceStatus(c).text}`,
     `  auto-dispatch     : ${c.autoDispatch === false ? 'off' : 'on'}`,
-    // Both numbers, always: "advocates: sorrel" without the session count reads as
+    // Both numbers, always: "advocates: acme" without the session count reads as
     // an unbounded thing, and that is the number people want to be sure of.
     `  advocates         : ${
       (c.advocates?.workspaces || []).length && c.advocates?.enabled !== false
@@ -154,6 +161,53 @@ function summary(c) {
       : []),
   ].join('\n');
 }
+
+/**
+ * bc-cqjil: the wizard's sections, for the menu an installed Mac gets and for `--only`.
+ * `n` is the question number the wizard prints in that section's heading, so the menu and
+ * the heading it leads to say the same number. `when` hides a section that would ask
+ * nothing on this install (question 12 only exists for a multi-repo workspace).
+ */
+const listOr = (xs, none = 'none') => (xs || []).filter(Boolean).join(', ') || none;
+const SECTIONS = [
+  { n: 1, id: 'roots', label: 'Where workspaces live', value: (c) => workspaceRoots(c).map(tildeHome).join(', ') },
+  { n: 2, id: 'name', label: 'What agents call you', value: (c) => ownerName(c) },
+  {
+    n: 3,
+    id: 'shared',
+    label: 'Shared workspaces',
+    value: (c) => listOr([...new Set([...(c.autoDispatchExclude || []), ...(c.ntfy?.minimalWorkspaces || [])])]),
+  },
+  { n: 4, id: 'spaces', label: 'Spaces', value: (c) => listOr((c.spaces || []).map((s) => s.name)) },
+  { n: 5, id: 'code', label: 'Where your code lives', value: (c) => listOr((c.assetRoots || []).map(tildeHome)) },
+  {
+    n: 6,
+    id: 'shell',
+    label: 'Shell picks the workspace',
+    value: (c) => (c.projectRoot ? `yes — ${tildeHome(c.projectRoot)}` : 'no'),
+  },
+  { n: 7, id: 'ntfy', label: 'Push via ntfy.sh', value: (c) => (c.ntfy?.enabled ? 'on' : 'off') },
+  {
+    n: 8,
+    id: 'slack',
+    label: 'Slack channel',
+    value: (c) => (c.slack?.enabled && c.slack?.channel ? c.slack.channel : 'off'),
+  },
+  { n: 9, id: 'dispatch', label: 'Comments spawn an agent', value: (c) => (c.autoDispatch === false ? 'off' : 'on') },
+  { n: 10, id: 'console', label: 'Advocate console at login', value: (c) => (c.monitor?.enabled ? 'yes' : 'no') },
+  {
+    n: 11,
+    id: 'advocates',
+    label: 'Advocates (and Dolt server)',
+    value: (c) =>
+      (c.advocates?.workspaces || []).length && c.advocates?.enabled !== false
+        ? `${c.advocates.workspaces.join(', ')} · dolt ${doltServerPolicy(c)}`
+        : 'off',
+  },
+  { n: 12, id: 'repos', label: 'Repos that may be worked in', value: (c) => repoStatusLine(c), when: (c) => scanTargets(c).length > 0 },
+  { n: 13, id: 'confluence', label: 'Confluence', value: (c) => confluenceStatus(c).text },
+  { n: 14, id: 'signin', label: 'Google sign-in', value: (c) => signinStatus(c).text },
+];
 
 /**
  * No terminal to ask questions with.
@@ -257,7 +311,16 @@ const silent = {
  * question 1 — the caller decides what that means, because a silent preview must not
  * save or exit the way an answered question 1 does.
  */
-async function wizard(cfg, { ask, yes, secret, log }) {
+async function wizard(cfg, { ask, yes, secret, log, only = null }) {
+
+/**
+ * bc-cqjil: `only` is a set of section ids (see SECTIONS) when the run is changing one
+ * or two settings of an installed Mac rather than walking every question. A section left
+ * out asks nothing and writes nothing — and where a later question's default is defined
+ * by an earlier answer (spaces by shared, the session root by the code root, the Dolt
+ * policy by the advocates), the skipped answer is read back from what is configured.
+ */
+const want = (id) => !only || only.has(id);
 
 /* -------------------------------------------------------------- where trackers live */
 
@@ -275,6 +338,7 @@ async function wizard(cfg, { ask, yes, secret, log }) {
  * — used to be told "No beads workspaces found under ~/beads. Create one and re-run",
  * which is advice to build the wrong thing in the wrong place.
  */
+if (want('roots')) {
 log(`\n${bold('1. Where do your beads workspaces live?')}`);
 log(
   dim(
@@ -302,6 +366,7 @@ log(`\nWorkspaces found: ${workspaces.join(', ') || '(none)'}\n`);
 // Nothing to ask about yet. The caller saves the roots and says what to do next — see
 // noWorkspaces() — because the preview run must do neither.
 if (!workspaces.length) return false;
+}
 
 /* ------------------------------------------------------------------ your name */
 
@@ -317,6 +382,7 @@ if (!workspaces.length) return false;
  * The default comes from your git `user.name`, first word only, because the value is
  * read inline in prose. Anything you type is kept as typed.
  */
+if (want('name')) {
 log(bold('2. What should the agents call you?'));
 log(
   dim(
@@ -327,6 +393,7 @@ log(
   )
 );
 cfg.owner = (await ask('   name:', ownerName(cfg))) || ownerName(cfg);
+}
 
 /* ------------------------------------------------- shared vs private workspaces */
 
@@ -357,6 +424,9 @@ const sharedDefault =
     .filter((name) => workspaces.includes(name))
     .join(', ') || 'none';
 
+// What question 4 reads when question 3 is not asked: exactly what is configured.
+let shared = sharedDefault === 'none' ? [] : sharedDefault.split(', ');
+if (want('shared')) {
 log(bold('3. Which of these are shared with other people?'));
 log(
   dim(
@@ -370,7 +440,7 @@ if (teamShared.length) {
   log(dim(`   team.json names ${teamShared.join(', ')} — the default keeps what the team decided.`));
 }
 const sharedRaw = await ask('   shared:', sharedDefault);
-const shared = /^none$/i.test(sharedRaw)
+shared = /^none$/i.test(sharedRaw)
   ? []
   : sharedRaw
       .split(',')
@@ -391,9 +461,11 @@ cfg.ntfy = { ...cfg.ntfy, minimalWorkspaces: shared };
 for (const name of teamShared.filter((n) => !shared.includes(n))) {
   log(dim(`   (team.json names ${name} as shared — npm run onboard puts it back)`));
 }
+}
 
 /* --------------------------------------------------------------------- spaces */
 
+if (want('spaces')) {
 log(`\n${bold('4. Group them into spaces?')}`);
 log(
   dim(
@@ -439,6 +511,7 @@ if (await yes('   set up spaces? (y/n)', (cfg.spaces || []).length ? 'y' : 'n'))
 } else {
   cfg.spaces = [];
 }
+}
 
 /* ---------------------------------------------------------------- asset roots */
 
@@ -452,6 +525,9 @@ if (await yes('   set up spaces? (y/n)', (cfg.spaces || []).length ? 'y' : 'n'))
  * that does not exist and let the "does not exist — skipping" branch catch it, which is a
  * wrong answer that happens to fail.
  */
+// Question 6's default when question 5 is not asked: the session root already configured.
+let codeRoot = cfg.projectRoot || '';
+if (want('code')) {
 log(`\n${bold('5. Where does your code live?')}`);
 log(
   dim(
@@ -462,7 +538,7 @@ log(
 const guesses = ['code', 'src', 'dev', 'projects', 'Projects', 'work', 'repos'].map((d) => path.join(HOME, d));
 const guess = guesses.find((d) => fs.existsSync(d)) || 'none';
 const codeRootRaw = await ask('   path:', guess);
-const codeRoot = /^(none|skip|-)$/i.test(codeRootRaw.trim()) ? '' : codeRootRaw.trim();
+codeRoot = /^(none|skip|-)$/i.test(codeRootRaw.trim()) ? '' : codeRootRaw.trim();
 
 // The workspace roots rather than a literal ~/beads: a tracker attaches its images
 // beside itself, and on an install pointed elsewhere the always-included directory was
@@ -474,9 +550,11 @@ if (codeRoot) {
   else log(dim(`   (${resolved} does not exist — skipping)`));
 }
 cfg.assetRoots = [...assetRoots];
+}
 
 /* ----------------------------------------------------------------- projectRoot */
 
+if (want('shell')) {
 log(`\n${bold('6. Does your shell pick a beads workspace from the current directory?')}`);
 log(
   dim(
@@ -502,9 +580,11 @@ if (await yes('   shell-derived? (y/n)', 'n')) {
   cfg.projectRoot = null;
   cfg.fallbackWorkspace = null;
 }
+}
 
 /* ------------------------------------------------------------------------ push */
 
+if (want('ntfy')) {
 log(`\n${bold('7. Push notifications')}`);
 log(
   dim(
@@ -514,6 +594,7 @@ log(
   )
 );
 cfg.ntfy = { ...cfg.ntfy, enabled: await yes('   use ntfy? (y/n)', cfg.ntfy?.enabled ? 'y' : 'n') };
+}
 
 /* ----------------------------------------------------------------------- slack */
 
@@ -528,6 +609,7 @@ cfg.ntfy = { ...cfg.ntfy, enabled: await yes('   use ntfy? (y/n)', cfg.ntfy?.ena
  * default, so on a re-run over a configured install a blank would silently keep the
  * channel it was meant to remove.
  */
+if (want('slack')) {
 log(`\n${bold('8. Post questions to a Slack channel as well?')}`);
 log(
   dim(
@@ -553,9 +635,11 @@ if (slackChannel) {
   // daemon's startup line exists to warn about, arrived at by the setup wizard itself.
   cfg.slack = { ...cfg.slack, enabled: false, channel: null };
 }
+}
 
 /* --------------------------------------------------------------- unattended work */
 
+if (want('dispatch')) {
 log(`\n${bold('9. Should commenting spawn an agent to answer you?')}`);
 log(
   dim(
@@ -565,9 +649,11 @@ log(
   )
 );
 cfg.autoDispatch = await yes('   auto-dispatch? (y/n)', cfg.autoDispatch === false ? 'n' : 'y');
+}
 
 /* -------------------------------------------------------------------- monitor */
 
+if (want('console')) {
 log(`\n${bold('10. Open the advocate console at login?')}`);
 log(
   dim(
@@ -582,9 +668,11 @@ cfg.monitor = {
   ...(cfg.monitor || {}),
   enabled: await yes('   open the console at login? (y/n)', cfg.monitor?.enabled ? 'y' : 'n'),
 };
+}
 
 /* ------------------------------------------------------------------ advocates */
 
+if (want('advocates')) {
 log(`\n${bold('11. Which repos should have an advocate?')}`);
 log(
   dim(
@@ -652,6 +740,7 @@ if (advocated.length || cfg.doltServer) {
     cfg.doltServer = doltServerPolicy(cfg);
   }
 }
+}
 
 /* ------------------------------------------------------------------ many repos */
 
@@ -659,9 +748,9 @@ if (advocated.length || cfg.doltServer) {
  * Which checkouts of a multi-repo workspace may be worked in.
  *
  * Asked last, and on most installs not asked at all: a workspace is a repo — one tracker,
- * one checkout, one deploy — and only the company-shaped workspace breaks it. Northwind is
+ * one checkout, one deploy — and only the company-shaped workspace breaks it. Globex is
  * forty-odd services sharing a single `cl-` graph, and a bead there is about
- * `atrium-service` rather than about "northwind".
+ * `atrium-service` rather than about "globex".
  *
  * The list this writes was hand-edited JSON before, which is worse than it sounds: the two
  * facts that decide an entry are both invisible from the config file. Whether the repo is
@@ -676,7 +765,7 @@ if (advocated.length || cfg.doltServer) {
  * offered is what is already approved, holding Enter changes nothing, and there is no
  * "all". Showing you the tokens is help; ticking is still a decision.
  */
-const repoTargets = scanTargets(cfg);
+const repoTargets = want('repos') ? scanTargets(cfg) : [];
 if (repoTargets.length) {
   log(`\n${bold('12. Which repos may be worked in?')}`);
   log(
@@ -790,7 +879,7 @@ if (repoTargets.length) {
 // two prompts with the echo turned off are the last thing setup does rather than one of
 // them being buried in the middle. lib/confluencesetup.js owns the block so a test can
 // drive it — the same arrangement, and the same reason, as sign-in below.
-await askConfluence(cfg, {
+if (want('confluence')) await askConfluence(cfg, {
   ask,
   yes,
   secret,
@@ -805,7 +894,7 @@ await askConfluence(cfg, {
 // Last, and the only question that can be answered *nearly*: see lib/signinsetup.js,
 // which owns the block so that a test can drive it with scripted answers and prove the
 // secret never reaches the config object.
-await askSignin(cfg, {
+if (want('signin')) await askSignin(cfg, {
   ask,
   yes,
   secret,
@@ -873,6 +962,60 @@ if (MODE === 'simple') {
 // the only useful one left — so it goes straight there rather than offering a choice
 // between two ways of being told "No beads workspaces found".
 let custom = MODE === 'custom' || !found;
+
+/**
+ * bc-cqjil: on a Mac that is already set up, a menu of the settings rather than the
+ * simple-or-everything choice. Re-running configure is almost always "change one thing" —
+ * turn sign-in on, add an advocate — and the only way to reach question 14 was to hold
+ * Enter through thirteen others. `--only signin,slack` is the same thing without a menu.
+ *
+ * "Already set up" is: config.json was on disk before this process started, and it names
+ * workspaces. A first install falls through to the simple-or-customised screen below.
+ */
+const onlyArg = args.find((a) => a.startsWith('--only'));
+const onlyIds = onlyArg
+  ? (onlyArg.includes('=') ? onlyArg.split('=')[1] : args[args.indexOf(onlyArg) + 1] || '').split(',').map((s) => s.trim()).filter(Boolean)
+  : null;
+if (onlyIds) {
+  const unknown = onlyIds.filter((id) => !SECTIONS.some((s) => s.id === id));
+  if (unknown.length) {
+    console.log(`Unknown section${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. One of: ${SECTIONS.map((s) => s.id).join(', ')}`);
+    rl?.close();
+    process.exit(1);
+  }
+  await wizard(cfg, { ask, yes, secret, log: console.log, only: new Set(onlyIds) });
+  done(cfg);
+}
+if (!custom && INSTALLED) {
+  const shown = SECTIONS.filter((s) => !s.when || s.when(cfg));
+  const width = Math.max(...shown.map((s) => s.label.length));
+  console.log(`\n${bold('Beadcause settings')}  ${dim(CONFIG_PATH)}\n`);
+  for (const s of shown) console.log(`  ${bold(String(s.n).padStart(2))}  ${s.label.padEnd(width)}  ${dim(s.value(cfg))}`);
+  console.log(`\n   ${bold('a')}  go through every setting`);
+  console.log(`   ${bold('q')}  quit — change nothing\n`);
+  const raw = (await ask('   change which? (numbers, comma-separated)', 'q')).trim().toLowerCase();
+  if (/^q/.test(raw)) {
+    rl?.close();
+    console.log(dim('\nNothing was changed.\n'));
+    process.exit(0);
+  }
+  if (!/^a/.test(raw)) {
+    const picked = new Set();
+    for (const tok of raw.split(/[\s,]+/).filter(Boolean)) {
+      const s = shown.find((x) => String(x.n) === tok || x.id === tok);
+      if (s) picked.add(s.id);
+      else console.log(dim(`   (ignoring "${tok}" — not on the list)`));
+    }
+    if (!picked.size) {
+      rl?.close();
+      console.log(dim('\nNothing picked — nothing was changed.\n'));
+      process.exit(0);
+    }
+    await wizard(cfg, { ask, yes, secret, log: console.log, only: picked });
+    done(cfg);
+  }
+  custom = true;
+}
 if (!custom) {
   console.log(`\n${bold('Beadcause setup')}  ${dim(CONFIG_PATH)}`);
   console.log(`\nEvery setting has a default. A simple installation uses these:\n`);

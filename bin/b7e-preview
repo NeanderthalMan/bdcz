@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+/**
+ * `b7e-preview` — serve the checkout you are standing in on a standby daemon that stays
+ * up for as long as you asked and then stops itself, so looking at a worktree's UI is one
+ * command instead of a wrapper re-derived from memory.
+ *
+ *     b7e-preview [<minutes>]           serve this checkout for <minutes> (default 30), detached
+ *     b7e-preview <minutes> --foreground   the same, in front — Ctrl-C stops it
+ *     b7e-preview <minutes> --root <dir>   serve <dir> rather than the checkout cwd is in
+ *     b7e-preview <minutes> --port <n>     on <n> rather than a free port it picks
+ *
+ * bc-lca3m.11, out of the bc-lca3m.2 audit. The memory
+ * `preview-worktree-with-standby-daemon` carried a hand-written wrapper for this: start
+ * `node bin/beadcause.js --port N --standby`, ping `/internal/state` with the token every
+ * 5s so the backend's orphan guard does not end it after 60s, pick a free port, and stop
+ * after N minutes. Every step has a way to go wrong by hand — forget the ping and the
+ * preview dies a minute in; forget the stop and a second backend runs all week. This is
+ * that wrapper, once.
+ *
+ * `--standby` is the safety property, as it is for the router: no poller, no advocate, no
+ * reaper, no Slack connection, so a preview never acts on the tracker on its own and never
+ * pushes a second notification. It is still a real backend on the real config and token —
+ * what you click in it happens. It binds loopback only.
+ *
+ * Detached by default, because the caller is usually an agent's Bash call: it starts the
+ * keeper (this same file, re-run with `--supervise`) in its own process group, waits until
+ * the backend answers `/internal/state`, prints the URL and the keeper's pid, and returns.
+ * `kill <pid>` stops it early; if the keeper is SIGKILLed instead, the backend's own
+ * orphan guard ends it within a minute. lib/preview.js holds the keeper loop.
+ *
+ * Which checkout: `git rev-parse --show-toplevel` of cwd, never this file's own — a
+ * `b7e-*` typed by name runs the main checkout's bin/ (lib/foundation.js puts it on PATH),
+ * and previewing main from inside a worktree is the one wrong answer this could give.
+ *
+ * Exit codes: `0` the preview is up (or, with `--foreground`, ran its time and stopped).
+ * `1` the backend never answered — the tail of its log is printed. `2` refused — bad
+ * usage, or no `bin/beadcause.js` in the checkout.
+ *
+ * Deliberately not on DEFAULT_TOOL_LIST: it starts a long-lived server process from a
+ * checkout, which is a worker's occasion (it is the one with a worktree whose UI it wants
+ * to see), and `worker`'s `allowedTools` is `null` already. `dispatch` owns no branch and
+ * has no worktree to preview, and a grant would hand it a way to leave daemons running.
+ *
+ * @grant excluded
+ */
+import '../lib/skillcall.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../lib/config.js';
+import { freePort } from '../lib/portclaims.js';
+import { KEEPALIVE_MS, keep, pageUrl, parsePreviewArgs, previewRoot, waitForState } from '../lib/preview.js';
+
+const USAGE = `usage: b7e-preview [<minutes>] [--foreground] [--root <dir>] [--port <n>]
+  <minutes>            how long it stays up, default 30
+  --foreground         stay in front; Ctrl-C stops it
+  --root <dir>         serve this checkout instead of the one cwd is in
+  --port <n>           bind this loopback port instead of a free one
+  -h, --help           this text`;
+
+function fail(msg, code) {
+  console.error(`b7e-preview: ${msg}`);
+  process.exit(code);
+}
+
+let opts;
+try {
+  opts = parsePreviewArgs(process.argv.slice(2));
+} catch (err) {
+  fail(`${err.message}\n${USAGE}`, 2);
+}
+if (opts.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+let where;
+try {
+  where = previewRoot(process.cwd(), opts.root);
+} catch (err) {
+  fail(err.message, 2);
+}
+const { root, entry } = where;
+const { token } = loadConfig();
+const keepaliveMs = Number(process.env.BEADCAUSE_PREVIEW_KEEPALIVE_MS) || KEEPALIVE_MS;
+const stamp = () => new Date().toISOString().slice(11, 19);
+
+const runKeeper = async (port) => {
+  const { reason } = await keep({
+    port,
+    token,
+    minutes: opts.minutes,
+    keepaliveMs,
+    log: (line) => console.log(`[b7e-preview ${stamp()}] ${line}`),
+    spawnBackend: () =>
+      spawn(process.execPath, [entry, '--port', String(port), '--standby'], { cwd: root, stdio: 'inherit' }),
+  });
+  return reason;
+};
+
+// The detached half: the bin re-run by itself below, with the port already chosen.
+if (opts.supervise) {
+  if (!opts.port) fail('--supervise needs --port', 2);
+  await runKeeper(opts.port);
+  process.exit(0);
+}
+
+const port = opts.port || (await freePort());
+const url = pageUrl(port, token);
+const until = new Date(Date.now() + opts.minutes * 60000);
+
+if (opts.foreground) {
+  console.log(`[b7e-preview] serving ${root} at ${url} until ${until.toLocaleTimeString()} — Ctrl-C stops it`);
+  await runKeeper(port);
+  process.exit(0);
+}
+
+const logPath = path.join(os.tmpdir(), `b7e-preview-${port}.log`);
+const out = fs.openSync(logPath, 'w');
+const keeper = spawn(
+  process.execPath,
+  [fileURLToPath(import.meta.url), '--supervise', '--port', String(port), '--minutes', String(opts.minutes), '--root', root],
+  { cwd: root, detached: true, stdio: ['ignore', out, out], env: process.env },
+);
+let keeperGone = false;
+keeper.on('exit', () => {
+  keeperGone = true;
+});
+keeper.unref();
+
+const state = await waitForState(port, token, { gone: () => keeperGone });
+if (!state) {
+  let tail = '';
+  try {
+    tail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-20).join('\n');
+  } catch {
+    /* no log to show */
+  }
+  if (!keeperGone) {
+    try {
+      process.kill(keeper.pid, 'SIGTERM');
+    } catch {
+      /* already gone */
+    }
+  }
+  fail(`the backend on :${port} never answered /internal/state — log ${logPath}:\n${tail}`, 1);
+}
+
+console.log(`[b7e-preview] ${url}`);
+console.log(`  serving   ${root} (build ${state.build || '?'}, role ${state.role})`);
+console.log(`  stops at  ${until.toLocaleTimeString()} (${opts.minutes} min)`);
+console.log(`  keeper    pid ${keeper.pid} — kill ${keeper.pid} stops it now`);
+console.log(`  log       ${logPath}`);
+process.exit(0);

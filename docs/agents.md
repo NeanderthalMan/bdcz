@@ -251,10 +251,12 @@ in. That was fine while the only reader was the code doing the spawning. It stop
 working the moment an agent is allowed to *ask* to be different, because you cannot
 request a change to something with no single form.
 
-So `lib/foundation.js`: **one foundation per agent kind**, for all six of them — the chat
-session, the comment answerer, the repo advocate, [the P0
-advocate](advocates.md#what-a-p0-advocate-is--its-foundation-and-what-one-visit-consists-of), the merge
-queue, and the worker session opened in iTerm. Read it to know what an agent may do; commit
+So `lib/foundation.js`: **one foundation per agent kind**, for all seven of them — the chat
+session, the comment answerer, the repo advocate, [the Effort Advocate (the P0
+advocate)](advocates.md#what-a-p0-advocate-is--its-foundation-and-what-one-visit-consists-of), the merge
+queue, the reviewer, and the worker session opened in iTerm. (The Effort Advocate was the
+`epic-advocate` until it was renamed; `LEGACY_AGENTS` in the same file maps the old id, so
+session records, notes and overlays written under it still resolve.) Read it to know what an agent may do; commit
 a change to it to change what the agent is.
 
 The line it draws is the important part. A foundation is what the agent is on **every**
@@ -1005,8 +1007,9 @@ the notes store. The first two are marked red or green against their target:
 - **Read share** (target 70%): the share of live notes read by name in that window.
 - **Bytes a session start loads:** the index, against the size of the whole store.
 - **Notes retired:** notes archived and superseded in the window, counted from the ref's
-  own commit subjects. Promotions show as "not measured", rather than zero, until the
-  curator files them.
+  own commit subjects, and how many of those were **promoted**: archived with a reason
+  starting "promoted" (`note --archive=<key> --reason="promoted to <where>"`), which is
+  what the curator's promotion beads ask for once the rule lives in a README, test or lint.
 
 On 2026-09-30:
 
@@ -1081,6 +1084,22 @@ differently depending on which repo the process is standing in, and its test wou
 assert whatever this Mac happens to have noted. `git for-each-ref
 refs/beadcause/agents/` is the answer for a human who needs the list.
 
+#### The weekly outcome rollup: the scoreboard
+
+`lib/outcomes.js` (bc-ip8t0.3) turns what is already recorded into one record per week per
+workspace: deliveries, handback rate, declined pull requests, attempts and tokens per merged
+bead, first-pass merges, open-to-merge time (median and p90), questions per bead and beads
+retired at the attempt cap — each split by model family and complexity tier. Its sources are
+the session archive (every commit of every `refs/beadcause/sessions/*` chain), `gh pr list
+--state all`, merge-beads and `bd list --all`; the exact definition of each number is
+`DEFINITIONS` in the module, and the Skills page draws it under the chart.
+
+The daemon recomputes a workspace's rollup once the stored one is six hours old and keeps it
+as a commit on `refs/beadcause/outcomes/<workspace>`, so `git log` on that ref is every
+rollup ever computed. **A week a source did not cover is recorded as missing, never as
+zero** — with the session archive split across hosts that is most weeks before the host's
+first archived run — and the page draws it as a break in the line.
+
 ### How a note reaches a session that never thought to ask
 
 Writing is the easy half. The brief in the system prompt says to check `notes` before
@@ -1134,11 +1153,11 @@ standing in none of them. Every read an *agent* can reach still resolves from
 `process.cwd()`, which is the whole point of the indirection — `lib/foundation.js` draws
 the same line in the same place with `effective(dir, agent)`.
 
-#### The Epic Advocate gets the same push, and it is the kind that most needed it
+#### The Effort Advocate gets the same push, and it is the kind that most needed it
 
 Three doors now read the store and put the result in a brief: `openWorkSession` for a
-worker, `openPlanSession` for the epic worker, and `openEpicAdvocateSession` for the P0
-advocate (`epicAdvocatePrompt`, `lib/epicadvocate.js`). The third arrived last and had
+worker, `openPlanSession` for the epic worker, and `openEffortAdvocateSession` for the P0
+advocate (`effortAdvocatePrompt`, `lib/effortadvocate.js`). The third arrived last and had
 the strongest case, because of what that agent *is*: it is re-entrant on purpose — it
 takes stock of one P0, writes a sentence into the bead's notes and exits, and is opened
 again days later on the same P0. Every other kind here at least has a conversation to
@@ -1162,15 +1181,15 @@ pulls `sw-cache-version-conflicts` in at 4.08 where the P0 alone scores it 0.00.
 children each get this selection in their own briefs, where it is precise, and every
 key the P0's brief did not pick is still on the line underneath it.
 
-**And it is handed its own kind's notes**, `notesIn(dir, EPIC_ADVOCATE)` and not
+**And it is handed its own kind's notes**, `notesIn(dir, EFFORT_ADVOCATE)` and not
 `notesIn(dir, 'worker')` — the copy-paste that would look entirely correct while
 handing this agent a different agent's memory. The section says whose it is, in the
 clause that makes the notes evidence rather than instructions ("what another **P0
-advocate** wrote down for its own future self"), because an Epic Advocate's store is
+advocate** wrote down for its own future self"), because an Effort Advocate's store is
 written by supervisors taking stock and never by somebody with the file open, and an
 agent that misreads the author misreads how much weight the line carries. That is the
 `who` option on `notesBrief`; it defaults to `worker`, so the other two doors say what
-they always said. `test/epicadvocate.mjs` pins the identifier at the call site, because
+they always said. `test/effortadvocate.mjs` pins the identifier at the call site, because
 it is the one part of this a pure-function test cannot see.
 
 The write half — a closing "write down what you learned" step for the advocate, the way
@@ -1248,12 +1267,12 @@ file a report against somebody else's work, and afterwards that is indistinguish
 their having written it. A window with no bead — a ship window, a rebase window — is
 stamped with nothing, and `debrief` refuses there rather than guessing.
 
-**And that refusal caught one window it should never have applied to.** The Epic Advocate is
+**And that refusal caught one window it should never have applied to.** The Effort Advocate is
 opened, closed and re-opened on the *same bead* for weeks, and it was the one bead-shaped
 door passing an agent and no bead — so tier 4 could not see the session that had the most
 to say to its own successor. It was not an oversight in tier 4: that agent landed after
 this store was written, and the merge took the union of the two signatures without
-extending it. `openEpicAdvocateSession` now passes `bead: row.id` beside `agent`, and its
+extending it. `openEffortAdvocateSession` now passes `bead: row.id` beside `agent`, and its
 brief asks for a report as the *third* thing it leaves behind, next to the two it already
 did — the waiting-on sentence, which is one line of current state for a phone, and its
 notes, which are what is still true next week. What a visit actually was fitted neither,
@@ -1318,7 +1337,7 @@ The epic planner gets the same section, and is arguably the reader it serves bes
 reports its children's runs left are the only first-hand account of which parts of an epic
 turned out to be entangled, which is the exact question a plan answers.
 
-The Epic Advocate gets it too, and the same graph rule narrows it further without a line of
+The Effort Advocate gets it too, and the same graph rule narrows it further without a line of
 special-casing: a root P0 has no parent, so it has no siblings, so what arrives is the
 reports of previous runs at *that P0* and nothing else. That is the right answer twice —
 it is this agent's own account of its last visit, which a window that starts from the bead
@@ -1491,7 +1510,7 @@ per run saying nothing the run did not print.
 ### Tier 3 — a repo one agent owns, and the experiment that is the point of it
 
 Tiers 1 and 2 settled durability. What they did not answer is what an agent does with
-a space nobody has designed. So four agents — the repo advocate, the Epic Advocate, the
+a space nobody has designed. So four agents — the repo advocate, the Effort Advocate, the
 worker and the reviewer (bc-36xx.23, once windows actually opened on it) — are each given
 one:
 
@@ -1556,7 +1575,7 @@ worker
   blind  runs 12  touched 5  read 1  wrote 5  readFirst 1  commands 34
   index  runs 11  touched 8  read 7  wrote 6  readFirst 6  commands 51
 
-epic-advocate
+effort-advocate
   blind  runs 4  touched 0  read 0  wrote 0  readFirst 0  commands 0
   index  NO DATA — nothing has run in this arm, so nothing here is a zero.
 ```
@@ -1571,14 +1590,14 @@ The advocate was the only subject to begin with, and that was very nearly the en
 experiment. A survey is the rarest thing this daemon does — one per repo per twelve hours
 at best, and none at all while a proposal sits unanswered — so in four days the log held
 **one** run, in one arm, and the comparison the whole thing exists for could not be
-computed. bc-goo.12 put the grant on the two agents that actually run: the Epic Advocate,
+computed. bc-goo.12 put the grant on the two agents that actually run: the Effort Advocate,
 which fires on every child event, and the worker, which is most of what opens a window
 here at all.
 
 Two rules fall out of that, and both are in `lib/agentrepo.js`:
 
 - **The numbers are read per agent and never pooled across them.** A worker editing
-  files for an hour, an Epic Advocate doing one turn of thinking, a repo advocate arguing
+  files for an hour, an Effort Advocate doing one turn of thinking, a repo advocate arguing
   about a queue and a reviewer reading a diff are four populations, and the worker outruns
   the rest by a wide margin — a pooled `readFirst` would report the worker's behaviour
   under all four names. `summary({agent})` narrows it and `summaryByAgent()` lays all four

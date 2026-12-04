@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # claim-guard.sh — tell a session when another session is already editing this file.
 #
-# The client half of lib/claims.js. Two modes, both driven from ~/.claude/settings.json:
+# The client half of lib/claims.js. Two modes, both driven from ~/.claude/settings.json,
+# where scripts/install.sh wires them on every host (lib/claudehooks.js, bc-ip8t0.24):
 #
 #   guard    PreToolUse   — claim the file this Write/Edit is about to touch, and DENY
 #            (Write|Edit)   once if another live session holds it, naming who.
@@ -20,7 +21,7 @@
 # ## It fails open, always
 #
 # No daemon, no token, a timeout, no `jq`, not a git repo: exit 0 and say nothing. This
-# sits in front of every edit in every session on this Mac, so the failure mode has to be
+# sits in front of every edit in every session on this host, so the failure mode has to be
 # "the warning is missing", never "the edit is blocked". Everything below is written to
 # that rule, which is why there is no `set -e` and every capture ends in `|| true`.
 #
@@ -97,7 +98,7 @@ main=$(dirname "$common")
 rel=${file#"$top"/}
 [ "$rel" != "$file" ] || exit 0   # outside the tree somehow; not ours to claim
 
-# The bead is deliberately NOT sent. This Mac's worktree branches end in the bead's own tag
+# The bead is deliberately NOT sent. Worktree branches here end in the bead's own tag
 # (`worktree-file-claims-q5c2`), and turning a tag into a verified id needs the tracker
 # prefix — see `candidateTiers` in lib/beadref.js on why a guess must not pass as an
 # answer. Doing it here cost a 20KB transcript read and two more processes on every Write

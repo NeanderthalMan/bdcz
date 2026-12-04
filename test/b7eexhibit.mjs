@@ -33,6 +33,8 @@ import { parseDecision, toQuestion } from '../lib/decision.js';
 import {
   IMAGE_EXT,
   DOC_EXT,
+  AUDIO_EXT,
+  VIDEO_EXT,
   absoluteOf,
   auditCard,
   factsOf,
@@ -489,7 +491,7 @@ check('a block that is not valid YAML is reported rather than silently read as e
 
 console.log('\nb7e-exhibit — the servable lists');
 
-check('IMAGE_EXT and DOC_EXT are the lists lib/server.js serves, exactly', () => {
+check('IMAGE_EXT, DOC_EXT, AUDIO_EXT and VIDEO_EXT are the lists lib/server.js serves, exactly', () => {
   const src = fs.readFileSync(path.join(ROOT, 'lib', 'server.js'), 'utf8');
   const listOf = (name) => {
     const m = src.match(new RegExp(`const ${name} = \\[([^\\]]*)\\];`));
@@ -498,6 +500,8 @@ check('IMAGE_EXT and DOC_EXT are the lists lib/server.js serves, exactly', () =>
   };
   assert.deepEqual(IMAGE_EXT, listOf('IMAGE_EXT'));
   assert.deepEqual(DOC_EXT, listOf('DOC_EXT'));
+  assert.deepEqual(AUDIO_EXT, listOf('AUDIO_EXT'));
+  assert.deepEqual(VIDEO_EXT, listOf('VIDEO_EXT'));
 });
 
 /* -------------------------------------------------------- the command, as a subprocess */

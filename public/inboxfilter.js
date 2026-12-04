@@ -1285,6 +1285,17 @@
     setSub,
     /** Does this row survive its kind's sub-filter alone? What `surveyKinds` counts through. */
     inSub,
+    /**
+     * Does this row count toward the Inbox pill's number? The same test `survey` sums by:
+     * a row of a slice kind (not the board's, not Work's) that survives its own
+     * sub-filter. The space picker counts its rows by this (bc-ce19i), so `architecture
+     * (54)` in the dropdown is the number the Inbox pill shows once you have picked it —
+     * a second rule for the same number would be the drift `survey` exists to prevent.
+     */
+    inHome: (q) => {
+      const kind = BY_ID.get(kindOf(q));
+      return Boolean(kind?.test && !kind.board && !kind.work && inSub(q));
+    },
     /** Every kind the current scope can contain, in display order. */
     usable: () => [...state.usable],
     /** The kinds' half of what is narrowed, for an empty state that has to explain itself. */

@@ -1127,7 +1127,7 @@
     });
   }
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     // The chip still works and the pane still swaps — montabs.js does both. What an
     // unpaired device does not do is go and ask, which is why nothing subscribes here.
     pane.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';

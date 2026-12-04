@@ -79,7 +79,7 @@ check(
 check(
   'foundations is reachable from Settings, not the header',
   !index.includes('href="/foundations"') &&
-    fs.readFileSync(path.join(ROOT, 'public/config.js'), 'utf8').includes("row('/foundations'")
+    fs.readFileSync(path.join(ROOT, 'public/config.js'), 'utf8').includes("placeRow('foundations'")
 );
 check('the refresh button is still in the header', index.includes('id="refresh"'));
 

@@ -76,14 +76,14 @@ session(T(0), 'You are working bead **repo/rp-abc.4**, opened automatically.', {
   lines: [asst(T(0), 'm1', U(10, 100, 1000, 50)), asst(T(0), 'm1', U(10, 100, 1000, 50)), asst(T(0), 'm1', U(10, 100, 1000, 50))],
   subagents: [[user(T(0), 'look around'), asst(T(0), 's1', U(5, 0, 200, 20)), asst(T(0), 'm1', U(10, 100, 1000, 50))]],
 });
-// Epic Advocate: two visits to rp-abc (first + repeat), one to rp-xyz (first).
-session(T(1), 'You are the Epic Advocate for **rp-abc** in `repo`: Things\n\nYou were opened because `rp-abc.4` has closed under it.', {
+// Effort Advocate: two visits to rp-abc (first + repeat), one to rp-xyz (first).
+session(T(1), 'You are the Effort Advocate for **rp-abc** in `repo`: Things\n\nYou were opened because `rp-abc.4` has closed under it.', {
   lines: [asst(T(1), 'a1', U(1, 10, 100, 5))],
 });
-session(T(5), 'You are the Epic Advocate for **rp-abc** in `repo`: Things\n\nYou were opened because `rp-abc.5` was filed under it.', {
+session(T(5), 'You are the Effort Advocate for **rp-abc** in `repo`: Things\n\nYou were opened because `rp-abc.5` was filed under it.', {
   lines: [asst(T(5), 'a2', U(1, 10, 100, 5))],
 });
-session(T(6), 'You are the Epic Advocate for **rp-xyz** in `repo`: Other', { lines: [asst(T(6), 'a3', U(1, 10, 100, 5))] });
+session(T(6), 'You are the Effort Advocate for **rp-xyz** in `repo`: Other', { lines: [asst(T(6), 'a3', U(1, 10, 100, 5))] });
 // The same PR resolved twice (trap 5), and another once.
 session(T(2), 'Get **#7** mergeable again in `Me/repo` — rp-abc.4: do the thing', { lines: [asst(T(2), 'c1', U(1, 0, 50, 2))] });
 session(T(3), 'Get **#7** mergeable again in `Me/repo` — rp-abc.4: do the thing', { lines: [asst(T(3), 'c2', U(1, 0, 50, 2))] });
@@ -125,7 +125,7 @@ const check = (name, fn) => {
 console.log('b7e-tokens');
 
 check('classify reads each brief kind, and anything else is manual', () => {
-  assert.equal(classify('You are the Epic Advocate for **dv-k4n** in `delmar`: X').kind, 'epic-advocate');
+  assert.equal(classify('You are the Effort Advocate for **dv-k4n** in `delmar`: X').kind, 'effort-advocate');
   assert.equal(classify('You are the **epic worker** for **delmar/dv-nsy**, opened').bead, 'dv-nsy');
   assert.equal(classify('You are working epic **beadcause/bc-x** and the 3 under it').kind, 'worker');
   assert.deepEqual(
@@ -164,7 +164,7 @@ const s = JSON.parse(json.stdout || '{}');
 
 check('every kind is told apart, and --since drops the September session', () => {
   const by = Object.fromEntries(s.byKind.map((k) => [k.kind, k.sessions]));
-  assert.deepEqual(by, { worker: 1, 'epic-advocate': 3, 'conflict-resolve': 3, 'filing-gate': 1, manual: 1 });
+  assert.deepEqual(by, { worker: 1, 'effort-advocate': 3, 'conflict-resolve': 3, 'filing-gate': 1, manual: 1 });
 });
 
 check('the worker carries its subagent, and the shared message id is not counted twice (traps 1, 2)', () => {
@@ -177,7 +177,7 @@ check('the harness lines before the brief do not make it manual (trap 3)', () =>
   assert.equal(s.byKind.find((k) => k.kind === 'manual').sessions, 1);
 });
 
-check('first vs repeat Epic Advocate visit is per epic, in time order (trap 4)', () => {
+check('first vs repeat Effort Advocate visit is per epic, in time order (trap 4)', () => {
   assert.equal(s.advocate.first.sessions, 2);
   assert.equal(s.advocate.repeat.sessions, 1);
   const abc = s.advocate.epics.find((e) => e.bead === 'rp-abc');
@@ -194,8 +194,8 @@ check('a PR resolved twice is counted as a repeat (trap 5)', () => {
 
 check('per effort gathers the worker, the advocate and the titled conflict under one root', () => {
   const e = s.efforts.find((x) => x.root === 'rp-abc');
-  assert.deepEqual(Object.keys(e.kinds).sort(), ['conflict-resolve', 'epic-advocate', 'worker']);
-  assert.equal(e.kinds['epic-advocate'].sessions, 2);
+  assert.deepEqual(Object.keys(e.kinds).sort(), ['conflict-resolve', 'effort-advocate', 'worker']);
+  assert.equal(e.kinds['effort-advocate'].sessions, 2);
   assert.equal(e.kinds['conflict-resolve'].sessions, 2);
   assert.equal(s.efforts.find((x) => x.root === 'rp-old'), undefined);
 });
@@ -203,15 +203,15 @@ check('per effort gathers the worker, the advocate and the titled conflict under
 check('the text report names each section', () => {
   const r = run();
   assert.equal(r.status, 0, r.stderr);
-  for (const want of ['epic-advocate', 'Epic Advocate visits', 'Conflict resolution: 3 sessions over 2 PRs', 'Per effort', 'rp-old']) {
+  for (const want of ['effort-advocate', 'Effort Advocate visits', 'Conflict resolution: 3 sessions over 2 PRs', 'Per effort', 'rp-old']) {
     assert.ok(r.stdout.includes(want), `missing ${want}:\n${r.stdout}`);
   }
 });
 
 check('--kind lists one kind, heaviest first; --json --sessions gives rows', () => {
-  const r = run('--kind', 'epic-advocate');
+  const r = run('--kind', 'effort-advocate');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^3 epic-advocate sessions/);
+  assert.match(r.stdout, /^3 effort-advocate sessions/);
   const rows = JSON.parse(run('--json', '--sessions').stdout);
   assert.equal(rows.length, 10);
   assert.ok(rows.every((x) => typeof x.weighted === 'number'));

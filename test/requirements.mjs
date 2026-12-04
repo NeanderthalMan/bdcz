@@ -39,7 +39,7 @@ const {
   isRequirement,
 } = await import('../lib/requirements.js');
 const { readRequirements, requirementsBlock, withRequirements, candidateId, hasRequirements } = await import('../lib/beadreqs.js');
-const { requirementsSection } = await import('../lib/epicadvocate.js');
+const { requirementsSection } = await import('../lib/effortadvocate.js');
 const { gleanSection, GLEAN_LABEL, withGlean, gleanRecord } = await import('../lib/reqglean.js');
 const { requirementsBrief } = await import('../lib/reqbrief.js');
 const { promotionFor, applyPromotion, promotionAsk, homeFor } = await import('../lib/reqpromote.js');

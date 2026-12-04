@@ -10,8 +10,9 @@
  * uncached on every load of the graph page. lib/cache.js's key convention says the fix
  * has to be a key spelled by code, never by anything a request carries (lib/cache.js:
  * 69-72); the `id`-less form is exactly that, one key per workspace, which is what
- * `workspaceGraph` puts on the layer. The per-bead form (`?id=`) is deliberately not
- * covered here — it stayed off the layer, and bc-1kwl.12's notes carry why.
+ * `workspaceGraph` puts on the layer. Since bc-1kwl.40 the per-bead route reads this
+ * same key and selects a family from it; that selection, and the route's no-bd-call
+ * promise, are test/graphfamily.mjs's.
  *
  * Four claims:
  *

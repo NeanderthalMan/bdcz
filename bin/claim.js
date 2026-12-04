@@ -3,7 +3,7 @@
  * Claim a bead for *this session* — the claim a handoff successor runs (bc-3jzrd).
  *
  *   node ~/projects/beadcause/bin/claim.js bc-x            # BEADS_DIR as this shell resolved it
- *   node ~/projects/beadcause/bin/claim.js -w delmar dv-x # a workspace from the config
+ *   node ~/projects/beadcause/bin/claim.js -w acme ac-x # a workspace from the config
  *
  * `bd update <id> --claim` cannot tell two of Adam's sessions apart — they are the same
  * actor — so two successors on one handoff both "claimed" it and both did the work. This

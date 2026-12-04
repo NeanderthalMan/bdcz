@@ -37,6 +37,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import {
   REPO_ROOT,

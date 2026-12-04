@@ -2,7 +2,7 @@
 /**
  * Record that a bead is blocked on one in a *different* tracker.
  *
- *   beadcause-block -w beadcause -b bc-bmry.6 --on loremia/lm-265 <<'EOF'
+ *   beadcause-block -w beadcause -b bc-bmry.6 --on acme/lm-265 <<'EOF'
  *   BLOCKED ON the charter amendment landing on the lm side — lm-265.
  *   EOF
  *

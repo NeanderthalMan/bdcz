@@ -369,6 +369,17 @@ await check('a ref that is not there says so rather than passing', async () => {
   assert.equal(v.why, 'no such ref');
 });
 
+await check("blankComments({ regex: true }) steps over an apostrophe inside a regex literal", () => {
+  const src = "const a = /x's/; // note\nconst b = 'kept'; /* gone */\nconst c = 4 / 2; // it's division\n";
+  const plain = blankComments(src);
+  assert.ok(plain.includes('// note'), 'default mode still reads the apostrophe as a string and misses the comment');
+  const r = blankComments(src, { regex: true });
+  assert.equal(r.length, src.length);
+  assert.ok(r.includes("/x's/"), 'the regex is kept');
+  assert.ok(!r.includes('note') && !r.includes('gone') && !r.includes('division'), 'comments blanked, in sync');
+  assert.ok(r.includes("'kept'"), 'a real string is still kept');
+});
+
 await cleanupTmp(tmp);
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');

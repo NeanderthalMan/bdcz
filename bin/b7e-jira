@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+/**
+ * `b7e-jira` — the live JIRA ticket behind a bead, in one call: status, resolution,
+ * assignee, the full description with its lists and tables, comments newest-first, status
+ * moves, when the description was last edited and by whom, and the children. cl-g69e.1.
+ *
+ *   b7e-jira cl-z05y                  a bead: its JIRA key comes from its external_ref
+ *   b7e-jira HEALTH-351 -w architecture   a JIRA key directly
+ *   b7e-jira cl-g69e --since 2026-11-01   only comments and moves from that date on
+ *   b7e-jira cl-z05y --json
+ *
+ * Four sessions fetched the same tickets four different ways (acli, acli plus python, raw
+ * curl); only one found the description's last-edit date, which was the fact that mattered.
+ * lib/jirashow.js is the reading and the rendering; this is argv and printing.
+ *
+ * It makes no JIRA write calls: every request goes through lib/jira.js's `get`, a GET. The
+ * credential is `$JIRA_API_TOKEN` (or the workspace's token file); when neither exists it
+ * says so and exits 3. For a bead whose JIRA ticket is Done it also says whether the bead
+ * is still open and how many of its children are.
+ *
+ * Exit codes: 0 printed. 2 bad usage / unknown workspace. 3 JIRA not usable (no token, no
+ * site, refused, unreachable). 4 bead not found or it mirrors no JIRA key.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import { loadConfig } from '../lib/config.js';
+import { Bd } from '../lib/bd.js';
+import * as jira from '../lib/jira.js';
+import { isJiraKey, keyOfBead, fetchTicket, render } from '../lib/jirashow.js';
+
+const USAGE = `usage: b7e-jira <bead|JIRA-KEY> [-w <workspace>] [--since <date>] [--json]
+
+  -w, --workspace <name>   which tracker/JIRA site (default: the first workspace that has the bead)
+  --since <date>           only comments and status moves on or after this date (YYYY-MM-DD)
+  --json                   the raw issue, changelog and children as one JSON object
+
+Read-only. Needs $JIRA_API_TOKEN (or the workspace's JIRA token file).`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const die = (msg, code) => {
+  console.error(msg);
+  process.exit(code);
+};
+
+let wsName = null;
+let since = null;
+let jsonMode = false;
+const pos = [];
+for (let i = 0; i < argv.length; i += 1) {
+  const a = argv[i];
+  if (a === '-w' || a === '--workspace') wsName = argv[++i];
+  else if (a === '--since') since = argv[++i];
+  else if (a === '--json') jsonMode = true;
+  else pos.push(a);
+}
+if (pos.length !== 1) die(`need exactly one bead or JIRA key.\n${USAGE}`, 2);
+if (since && Number.isNaN(Date.parse(since))) die(`--since wants a date like 2026-11-01, got "${since}"`, 2);
+const target = pos[0];
+
+const cfg = loadConfig();
+const bd = new Bd({ bin: cfg.bdBin, actor: cfg.actor, sharedServer: cfg.sharedServer, me: cfg.me, accounts: cfg.accounts });
+const candidates = wsName ? cfg.workspaces.filter((w) => w.name === wsName) : cfg.workspaces;
+if (!candidates.length) die(`no workspace named "${wsName}" — have: ${cfg.workspaces.map((w) => w.name).join(', ')}`, 2);
+
+let ws = null;
+let row = null;
+let key = null;
+if (isJiraKey(target)) {
+  key = target;
+} else {
+  for (const w of candidates) {
+    try {
+      row = await bd.show(w, target);
+    } catch {
+      row = null;
+    }
+    if (row) {
+      ws = w;
+      break;
+    }
+  }
+  if (!row) die(`b7e-jira: no bead ${target} in ${candidates.map((w) => w.name).join(', ')}`, 4);
+  key = keyOfBead(row);
+  if (!key) die(`b7e-jira: ${target} mirrors no JIRA ticket (no jira external_ref, source_system or key in its title)`, 4);
+}
+
+// A JIRA key with no workspace borrows the first workspace whose bd points at a site.
+let settings = null;
+for (const w of ws ? [ws] : candidates) {
+  const s = await jira.settingsFor(bd, w, cfg);
+  if (s.enabled) {
+    settings = s;
+    break;
+  }
+}
+if (!settings) die('b7e-jira: no workspace has JIRA configured (jira.url in bd config or config.json)', 3);
+if (settings.problem) {
+  const hint = settings.token ? '' : '\nset $JIRA_API_TOKEN (an Atlassian API token) and run again';
+  die(`b7e-jira: ${settings.problem}${hint}`, 3);
+}
+
+let ticket;
+try {
+  ticket = await fetchTicket(settings, key);
+} catch (err) {
+  die(`b7e-jira: ${err.message}`, 3);
+}
+
+// What the bead says about itself, for a mirror: is JIRA finished while the bead is not?
+let beadNote = '';
+if (row) {
+  let kids = [];
+  try {
+    kids = await bd.children(ws, row.id);
+  } catch {
+    kids = [];
+  }
+  const closed = kids.filter((k) => k.status === 'closed').length;
+  const jiraDone = String(ticket.body?.fields?.status?.statusCategory?.key || '').toLowerCase() === 'done';
+  beadNote =
+    `\n\n## Bead ${row.id}\nstatus: ${row.status}` +
+    (kids.length ? `   children: ${closed}/${kids.length} closed` : '') +
+    (jiraDone && row.status !== 'closed' ? `\n⚑ JIRA says ${ticket.body.fields.status.name} but the bead is still ${row.status}` : '') +
+    (jiraDone && kids.length && closed === kids.length && row.status !== 'closed' ? ' — every child is closed' : '');
+}
+
+if (jsonMode) {
+  console.log(JSON.stringify({ key, bead: row?.id || null, issue: ticket.body, children: ticket.children }));
+} else {
+  console.log(render({ key, ...ticket, since, url: settings.url }) + beadNote);
+}
+process.exitCode = 0;

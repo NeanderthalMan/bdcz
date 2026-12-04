@@ -57,6 +57,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { onExit } from '../lib/teardown.js';

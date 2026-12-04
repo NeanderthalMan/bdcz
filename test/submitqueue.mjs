@@ -44,8 +44,10 @@ const SRC = path.join(HERE, '..', 'public', 'submitqueue.js');
  * vm context with nothing in it but a `window`. A copy of the logic rewritten as a
  * module would pass this suite while the phone shipped something else.
  */
-function loadQueue() {
-  const ctx = vm.createContext({ window: {}, setTimeout, clearTimeout });
+function loadQueue(storage = null) {
+  // `storage` is the phone's localStorage as the page would see it. Passed in, and the
+  // same object handed to two loads, is what a reload is: two documents, one storage.
+  const ctx = vm.createContext({ window: storage ? { localStorage: storage } : {}, setTimeout, clearTimeout });
   vm.runInContext(fs.readFileSync(SRC, 'utf8'), ctx, { filename: 'submitqueue.js' });
   return ctx.window.beadcause.submitQueue;
 }
@@ -205,6 +207,158 @@ await check('an empty queue announces nothing and stays idle', async () => {
   assert.ok(!q.sending());
   await tick(4);
   assert.deepEqual(seen, [], 'a queue nobody used must not repaint anything');
+});
+
+/* ------------------------------------------------- surviving the tab — bc-ip8t0.11 */
+
+console.log('\nsurviving a reaped tab\n');
+
+/** A localStorage that lives outside any one page, the way the phone's does. */
+function fakeStorage() {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+    raw: (k) => m.get(k),
+  };
+}
+/** A private window: every touch throws. */
+const deniedStorage = {
+  getItem() {
+    throw new Error('SecurityError: storage is disabled');
+  },
+  setItem() {
+    throw new Error('QuotaExceededError');
+  },
+  removeItem() {
+    throw new Error('SecurityError: storage is disabled');
+  },
+};
+const never = () => new Promise(() => {});
+const RECORD = { path: '/api/respond', body: { workspace: 'bc', id: 'bc-1', response: 'Yes, ship it' }, kind: 'answer', id: 'bc-1' };
+
+await check('a reload with a pending submit replays it — same route, same body, same nonce', async () => {
+  const phone = fakeStorage();
+
+  // Page one: the answer is tapped and its write goes out — and never comes back,
+  // because the browser reaps the tab mid-write. Nothing after this runs on page one.
+  const first = loadQueue(phone).create();
+  let sentWith = null;
+  first.add('bc/bc-1', (once) => {
+    sentWith = once;
+    return never();
+  }, RECORD);
+  assert.ok(sentWith, 'the write should be on the wire');
+  assert.ok(phone.raw('beadcause.submits'), 'and a copy on the phone before it returns');
+
+  // Page two: a fresh document over the same storage.
+  const replayed = [];
+  const second = loadQueue(phone).create();
+  const restored = second.restore((r) => async (once) => replayed.push({ r, once }));
+  assert.equal(restored.length, 1, 'the owed answer was found');
+  assert.equal(second.list()[0].replay, true, 'and is marked as carried over, for the band');
+  assert.ok(await drain(second));
+  assert.equal(replayed.length, 1, 'sent exactly once');
+  const { r, once } = replayed[0];
+  assert.equal(r.path, '/api/respond');
+  assert.equal(r.body.response, 'Yes, ship it', 'the words survived');
+  assert.equal(r.key, 'bc/bc-1');
+  assert.equal(once, sentWith, 'the same nonce — the daemon dedupes on it (lib/submitonce.js)');
+  assert.equal(phone.raw('beadcause.submits'), undefined, 'and the copy goes once the replay settles');
+});
+
+await check('a write the daemon answered leaves nothing for the next load', async () => {
+  const phone = fakeStorage();
+  const q = loadQueue(phone).create();
+  q.add('bc/bc-2', async () => {}, RECORD);
+  assert.ok(await drain(q));
+  const again = loadQueue(phone).create();
+  assert.equal(again.restore(() => async () => {}).length, 0);
+});
+
+await check('a refused write is not replayed — the card already came back with its draft', async () => {
+  const phone = fakeStorage();
+  const q = loadQueue(phone).create();
+  q.add('bc/bc-3', async () => {
+    throw new Error('409 close gate');
+  }, RECORD);
+  assert.ok(await drain(q));
+  assert.equal(loadQueue(phone).create().restore(() => async () => {}).length, 0);
+});
+
+await check('a replay that cannot reach the daemon keeps its copy for the load after', async () => {
+  const phone = fakeStorage();
+  loadQueue(phone).create().add('bc/bc-4', never, RECORD);
+  const offline = loadQueue(phone).create();
+  offline.restore(() => async () => {
+    throw Object.assign(new Error('Failed to fetch'), { keep: true });
+  });
+  assert.ok(await drain(offline));
+  const later = [];
+  const online = loadQueue(phone).create();
+  online.restore((r) => async () => later.push(r.key));
+  assert.ok(await drain(online));
+  assert.deepEqual(later, ['bc/bc-4'], 'still owed, and sent once the daemon is back');
+});
+
+await check('restoring twice, or restoring what this page wrote itself, does not double-send', async () => {
+  const phone = fakeStorage();
+  loadQueue(phone).create().add('bc/bc-5', never, RECORD);
+  const q = loadQueue(phone).create({ paused: true });
+  const runs = [];
+  q.add('bc/bc-6', async () => runs.push('bc-6'), { ...RECORD, id: 'bc-6' });
+  q.restore((r) => async () => runs.push(r.key));
+  q.restore((r) => async () => runs.push(r.key));
+  assert.equal(q.size(), 2, 'one live tap and one carried over, each once');
+  q.resume();
+  assert.ok(await drain(q));
+  assert.deepEqual(runs, ['bc-6', 'bc/bc-5']);
+});
+
+await check('paused holds every write until resume() — the page waits for its first load', async () => {
+  const q = loadQueue(fakeStorage()).create({ paused: true });
+  const runs = [];
+  q.add('bc/bc-7', async () => runs.push(1), RECORD);
+  await tick(10);
+  assert.deepEqual(runs, [], 'nothing went before resume');
+  q.resume();
+  assert.ok(await drain(q));
+  assert.deepEqual(runs, [1]);
+});
+
+await check('with no storage at all — a private window — the queue still sends everything', async () => {
+  const q = loadQueue(deniedStorage).create();
+  const runs = [];
+  q.add('bc/bc-8', async () => runs.push('a'), RECORD);
+  q.add('bc/bc-9', async () => runs.push('b'), RECORD);
+  assert.ok(await drain(q));
+  assert.deepEqual(runs, ['a', 'b']);
+  assert.equal(q.restore(() => async () => {}).length, 0, 'and has nothing to restore, quietly');
+});
+
+await check('a page with no window.localStorage at all behaves the same', async () => {
+  const q = loadQueue().create();
+  let ran = false;
+  q.add('bc/bc-10', async () => (ran = true), RECORD);
+  assert.ok(await drain(q));
+  assert.ok(ran);
+});
+
+await check('a copy older than a week is dropped rather than posted blind', async () => {
+  const phone = fakeStorage();
+  const { MAX_AGE_MS } = loadQueue(phone);
+  let t = 1_000_000;
+  loadQueue(phone).create({ now: () => t }).add('bc/bc-11', never, RECORD);
+  t += MAX_AGE_MS + 1;
+  assert.equal(loadQueue(phone).create({ now: () => t }).restore(() => async () => {}).length, 0);
+  assert.equal(phone.raw('beadcause.submits'), undefined, 'and swept from storage');
+});
+
+await check('a job added without a record is never written to the phone', async () => {
+  const phone = fakeStorage();
+  loadQueue(phone).create().add('bc/bc-12', never);
+  assert.equal(phone.raw('beadcause.submits'), undefined);
 });
 
 // Honest about what is not covered here: whether the list and the answer box are

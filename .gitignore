@@ -45,7 +45,7 @@ public/vendor
 # foundation* does, so committing it would put a regenerate-and-resolve on every branch
 # that touched lib/foundation.js for reasons of its own. The other half is that a
 # checked-in copy has no way to say it is stale — docs/architecture.html still describes
-# four agent kinds, and there have been five since lib/epicadvocate.js.
+# four agent kinds, and there have been five since lib/effortadvocate.js.
 docs/flowchart.html
 
 # Built and published by `npm run android` — 28 MB, and rebuilt from source.

@@ -45,9 +45,12 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { runsDir, latestRunFor, readRun, runFile, worktreeSlug } from '../lib/gaterun.js';
 import { runBlame, exitCodeFor } from '../lib/blame.js';
+import { makeAtWorktree, removeAtWorktree } from '../lib/at.js';
+import { git, ok as gitOk } from '../lib/gitref.js';
 
 function arg(...names) {
   for (const n of names) {
@@ -117,10 +120,46 @@ async function report(file) {
     // on top of the gate that is already running.
     tail = `, ${r.failed.length} failed so far: ${r.failed.join(', ')}`;
   } else if (r.failed.length) {
-    const { results } = await runBlame(cwd, r.failed);
-    const tags = results.map((res) => `${res.suite} (${TAGS[res.verdict] || res.verdict})`);
-    tail = `, ${r.failed.length} failed: ${tags.join(', ')}`;
-    exitCode = exitCodeFor(results);
+    // bc-xl7n.278: the "does it still fail" re-check must run in the tree the run measured.
+    // For --run <id> from another tree that is the run's recorded sha, in a throwaway
+    // worktree — never the caller's checkout, which may be stale and would call a real red
+    // "now passes". With no sha to check out, say which tree answered and never say "stale".
+    let root = cwd;
+    let atTree = null;
+    let where = '';
+    let sameTree = !runId;
+    if (runId && r.sha) {
+      const head = ((await gitOk(git(cwd, ['rev-parse', 'HEAD']))) || '').trim();
+      if (head === r.sha) sameTree = true;
+    }
+    if (!sameTree) {
+      if (r.sha) {
+        try {
+          atTree = makeAtWorktree(cwd, r.sha, { vendor: false });
+          root = atTree.dir;
+          where = ` [checked at ${r.sha.slice(0, 8)}, the commit the run measured]`;
+        } catch (err) {
+          where = ` [could not check out ${r.sha.slice(0, 8)}: ${err.message.split('\n')[0]}]`;
+        }
+      } else {
+        where = ' [run recorded no commit]';
+      }
+    }
+    let results;
+    try {
+      ({ results } = await runBlame(root, r.failed));
+    } finally {
+      if (atTree) removeAtWorktree(cwd, atTree.dir, atTree.scratchRoot);
+    }
+    const unverified = !sameTree && !atTree;
+    const tags = results.map((res) => {
+      if (unverified && res.verdict === 'clean') {
+        return `${res.suite} (passes in ${cwd}, not the run's tree — not verified, do not treat as stale)`;
+      }
+      return `${res.suite} (${TAGS[res.verdict] || res.verdict})`;
+    });
+    tail = `, ${r.failed.length} failed: ${tags.join(', ')}${where}`;
+    exitCode = unverified ? 1 : exitCodeFor(results);
   }
 
   console.log(

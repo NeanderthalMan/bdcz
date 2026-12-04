@@ -5,7 +5,7 @@
  * bc-7cp1.
  *
  *     beadcause-endorse bc-1kwl.7 bc-1kwl.8      # the beads, named, one at a time
- *     beadcause-endorse -w sorrel sp-abc         # a workspace this checkout is not in
+ *     beadcause-endorse -w acme ac-abc         # a workspace this checkout is not in
  *     beadcause-endorse -n bc-1kwl.7             # say what it would do, write nothing
  *
  * An agent that finds work mid-task files the bead itself and it arrives carrying
@@ -73,6 +73,7 @@ import path from 'node:path';
 import { Bd } from '../lib/bd.js';
 import { workspaceFor } from '../lib/claude.js';
 import { loadConfig } from '../lib/config.js';
+import { findWorkspace, clientWorkspaces, daemonFor } from '../lib/remotews.js';
 import { endorsePlan, idsProblem, normalizeIds, readResult } from '../lib/endorsecli.js';
 
 const argv = process.argv.slice(2);
@@ -138,8 +139,8 @@ const dryRun = has('--dry-run', '-n');
  * bead that is not in the tracker this checkout belongs to.
  */
 const wsName = arg('--workspace', '-w') || workspaceFor(cfg, dir);
-const spaces = cfg.workspaces || [];
-const ws = wsName ? spaces.find((w) => w.name === wsName) : null;
+const spaces = clientWorkspaces(cfg);
+const ws = wsName ? findWorkspace(cfg, wsName) : null;
 if (!ws) {
   die(
     wsName
@@ -206,13 +207,13 @@ if (!plan.post.length) {
 
 /* ------------------------------------------------------------------------ the post */
 
-const base = String(arg('--url') || `http://127.0.0.1:${cfg.port || 4318}`).replace(/\/+$/, '');
+const { base, token: daemonToken } = daemonFor(cfg, ws.name, arg('--url'));
 
 let res;
 try {
   res = await fetch(`${base}/api/bead/endorse`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-beadcause-token': cfg.token },
+    headers: { 'content-type': 'application/json', 'x-beadcause-token': daemonToken },
     body: JSON.stringify({ workspace: ws.name, ids: plan.post.map((b) => b.id) }),
   });
 } catch (err) {

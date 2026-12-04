@@ -3,9 +3,9 @@
  * `b7e-cards` — which of the cards a round bead is waiting on moved since the last round,
  * and what they now say.
  *
- *     b7e-cards -w delmar -b dv-5eu.186
- *     b7e-cards -w delmar -b dv-5eu.186 --since 2026-10-18T12:00:00Z
- *     b7e-cards -w delmar -b dv-5eu.186 --ids dv-a,dv-b --json
+ *     b7e-cards -w acme -b ac-5eu.186
+ *     b7e-cards -w acme -b ac-5eu.186 --since 2026-10-18T12:00:00Z
+ *     b7e-cards -w acme -b ac-5eu.186 --ids ac-a,ac-b --json
  *
  * bc-xl7n.202: seven sessions each hand-wrote a different loop over a "Cards to act on if
  * answered:" list; two printed no comments, so a comment left on a still-open card was
@@ -20,6 +20,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig, loadState } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { cardsReport, isAgentAuthor } from '../lib/cards.js';

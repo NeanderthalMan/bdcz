@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+/**
+ * Declare which files a bead will touch — checked against the checkout — or say that
+ * nobody can know yet.
+ *
+ *   beadcause-surface -w beadcause -b bc-x lib/advocate.js lib/plan.js
+ *   beadcause-surface -w beadcause -b bc-x --unknown --why "depends on what the profiler finds"
+ *   beadcause-surface -w beadcause -b bc-x             # just say what it has now
+ *
+ * bc-ip8t0.25. The children of an owned epic with siblings in flight are not opened side
+ * by side until each one's surface is declared (lib/surfacehold.js), so this is the one
+ * supported way to write the declaration without a person typing a fenced block into a
+ * description: the Effort Advocate runs it for each child it has read, a worker runs it on
+ * what it filed, and anyone can run it by hand.
+ *
+ * **Checked, not trusted.** A declaration is worth more than a guess only because somebody
+ * decided it on purpose, so every path is checked against the checkout first — `--dir`, or
+ * the current directory — and the whole call is refused (exit 4, nothing written) if any
+ * path is neither a file there, a new file in a directory that exists, nor a pattern that
+ * matches one. The block itself is written by lib/beadfiles.js's `withSurface`, the only
+ * writer there is, so it reads back exactly as every other declaration does; an existing
+ * block is replaced, not appended to.
+ *
+ * Declaring takes `surface:unknown` off; `--unknown` puts it on and writes the reason as
+ * a comment, because a bead worked alone should say why it is.
+ *
+ * **The filename is the command**, as with bin/beadcause-epicplan and for its reason: the
+ * Effort Advocate has no `node` grant and a package.json rename is not on PATH on an install
+ * that never ran `npm link`, so this is reachable by name and granted by name
+ * (`Bash(beadcause-surface:*)`, lib/grants.js and lib/foundation.js). It writes only what
+ * that agent can already write — `bd update` on a description, one label, one comment —
+ * behind a check it could not otherwise make.
+ *
+ * Exit codes: 0 written (or nothing to write); 1 usage; 3 no such bead; 4 a path was
+ * refused; 5 the tracker would not take the write.
+ */
+import { loadConfig } from '../lib/config.js';
+import { findWorkspace, clientWorkspaces } from '../lib/remotews.js';
+import { Bd } from '../lib/bd.js';
+import { declaredFiles, withSurface } from '../lib/beadfiles.js';
+import { UNKNOWN_SURFACE, checkSurface, surfaceKind } from '../lib/surfacehold.js';
+
+const argv = process.argv.slice(2);
+const VALUED = new Set(['-w', '--workspace', '-b', '--bead', '--dir', '--why']);
+const opts = {};
+const files = [];
+for (let i = 0; i < argv.length; i++) {
+  const t = argv[i];
+  if (VALUED.has(t)) opts[t] = argv[++i];
+  else if (t.startsWith('-')) opts[t] = true;
+  else files.push(t);
+}
+const get = (...names) => names.map((n) => opts[n]).find((v) => v !== undefined);
+const say = (msg) => console.error(`beadcause-surface: ${msg}`);
+
+const cfg = loadConfig();
+const ws = findWorkspace(cfg, get('-w', '--workspace'));
+const id = get('-b', '--bead');
+const unknown = Boolean(opts['--unknown']);
+if (!ws || !id || opts['--help'] || opts['-h'] || (unknown && files.length)) {
+  console.error('usage: beadcause-surface -w <workspace> -b <bead> [--dir <checkout>] <file>...');
+  console.error('       beadcause-surface -w <workspace> -b <bead> --unknown --why "<why it cannot be known yet>"');
+  console.error(`workspaces: ${clientWorkspaces(cfg).map((w) => w.name).join(', ')}`);
+  process.exit(1);
+}
+
+const bd = new Bd({ bin: cfg.bdBin, actor: cfg.actor, sharedServer: cfg.sharedServer, me: cfg.me, accounts: cfg.accounts });
+
+let row;
+try {
+  const shown = await bd.json(ws, ['show', id]);
+  row = Array.isArray(shown) ? shown[0] : shown;
+} catch (err) {
+  say(`could not read ${id} — ${String(err.message).split('\n')[0]}`);
+  process.exit(3);
+}
+if (!row?.id) {
+  say(`no bead ${id} in ${ws.name}`);
+  process.exit(3);
+}
+const labels = row.labels || [];
+
+if (!unknown && !files.length) {
+  const kind = surfaceKind(row);
+  const have = declaredFiles(row);
+  console.log(kind === 'declared' ? have.join('\n') : kind);
+  process.exit(0);
+}
+
+try {
+  if (unknown) {
+    const why = String(get('--why') || '').trim();
+    if (why.length < 10) {
+      say('--unknown needs --why "<one sentence on why its files cannot be known yet>"');
+      process.exit(1);
+    }
+    if (!labels.includes(UNKNOWN_SURFACE)) await bd.addLabel(ws, id, UNKNOWN_SURFACE);
+    await bd.comment(ws, id, `Surface marked unknown, so it is worked alone rather than beside its siblings: ${why}`);
+    say(`${id} marked ${UNKNOWN_SURFACE} — it will be opened only when no sibling is in a window`);
+    process.exit(0);
+  }
+
+  const dir = get('--dir') || process.cwd();
+  const { ok, bad } = checkSurface(files, dir);
+  if (bad.length) {
+    for (const b of bad) say(`✗ ${b.file} — ${b.why} (checked in ${dir})`);
+    say('nothing written. Fix the paths, or pass --dir for the checkout this bead is worked in.');
+    process.exit(4);
+  }
+  for (const o of ok) if (o.note) say(`${o.file} — ${o.note}`);
+  const next = withSurface(row.description || '', ok.map((o) => o.file));
+  await bd.update(ws, id, {
+    description: next !== (row.description || '') ? next : undefined,
+    removeLabels: labels.includes(UNKNOWN_SURFACE) ? [UNKNOWN_SURFACE] : [],
+  });
+  say(`${id} declares ${ok.length} file${ok.length === 1 ? '' : 's'}`);
+  process.exit(0);
+} catch (err) {
+  say(`the tracker would not take it — ${String(err.message).split('\n')[0]}`);
+  process.exit(5);
+}

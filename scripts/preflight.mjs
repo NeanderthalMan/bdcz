@@ -5,6 +5,7 @@
  *     npm run preflight                    # borrow what is missing, say what was done
  *     npm run preflight -- --check         # report only, change nothing
  *     node scripts/preflight.mjs --dir <root>   # another tree (this is how it is tested)
+ *     node scripts/preflight.mjs --worktree     # only in a tree that borrows; silent elsewhere
  *
  * The first thing to run in a fresh worktree, and the thing `npm test` runs for you before
  * the first suite. bc-th3i is why: a worktree has neither `node_modules` nor
@@ -26,7 +27,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, inspect, repair } from '../lib/borrow.js';
+import { describe, inspect, mainCheckoutOf, repair } from '../lib/borrow.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -34,6 +35,11 @@ const argv = process.argv.slice(2);
 const checkOnly = argv.includes('--check');
 const dirAt = argv.indexOf('--dir');
 const ROOT = dirAt === -1 ? path.join(HERE, '..') : path.resolve(argv[dirAt + 1] || '.');
+
+// `--worktree` is what the post-checkout hook (lib/worktreehook.js, bc-lca3m.6) passes: it
+// fires on every `git worktree add`, including router candidates and `$TMPDIR` trees that
+// have their own setup, so it does nothing at all in a tree that does not borrow.
+if (argv.includes('--worktree') && !mainCheckoutOf(ROOT)) process.exit(0);
 
 const red = (s) => `\x1b[31m${s}\x1b[0m`;
 const dim = (s) => `\x1b[2m${s}\x1b[0m`;

@@ -962,7 +962,7 @@ console.log('\nmemory health');
 const hs = await memory.notesHealth(alpha.dir, 'staler');
 check(
   'health counts live notes, reads by name, and what was archived in the window',
-  hs.live === 5 && hs.archived === 1 && hs.superseded === 0 && hs.layout === 'blobs' && hs.promoted === null,
+  hs.live === 5 && hs.archived === 1 && hs.superseded === 0 && hs.layout === 'blobs' && hs.promoted === 0,
   JSON.stringify(hs)
 );
 check(
@@ -971,6 +971,17 @@ check(
   JSON.stringify(hs)
 );
 check('a session start loads the index, which is smaller than the store', hs.indexBytes > 0 && hs.indexBytes < hs.storeBytes + 2000, JSON.stringify(hs));
+{
+  const [key] = Object.keys(await at(alpha.dir, () => memory.notesDetail('staler')));
+  await memory.archiveNotes(alpha.dir, 'staler', [{ key, reason: 'promoted to README#traps' }]);
+  const hp = await memory.notesHealth(alpha.dir, 'staler');
+  check(
+    'a note archived as "promoted to …" counts as a promotion, and as archived',
+    hp.promoted === 1 && hp.archived === 2 && hp.live === 4,
+    JSON.stringify(hp)
+  );
+  await memory.restoreNote(alpha.dir, 'staler', key);
+}
 const hg = await memory.notesHealth(alpha.dir, 'guarded');
 check('a supersede in the window is counted', hg.superseded === 1, JSON.stringify(hg));
 const none = await memory.notesHealth(alpha.dir, 'never-wrote');
@@ -1529,6 +1540,32 @@ check(
   'and the ref is one unbroken chain of six commits',
   git('log', '--format=%H', 'refs/beadcause/bus/race').split('\n').filter(Boolean).length === 6
 );
+
+/* ------------------------------------------------- which workspace a write is for */
+
+// Which workspace a write is for (bc-ip8t0.51): the bead prefix the spawner stamped, or
+// nothing — and nothing is what keeps an entry on the host that wrote it.
+check('writtenFor reads the prefix off BEADCAUSE_BEAD', memory.writtenFor({ env: { BEADCAUSE_BEAD: 'bc-ip8t0.51' } }) === 'bc');
+check('no bead, no prefix', memory.writtenFor({ env: {} }) === null && memory.writtenFor({ env: { BEADCAUSE_BEAD: 'nonsense' } }) === null);
+check('an explicit prefix wins, and a bad one is dropped', memory.writtenFor({ prefix: 'CL', env: { BEADCAUSE_BEAD: 'bc-1' } }) === 'cl' && memory.writtenFor({ prefix: 'a/b' }) === null);
+{
+  const was = process.env.BEADCAUSE_BEAD;
+  process.env.BEADCAUSE_BEAD = 'bc-ip8t0.51';
+  try {
+    await memory.remember('tagger', 'k', 'v');
+    const p = await memory.post('tagging', 'tagged');
+    delete process.env.BEADCAUSE_BEAD;
+    await memory.remember('tagger', 'plain', 'v');
+    const q = await memory.post('tagging', 'untagged');
+    const d = await memory.recallDetail('tagger');
+    check('remember stamps the bead prefix of the session it runs in', d.k.prefix === 'bc' && !('prefix' in d.plain), JSON.stringify(d));
+    check('post stamps it on a message too, and leaves it off without a bead', p.prefix === 'bc' && !('prefix' in q), JSON.stringify([p, q]));
+    check('recall still hands back the bare value', (await memory.recall('tagger', 'k')) === 'v');
+  } finally {
+    if (was === undefined) delete process.env.BEADCAUSE_BEAD;
+    else process.env.BEADCAUSE_BEAD = was;
+  }
+}
 
 /* ------------------------------------------------------------------ done */
 

@@ -42,6 +42,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
@@ -103,7 +104,7 @@ if (!ws) {
 // happens to live — a bead's role roster (lib/take.js's `rosterOf`) is a fact about the
 // repo, and a worker invoking this is already inside it (or a worktree of it), same
 // reasoning b7e-claims' own `repoRoot` followed for the same class of question (that tool
-// now lives in delmar as tools/d5a/bin/d5a-claims — bc-j2zwo.4).
+// now lives in the repo it served, as tools/d5a/bin/d5a-claims — bc-j2zwo.4).
 function repoRoot(cwd = process.cwd()) {
   try {
     return execFileSync('git', ['rev-parse', '--show-toplevel'], {

@@ -750,6 +750,42 @@ object Notifications {
     }
 
     /**
+     * A push that came over the sealed ntfy relay (bc-g9qzr, see [Relay]), opened.
+     *
+     * Plain on purpose: no option buttons. A relayed question is only drawn when the
+     * poll could not reach the daemon, and a button that answers needs the daemon too,
+     * so tapping through to the app is the one thing that can work. Returns the tag it
+     * was posted under, for [cancelRelayed] once the poll draws the real card.
+     */
+    fun relayed(ctx: Context, p: org.json.JSONObject): String {
+        val kind = p.optString("kind")
+        val key = p.optString("key").takeIf { it.isNotBlank() && it != "null" }
+        val tag = "relay:$kind:${key ?: ""}"
+        val title = p.optString("title").ifBlank { "Beadcause" }
+        val message = p.optString("message")
+        val channel = when (kind) {
+            "reply", "foundation-reply", "serving-again" -> CHANNEL_REPLIES
+            "foundation-request" -> CHANNEL_FOUNDATION
+            else -> CHANNEL_ANSWERS
+        }
+        val notification = NotificationCompat.Builder(ctx, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(message.lineSequence().firstOrNull().orEmpty())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(if (key != null) openIntent(ctx, key) else pageIntent(ctx, "/"))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(ctx).notifySafely(tag, RELAY_NOTIFICATION_ID, notification)
+        return tag
+    }
+
+    fun cancelRelayed(ctx: Context, tag: String) =
+        NotificationManagerCompat.from(ctx).cancel(tag, RELAY_NOTIFICATION_ID)
+
+    private const val RELAY_NOTIFICATION_ID = 8
+
+    /**
      * Confirm an answer sent from the shade, and take the buttons away.
      *
      * A plain `cancel()` is not enough after a typed reply. SystemUI extends the
@@ -879,6 +915,14 @@ object Notifications {
             notify(id, notification)
         } catch (e: SecurityException) {
             android.util.Log.w("Beadcause", "notification $id suppressed: ${e.message}")
+        }
+    }
+
+    private fun NotificationManagerCompat.notifySafely(tag: String, id: Int, notification: Notification) {
+        try {
+            notify(tag, id, notification)
+        } catch (e: SecurityException) {
+            android.util.Log.w("Beadcause", "notification $tag suppressed: ${e.message}")
         }
     }
 }

@@ -309,6 +309,10 @@
       c.setAttribute('aria-pressed', String(on));
       const pane = paneOf.get(c.dataset.tab);
       if (pane) pane.hidden = !on;
+      // The breadcrumb's last step names the section on screen (bc-7brj4). The chip's
+      // first text node is its name; Mirror's carries a status dot after it.
+      const here = on && document.getElementById('mon-crumb-here');
+      if (here) here.textContent = (c.firstChild?.textContent || '').trim() || here.textContent;
     }
     address.write(which);
     announce();

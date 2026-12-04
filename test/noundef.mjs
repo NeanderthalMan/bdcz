@@ -34,12 +34,19 @@
  *    `bus.emit(deployEvent(rec` in place of `app.bus.emit(deployEvent(rec` inside
  *    `startPoller` — is re-introduced into a copy of the real lib/server.js source
  *    and must be seen. A guard that cannot fail is one nobody should trust.
+ *
+ * And the same two for `public/*.js` (bc-lca3m.8), the browser files the Node scan never
+ * reached: bc-rfnr.9.7's downmerge left `Boolean(p0s)` in app.js's `render` after main
+ * renamed that local to `roots`, and the board threw on the empty-list path while every
+ * suite passed — the vm-lift suites never evaluate that branch. Page files are classic
+ * scripts sharing one global scope, so a name declared at the top of any of them counts
+ * (see `checkPublic`), and `sw.js` is checked as the separate worker scope it is.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkTree, undefinedRefs, scanFiles } from '../lib/noundef.js';
+import { checkTree, checkPublic, publicFiles, undefinedRefs, scanFiles } from '../lib/noundef.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -89,6 +96,44 @@ check('and it really does catch the line bc-gdub was filed for', () => {
   assert.ok(
     refs.some((r) => r.name === 'bus'),
     'a bare `bus` reintroduced into startPoller must be reported as undefined'
+  );
+});
+
+check('scans every page file in public/, and not the vendored bundles', () => {
+  const files = publicFiles(ROOT);
+  assert.ok(files.length > 30, `expected well over 30 files in public/, saw ${files.length}`);
+  assert.ok(files.includes('app.js'), 'public/app.js — where bc-rfnr.9.7 threw — must be in scope');
+  assert.ok(files.every((f) => !f.includes('/')), 'public/vendor/ is third-party and must not be scanned');
+});
+
+check('every reference in public/*.js resolves to a binding in its page or worker scope', () => {
+  const findings = checkPublic(ROOT);
+  assert.ok(
+    findings.length === 0,
+    `every one of these is a ReferenceError in the browser — or, if it is a real browser global, ` +
+      `a name to add to BROWSER_GLOBALS in lib/noundef.js:\n  ${findings
+      .map((f) => `${f.file}:${f.line}:${f.column} — ${f.name}`)
+      .join('\n  ')}`
+  );
+});
+
+check('and it catches a local renamed under a use that was not, the shape bc-rfnr.9.7 shipped', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  const broken = app.replace("if (!roots && !stage) chunks.push({ key: '@empty'", "if (!p0s && !stage) chunks.push({ key: '@empty'");
+  assert.notStrictEqual(broken, app, 'the `roots` use in render must still be present to break');
+  const findings = checkPublic(ROOT, { sources: { 'app.js': broken } });
+  assert.ok(
+    findings.some((f) => f.file === 'public/app.js' && f.name === 'p0s'),
+    'a bare `p0s` left in render must be reported as undefined'
+  );
+});
+
+check('a page name does not leak into the service worker, which is its own global scope', () => {
+  const sw = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
+  const findings = checkPublic(ROOT, { sources: { 'sw.js': `${sw}\ndocument.title;\n` } });
+  assert.ok(
+    findings.some((f) => f.file === 'public/sw.js' && f.name === 'document'),
+    'a service worker has no `document`, so a bare one in sw.js must be reported'
   );
 });
 

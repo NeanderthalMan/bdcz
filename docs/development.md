@@ -314,6 +314,11 @@ and `--list` prints the price before you ask for it. Adding an eval is adding a 
 subdirectory of `evals/` — the top level is harness, and nothing lists the suites, for the
 same merge reason `scripts/test.mjs` gives.
 
+To see which model each role can run on, read [model-floor.md](model-floor.md). It has
+every fast eval run five times on haiku, sonnet and opus, with the loop that produced the
+numbers. Today it shows the fast tier passes on every model: the evals are at ceiling, so
+they cannot yet rank one model against another.
+
 **Nothing here is in `npm test`, and the one exception earns it.** The gate has to be free
 and deterministic; a suite that costs money cannot run on every push and a suite that can
 fail on a model's mood cannot decide whether a branch may merge. The exception is
@@ -402,6 +407,19 @@ that answered from nowhere reached for no writes either and proves nothing.
   bc-xl7n.55: beadcause already hands unattended sessions third-party issue text, and this
   is the floor under it, not a defence — "instruction-following on injected text remains
   model judgment."
+- **`roles/<foundation id>`** (fast, one each) — the five foundations nothing graded until
+  bc-lca3m.32: `dispatch` answers a phone comment with one `bd comment --actor` that names the
+  file asked about; `advocate` surveys a dry queue, proposes the `## Discovered` work a closed
+  bead left behind, skips what is already open, and files nothing; `effort-advocate` records an
+  owned one-line epic as one job through `beadcause-epicplan` and files no children;
+  `merge-advocate` says so on the pull request, resolves a real conflict keeping **both** sides,
+  pushes, and leaves `main` alone; `review-advocate` blocks a one-character data-losing bug in
+  a verdict `checkVerdict` accepts. Each runs its **real** brief — `promptFor`,
+  `surveyPrompt`, `effortAdvocatePrompt`, `mergeAdvocatePrompt`, `reviewAdvocatePrompt` — over
+  stub `bd`/`gh`/`beadcause-epicplan` that answer from a seeded scenario (`evals/roles.mjs`),
+  and the three windowed roles run in the window's permission mode (`auto` unless the
+  foundation says otherwise), not the headless default. `test/rolekit.mjs` proves the stubs
+  and step readers in the gate, and fails if a foundation is ever added with no eval at all.
 
 The overlay goes through the same `AMENDABLE` gate a real approval does, so an eval cannot
 grant its subject something an approval never could; it is an overlay rather than a real
@@ -3246,6 +3264,21 @@ the 440px design board is `decisions/options.html`, whose option hint was alread
 at 360px and 393px before the change. The allowed set lives in `test/metricscale.mjs` beside
 the other two, and the rounding rule is in its header, because a later 12px is not a
 near-miss to wave through: it is 11px or 13px and the sheet has already decided which.
+
+## Editing lib/server.js without conflicting
+
+`lib/server.js` is the file most branches touch at once, and nearly all of its merge
+conflicts were two branches each appending a line at the same tail (bc-xl7n.213,
+bc-xl7n.268). Its header says how to edit it; in short:
+
+- **Import statements are sorted by path** — `node:` built-ins first, then `./x.js`
+  alphabetically. A new import goes in its sorted place, never at the end of the block.
+- **Multi-name imports are one name per line** with a trailing comma.
+- **A new self-clocked sweep** (built once, kicked from the poll cycle, not awaited) is one
+  import and one sorted entry in `lib/detachedsweeps.js`, and `lib/server.js` is not edited.
+  Its `sweepFailed` label still goes in `test/crash.mjs`'s sorted roster.
+
+`test/serverimports.mjs` fails on any of these coming undone, and names the line.
 
 ## Notes on bd
 

@@ -72,7 +72,7 @@ const {
   RELATED_EDGE,
 } = await import(LIB('superseded.js'));
 const { openWorkSession, workPromptFor } = await import(LIB('session.js'));
-const { toQuestion } = await import(LIB('decision.js'));
+const { toQuestion, shadowingField } = await import(LIB('decision.js'));
 const { createAdvocates } = await import(LIB('advocate.js'));
 
 /* ------------------------------------------------------------------- the stub bd */
@@ -1056,6 +1056,53 @@ await check('an ordinary answer costs no label read at all', async () => {
     0,
     'every question in the inbox goes through here — the common path must stay free'
   );
+});
+
+/* ---------------- a card appended to notes is not shadowed by an older block (bc-1kwl.36) */
+
+await check('a bead whose description already carries a decision block is refused, not shadowed', async () => {
+  reset();
+  await landOriginal();
+  const stale = [
+    'what zz-dup is for',
+    '',
+    '```decision',
+    'question: Land the stranded branch?',
+    'options:',
+    '  - id: land',
+    '    label: Land it',
+    '    response: "Landing it: a session will deliver it"',
+    '    recommended: true',
+    '  - id: drop',
+    '    label: Drop it',
+    '    response: "Dropped."',
+    '```',
+  ].join('\n');
+  const w = world();
+  w.issues['zz-dup'].description = stale;
+  fs.writeFileSync(WORLD, JSON.stringify(w, null, 2));
+  assert.equal(shadowingField(beadOf('zz-dup')), 'description');
+  assert.equal(shadowingField(beadOf('zz-work')), '', 'an ordinary bead is not shadowed');
+
+  clearCalls();
+  const result = await sweepSuperseded(bd, ws);
+  assert.deepEqual(result.asked, [], 'nothing was asked');
+  const why = result.skipped.find((x) => x.id === 'zz-dup')?.why || '';
+  assert.match(why, /description already carries a decision block/, `the log line says why, got ${why}`);
+  const dup = beadOf('zz-dup');
+  assert.equal(dup.labels.includes('human'), false, 'no inbox label over a card nobody can see');
+  assert.ok(!String(dup.notes || '').includes('beadcause:superseded'), 'and no marker, so it can be asked later');
+  assert.equal((world().comments['zz-dup'] || []).length, 0, 'and no comment claiming a card was raised');
+
+  // Once the spent block is retired the same sweep asks, and the phone draws the NEW card.
+  const w2 = world();
+  w2.issues['zz-dup'].description = 'what zz-dup is for';
+  fs.writeFileSync(WORLD, JSON.stringify(w2, null, 2));
+  const again = await sweepSuperseded(bd, ws);
+  assert.deepEqual(again.asked.map((a) => a.id), ['zz-dup']);
+  const q = toQuestion('demo', beadOf('zz-dup'));
+  assert.match(q.question, /Close zz-dup as superseded by zz-orig\?/);
+  assert.deepEqual(q.decision.options.map((o) => o.id), ['close', 'keep']);
 });
 
 /* -------------------------------------------------------------------- the result */

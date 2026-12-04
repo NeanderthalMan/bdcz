@@ -63,7 +63,7 @@ const SPOOL = path.join(tmp, 'spool');
 fs.mkdirSync(SPOOL);
 process.env.TMPDIR = SPOOL;
 
-const { NO_LAUNCH, ALLOW_LAUNCH, mayLaunch, startedByASuite, launchRefusal } = await import(
+const { NO_LAUNCH, ALLOW_LAUNCH, TMUX_SOCKET, mayLaunch, mayUseTmux, startedByASuite, launchRefusal } = await import(
   LIB('launchguard.js')
 );
 const { openWorkSession, openPlanSession } = await import(LIB('session.js'));
@@ -151,6 +151,31 @@ await check('the way out is explicit, and beats both layers', () => {
   assert.equal(mayLaunch({ [ALLOW_LAUNCH]: '1', [NO_LAUNCH]: '1' }, ['node', '/repo/bin/router.js']), true);
   // Nothing is the safe answer only for a process that is neither.
   assert.equal(mayLaunch({}, ['node', '/repo/bin/router.js']), true);
+});
+
+await check("a test that may launch still may not reach the user's own tmux (bc-5bgmn)", () => {
+  // tiermodel: guard opted out, stub AppleScript in place — and on Linux the stub is not
+  // in the path at all. Without a scratch socket it is refused; with one, allowed.
+  assert.equal(mayUseTmux({ [ALLOW_LAUNCH]: '1' }, ['node', '/repo/test/tiermodel.mjs']), false);
+  assert.equal(mayUseTmux({ [ALLOW_LAUNCH]: '1', [TMUX_SOCKET]: 'bctier1' }, ['node', '/repo/test/tiermodel.mjs']), true);
+  // Every way of being a test counts, including a daemon a suite started.
+  assert.equal(mayUseTmux({ [NO_LAUNCH]: '1' }, ['node', '/repo/bin/router.js']), false);
+  assert.equal(mayUseTmux({}, ['node', '/repo/test/anything.mjs']), false);
+  assert.equal(mayUseTmux({ [TMUX_SOCKET]: '  ' }, ['node', '/repo/test/anything.mjs']), false, 'a blank socket is the default one');
+  // The daemon itself uses whatever server it is configured for.
+  assert.equal(mayUseTmux({}, ['node', '/repo/bin/router.js']), true);
+  // The tmux backend asks it, after the launch guard, before reaching tmux.
+  const src = read('lib/termbackend-tmux.js');
+  const body = src.slice(src.indexOf('function open('));
+  const at = body.indexOf('assertScratchTmux(');
+  assert.ok(at > 0 && at < body.indexOf('run('), 'open no longer refuses the default tmux server');
+  // And the opted-out suite names a server of its own and stops it.
+  const tier = read('test/tiermodel.mjs');
+  assert.match(tier, /BEADCAUSE_TMUX_SOCKET = scratchTmux\(/, 'tiermodel.mjs launches with no scratch tmux server');
+  const helper = read('test/helpers/tmux.mjs');
+  assert.match(helper, /'kill-server'/, 'the scratch tmux server is never stopped');
+  assert.match(helper, /process\.on\('exit'/, 'the scratch tmux server is not stopped on a failing run');
+  assert.match(helper, /rmSync\(path\.join\(socketDir\(\), name\)/, 'the dead socket file is left behind (bc-m6srf)');
 });
 
 await check('the refusal is a 409 with a name on it, not a launch that merely failed', () => {

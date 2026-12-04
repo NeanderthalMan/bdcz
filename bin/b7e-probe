@@ -3,11 +3,11 @@
  * `b7e-probe` — serve any repo's static web directory in headless Chrome and evaluate an
  * expression against it.
  *
- *     b7e-probe --dir ~/delmar --serve reference/maps/web \
+ *     b7e-probe --dir ~/acme --serve reference/maps/web \
  *       --hash 'z=12&bp=12900' --eval 'map.getZoom()'
  *     b7e-probe --dir . --serve public --eval 'document.title' --shot page --json
  *
- * bc-dgx7.145: three delmar sessions each hand-built this exact rig in a scratchpad — a
+ * bc-dgx7.145: three sessions in one content repo each hand-built this exact rig in a scratchpad — a
  * static server over some directory, a headless Chrome, a probe that evaluates something
  * against the loaded page, then a cleanup — and no two were alike. `lib/probe.js` carries
  * the one answer and every trap that cost one of them real time; this file is the argv
@@ -30,6 +30,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {

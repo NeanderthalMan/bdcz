@@ -6,7 +6,7 @@
  *     b7e-emits "[advocate] beadcause: parked worker bc-x — quiet for 20m"
  *     tail -1 ~/Library/Logs/beadcause.log | b7e-emits
  *     b7e-emits "exited without closing"          a fragment is enough
- *     b7e-emits -w loremia "..."                  another workspace's checkout
+ *     b7e-emits -w acme "..."                  another workspace's checkout
  *     b7e-emits --dir <root> "..."                a directory, not a workspace name
  *     b7e-emits --json "..."
  *
@@ -29,6 +29,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

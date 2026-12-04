@@ -2,7 +2,7 @@
 
 `bc-khoe.27.12` is the same shape breaking repeatedly rather than once. Three sessions
 (`bc-bmry.8`, `bc-bmry.7`, `bc-xl7n.99`) each edited a generated brief by hand — `lib/session.js`'s
-`workPromptFor`, `lib/epicadvocate.js`'s `epicAdvocatePrompt` — and each learned which of
+`workPromptFor`, `lib/effortadvocate.js`'s `effortAdvocatePrompt` — and each learned which of
 its words were load-bearing by breaking one and reading the failure: a guessed
 `grep -rn "a\|b\|c" …` that still shipped a red because a line wrap put a newline where
 `test/onelaw.mjs`'s own pattern had none, a count baked into a regex nobody remembered was

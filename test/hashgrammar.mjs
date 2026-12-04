@@ -245,8 +245,10 @@ console.log('\na view hash');
 
 check('each of the five views is named by exactly one hash, and Home by none', () => {
   const ids = [...route.VIEWS].map((v) => v.id);
-  assert.deepEqual(ids, ['epics', 'history', 'advocates', 'releases', 'config']);
+  assert.deepEqual(ids, ['epics', 'efforts', 'history', 'advocates', 'releases', 'config']);
   assert.equal(route.hashFor('epics'), '', 'Home is the empty hash — every existing link says it by saying nothing');
+  // bc-kaxkj: the landing page is a *named* view, so the empty hash keeps meaning the inbox.
+  assert.equal(route.hashFor('efforts'), '#efforts');
   assert.equal(route.hashFor('history'), '#history');
   assert.equal(route.hashFor('advocates'), '#advocates');
   assert.equal(route.hashFor('releases'), '#releases');
@@ -427,12 +429,12 @@ check('the pill ids and the view ids are the same words', () => {
   // the Inbox pill as `kinds: ['question', 'pr']` and drawn as its Kind filter.
   const claimed = [...src.matchAll(/(?:views|kinds): \[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/'([a-z.]+)'/g)].map((x) => x[1]));
   // And one view has no pill on purpose: `config` is the Settings screen since
-  // bc-qzng7.1, reached by tapping the space name (the picker's ⚙ Settings row in
-  // public/spacebar.js) rather than from the row. Named here so a *second* pill-less view
+  // bc-qzng7.1, reached from the ⚙ button beside the space name (public/spacebar.js,
+  // since bc-qzng7.13; the picker's first row before that) rather than from the row. Named here so a *second* pill-less view
   // still fails this check — it is the exception, not a loosening.
   const NO_PILL = { config: 'public/spacebar.js' };
   for (const [view, door] of Object.entries(NO_PILL)) {
-    assert.ok(read(door).includes(`'go:settings'`), `${view} has no pill and ${door} no longer opens it`);
+    assert.ok(read(door).includes('id="space-settings"'), `${view} has no pill and ${door} no longer opens it`);
   }
   for (const v of route.VIEWS.filter((one) => !NO_PILL[one.id])) {
     assert.ok(pills.includes(v.id) || claimed.includes(v.id), `the view ${v.id} has no pill of that name`);
@@ -460,7 +462,9 @@ check('every page that loads viewbar.js or app.js loads hashroute.js before it',
   // public/monitor.html and public/config.html, whose rows index.html draws the same way.
   // Nine since bc-sj8k.2 added public/demo.html, DemoMode's list, which draws the row
   // with nothing on it current.
-  assert.equal(seen, 9, `expected the nine pages that draw the pill row, found ${seen}`);
+  // Eleven since bc-ip8t0.10: public/foundations.html, which had a ‹ and a ✕ to the same
+  // place and no row at all, draws it now, and public/glossary.html is new.
+  assert.equal(seen, 11, `expected the eleven pages that draw the pill row, found ${seen}`);
 });
 
 check('and the service worker precaches it, because both callers call it flat', () => {

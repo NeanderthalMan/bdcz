@@ -101,6 +101,11 @@ const none = workPromptFor('beadcause', BEAD, 1, null, OWNER);
 
 /* ------------------------------------------- the ending where it lands its own work */
 
+check(
+  'the brief names `b7e-shipgate --dir <worktree>` after the last commit, and says --tests is built from the record',
+  /b7e-shipgate --dir <worktree>/.test(land) && /after your last commit/.test(land) && /built from its record/.test(land),
+);
+
 console.log('\nthe ordinary ending: it lands its own work');
 
 check(
@@ -129,22 +134,27 @@ check(
 // hand the branch back — so the brief has to say so before the session stops. The failure
 // this pins is a session reopened on a bead it thought was finished, on a branch it thinks
 // it has never seen: it opens a second branch, and then there are two.
+//
+// Only where the workspace actually gates on a review (bc-ip8t0.2): everywhere else no
+// reviewer window is ever opened, and the promise was the one false sentence in the brief.
+// test/unreviewedloop.mjs pins the ungated side.
+const reviewed = workPromptFor('beadcause', BEAD, 1, MODE({ reviewRequired: true }), OWNER);
 check(
   'it says a reviewer reads the diff, and that this bead can be opened again to answer it',
-  /ReviewAdvocate/.test(land) && /a window is opened again on bc-fmt/.test(land),
-  (land.match(/.*opened again on.*/) || [])[0]
+  /ReviewAdvocate/.test(reviewed) && /a window is opened again on bc-fmt/.test(reviewed),
+  (reviewed.match(/.*opened again on.*/) || [])[0]
 );
 check(
   'and that answering is changed / clarify / declined, and that finishing is not the worker’s call',
-  /`changed`/.test(land) && /`declined`/.test(land) && /never the worker's claim/.test(land),
-  (land.match(/.*never the worker's claim.*/) || [])[0]
+  /`changed`/.test(reviewed) && /`declined`/.test(reviewed) && /never the worker's claim/.test(reviewed),
+  (reviewed.match(/.*never the worker's claim.*/) || [])[0]
 );
 // It must not undo the ending one paragraph above it: the review happens after this
 // window has closed, so `queued` is still the last thing this session does.
 check(
   'and the review does not turn into something the delivering session waits for',
-  /`queued` is still the end of it/.test(land),
-  (land.match(/.*still the end of it.*/) || [])[0]
+  /`queued` is still the end of it/.test(reviewed),
+  (reviewed.match(/.*still the end of it.*/) || [])[0]
 );
 check('it offers --owed, which is where a deploy still owed gets recorded', /--owed/.test(land));
 check('and --review, the one escalation a worker may make on its own judgement', /--review/.test(land));
@@ -506,45 +516,41 @@ check('and never says "merge-merges"', !/merge-merges/.test(bareCard) && !/merge
 
 /* ---------------------------------- what the last session in this repo already learned */
 
-console.log('\nthe repo-local notes the brief carries');
+console.log('\nthe opening context comes from b7e-context, not from the brief');
 
-// The push half of tier 1. The system prompt already tells every worker to run
-// `beadcause-memory notes` before it starts, and that line stays — but a session that has
-// to remember to read before it has read anything mostly does not, and a store nobody
-// opens is a store that was never worth writing to. So the daemon selects against the
-// bead and puts the likely ones in the brief. The rule and its caps live in lib/memory.js
-// and are tested there; what is asserted here is that the brief carries the result, that
-// it survives a workspace with no notes at all, and — the one that would quietly undo the
-// whole thing — that a section arriving is never allowed to read as permission to skip
-// the rest of the store.
+// bc-dgx7.4. The daemon used to select this repo's notes and the family's debriefs at
+// launch and render them into the brief (`notesBrief`, `debriefBrief`). `b7e-context`
+// reads exactly the same things — `notesFor`, `debriefFamily` — so the brief now tells
+// the session to run it as its first call and carries instructions rather than data. What
+// is asserted here is the contract that replaced the old sections: the call is there, it
+// comes before the claim, the brief names what it returns (so nobody reads the missing
+// sections as missing context), and the fallback names the commands it composes.
+const WORKED = { id: 'bc-fmt', title: 'Workers land their own work when the bead is done', description: 'public/sw.js and the merge conflict it causes.' };
 const NOTES = {
   'sw-cache-version-conflicts': {
     value: 'public/sw.js is the most likely merge conflict here — read both blocks before renumbering.',
     at: '2026-08-11T14:36:36.114Z',
   },
-  'fixed-port-suites-collide': { value: 'test/dedupe.mjs binds 127.0.0.1:4389, so two suites at once is EADDRINUSE.', at: '2026-08-11T14:08:31.486Z' },
 };
-const WORKED = { id: 'bc-fmt', title: 'Workers land their own work when the bead is done', description: 'public/sw.js and the merge conflict it causes.' };
-const noted = workPromptFor('beadcause', WORKED, 1, MODE(), OWNER, { notes: NOTES });
+const opened = workPromptFor('beadcause', WORKED, 1, MODE(), OWNER, { notes: NOTES, debriefs: [{ bead: 'bc-fmt', text: 'the gate is npm test' }] });
 
-check('the brief carries the note the bead is about', noted.includes('most likely merge conflict here'), (noted.match(/.*sw\.js.*/) || [])[0]);
+check('the first command is b7e-context, for this workspace and this bead', /Start:\n\n {4}b7e-context -w beadcause -b bc-fmt\n/.test(opened), (opened.match(/Start:[\s\S]{0,80}/) || [])[0]);
+check('and it comes before the claim', opened.indexOf('b7e-context -w beadcause -b bc-fmt') < opened.indexOf('bd update bc-fmt --claim'));
+check('bd show and bd comments are no longer typed separately', !/^ {4}bd show bc-fmt$/m.test(opened) && !/^ {4}bd comments bc-fmt$/m.test(opened));
 check(
-  'and names the rest by key, so a capped section never reads as the whole store',
-  noted.includes('`fixed-port-suites-collide`') && noted.includes('beadcause-memory notes <key>'),
-  (noted.match(/.*unread here.*/) || [])[0]
+  'the brief says the debriefs and the notes arrive through it',
+  /debriefs earlier runs at this bead/.test(opened) && /notes chosen for it/.test(opened)
 );
 check(
-  'the section sits above the tests paragraph, where what it mostly says is how they are really run',
-  noted.indexOf('already worked out') < noted.indexOf('Run whatever this repo calls its tests'),
-  `${noted.indexOf('already worked out')} vs ${noted.indexOf('Run whatever this repo calls its tests')}`
+  'and names the commands it composes, for a checkout without it',
+  ['bd show bc-fmt', 'bd comments bc-fmt', 'beadcause-memory debriefs bc-fmt', 'beadcause-memory notes'].every((c) => opened.includes(c))
 );
-// A workspace whose store is empty — every workspace, on the day this shipped — must get
-// no heading rather than a heading over nothing. An agent shown an empty section twice
-// learns the section is furniture, and stops reading it on the day it has something in it.
-check('a workspace with no notes gets no section at all', !land.includes('already worked out') && !land.includes('beadcause-memory notes <key>'), land);
-// Whatever else changes, this cannot: the brief is passed the notes rather than reading
-// them, so every ending stays assertable here without a repo, a ref or a store.
-check('every ending can still carry one', [MODE(), MODE({ autoMerge: false }), null].every((m) => workPromptFor('beadcause', WORKED, 1, m, OWNER, { notes: NOTES }).includes('already worked out')));
+check('the CLOSED check now points at b7e-context, which prints the status', /Unless `b7e-context` says it is CLOSED/.test(opened));
+// A caller still passing the old options must not get the data back inline: that is the
+// whole of the byte count this bead removed.
+check('notes handed in are not inlined', !opened.includes('most likely merge conflict here') && !opened.includes('already worked out'));
+check('debriefs handed in are not inlined', !opened.includes('the gate is npm test') && !opened.includes('What the last runs at this bead'));
+check('every ending opens with the call', [MODE(), MODE({ autoMerge: false }), null].every((m) => workPromptFor('beadcause', WORKED, 1, m, OWNER).includes('    b7e-context -w beadcause -b bc-fmt\n')));
 
 /* -------------------------------------------- the stored value the new default needs */
 

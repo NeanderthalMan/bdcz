@@ -30,7 +30,7 @@
 //     "it fits today" and "it is the rule the code says it is" are different claims and
 //     only the second survives a font change. The cap is asserted with a short name
 //     selected as well as a long one, because a select is sized by its widest *option*
-//     and not by its selected one: a bare one is over budget while `ehden` is picked;
+//     and not by its selected one: a bare one is over budget while `kappa` is picked;
 //   * and the **dropdown is untouched** — every row in it is a whole name, because that
 //     list is the one place the whole name is the point;
 //   * the bar **plus the pill row** stays inside a **170px** budget on a 640px screen.
@@ -110,13 +110,13 @@ if (!fs.existsSync(CHROME)) {
    One of the six is deliberately over the twelve-character cut (bc-khoe.5). Every real
    workspace on this Mac happens to be nine or ten, so a fixture built from them would
    never once exercise the rule that keeps the picker narrow, and the check would go on
-   passing after the truncation was deleted. `northwind-platform` is what an `architecture`
-   or a `northwind-platform` checkout actually looks like, and it is the case the bead was
+   passing after the truncation was deleted. `cyberdyne-platform` is what an `architecture`
+   or a `cyberdyne-platform` checkout actually looks like, and it is the case the bead was
    filed about. */
-const WORKSPACES = ['beadcause', 'northwind-platform', 'ada.log', 'loremia', 'ehden', 'sorrel'];
+const WORKSPACES = ['beadcause', 'cyberdyne-platform', 'acme.test', 'soylent', 'kappa', 'globex'];
 const SPACES = [
-  { name: 'Personal', workspaces: ['beadcause', 'ada.log', 'loremia', 'ehden', 'sorrel'], count: 3, quiet: false },
-  { name: 'Work', workspaces: ['northwind-platform'], count: 2, quiet: false },
+  { name: 'Personal', workspaces: ['beadcause', 'acme.test', 'soylent', 'kappa', 'globex'], count: 3, quiet: false },
+  { name: 'Work', workspaces: ['cyberdyne-platform'], count: 2, quiet: false },
 ];
 const SPACEPAY = {
   spaces: SPACES,
@@ -501,9 +501,9 @@ try {
       /*
         The cap, measured with a *short* name selected while a long one is in the list —
         which is this pass, because the fixture starts on `All spaces` and carries
-        `northwind-platform` five rows down. That combination is the whole reason the cap
+        `cyberdyne-platform` five rows down. That combination is the whole reason the cap
         exists: a `<select>` is sized by its widest option and not by its selected one, so
-        an uncapped one is over budget on the day you are looking at `ehden`.
+        an uncapped one is over budget on the day you are looking at `kappa`.
       */
       const longest = L.options.reduce((a, b) => (b.length > a.length ? b : a), '');
       if (L.box <= PICKER_CAP)
@@ -807,7 +807,7 @@ try {
 
     What the picker takes is its **cap** now and not the width of whatever is selected
     (bc-ka5y.34): a `<select>` is sized by its widest option, so the box is the same 130px
-    on a page showing `All spaces` as on one showing `northwind-platform`. The margins
+    on a page showing `All spaces` as on one showing `cyberdyne-platform`. The margins
     below therefore read ~22px tighter than they did against the old span, which was
     `width: max-content`. That is not room the change spent — the old worst case was the
     same 130px the moment a long repo was picked, and this file only ever measured it on

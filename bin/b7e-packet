@@ -58,6 +58,7 @@
  * failed park or a failed relay write is reported on stderr and the command still exits 0,
  * the same rule `bin/ask.js` follows for the reason given in its own header.
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';

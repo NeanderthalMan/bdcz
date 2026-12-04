@@ -6,11 +6,11 @@
  *   b7e-asset reference/maps/c1_02_anavarre.png
  *   b7e-asset webseries/library/characters/muchi
  *   b7e-asset graphic-novel/output/*.png --json
- *   b7e-asset webseries/library/characters -w delmar
+ *   b7e-asset webseries/library/characters -w acme
  *   b7e-asset reference/maps/gemini/final/atlantis.png --remote
  *   b7e-asset graphic-novel/output --fetch /tmp/review
  *
- * bc-dgx7.140 — see `lib/asset.js` for the fuller history (four delmar sessions each
+ * bc-dgx7.140 — see `lib/asset.js` for the fuller history (four sessions in one content repo each
  * hand-built this, one of them silently) and exactly what each of the four states means.
  * This file is the argv parsing and the printing around `lib/asset.js`'s `buildReport`,
  * `remoteInfo` and `fetchAsset` — the same split every other `b7e-*` command uses.
@@ -31,6 +31,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';

@@ -117,6 +117,8 @@ check('a space that says nothing says null everywhere, not false', () => {
     reviewRequired: null,
     autoShip: null,
     trustChecksAcrossDownmerge: null,
+    planGate: null,
+    p0BreaksQuiet: null,
   });
 });
 
@@ -402,13 +404,16 @@ check('the shell carries the settings card, and it is a pane of its own', () => 
   assert.ok(!read('public/index.html').includes('data-tab="config"'), 'the Config chip is still on the console');
 });
 
-check('the row reaches it, or the card is a page with nothing pointing at it', () => {
-  // Since bc-qzng7.1 the way in is the space picker's first row, "⚙ Settings", not a
-  // pill: it opens the shell's config pane, or loads /settings off the shell. A row
-  // without the alias serves nothing and an alias without the row is unreachable, so both.
+check('the gear reaches it, or the card is a page with nothing pointing at it', () => {
+  // Since bc-qzng7.13 the way in is the ⚙ button beside the space name, not a row of the
+  // picker (bc-qzng7.1) and not a pill: it opens the shell's config pane, or loads
+  // /settings off the shell. A door without the alias serves nothing and an alias without
+  // the door is unreachable, so both — and the picker lists spaces only, so no row.
   const picker = read('public/spacebar.js');
-  assert.match(picker, /option\(SETTINGS, '⚙ Settings'/, 'no Settings row in the space picker');
-  assert.match(picker, /panes\.go\('config'\)[\s\S]{0,80}?location\.href = '\/settings'/, 'the Settings row goes nowhere');
+  assert.match(picker, /<button[^>]*id="space-settings"[^>]*>⚙<\/button>/, 'no ⚙ Settings button beside the space picker');
+  assert.match(picker, /'#space-settings'\)\.addEventListener\('click', openSettings\)/, 'the ⚙ button opens nothing');
+  assert.ok(!picker.includes("'⚙ Settings'") && !picker.includes('go:settings'), 'the space picker still carries a Settings row');
+  assert.match(picker, /panes\.go\('config'\)[\s\S]{0,80}?location\.href = '\/settings'/, 'the Settings door goes nowhere');
   assert.match(read('lib/server.js'), /urlPath === '\/config' \|\| urlPath === '\/settings'/, '/config and /settings are not served');
 });
 

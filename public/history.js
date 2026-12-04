@@ -759,7 +759,7 @@
     // The brand dot is left alone here: it is the whole document's, driven off
     // public/report.js's count of what is in flight, and this pane writing `busy` on it
     // would clear it under a fetch of the inbox's that is still out.
-    if (!token) {
+    if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
       out.innerHTML = `<div class="empty"><strong>This device is not paired.</strong>Open the inbox first — it is where a token is set.</div>`;
       return;
     }
@@ -924,7 +924,7 @@
    */
   function shown() {
     writeUrl();
-    if (!dirty || !token) return;
+    if (!dirty || (!token && localStorage.getItem('beadcause.signedIn') !== '1')) return;
     dirty = false;
     rebuild(state.scope || scopeOf(filterNow()), false, true);
   }

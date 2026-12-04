@@ -10,7 +10,7 @@
  * of these and a bead about beadcause routinely gets filed from whatever shell Adam
  * happens to be in:
  *
- *   beadcause-supersede -w loremia -b lm-8h5 --original beadcause/bc-jznr <<'EOF'
+ *   beadcause-supersede -w acme -b lm-8h5 --original beadcause/bc-jznr <<'EOF'
  *   Same job — bc-jznr shipped this as merge 4f60fb7a.
  *   EOF
  *

@@ -3,12 +3,12 @@
  * `b7e-rehome` — move a bead to the tracker that can actually deliver it, verbatim,
  * with the rival sweep and the supersede marker in one call.
  *
- *     b7e-rehome -b dv-afr.40 -w delmar --to beadcause --under bc-dgx7
- *     b7e-rehome -b dv-afr.40 -w delmar --to beadcause --under bc-dgx7 --dry-run
- *     b7e-rehome -b dv-afr.40 -w delmar --to beadcause --under bc-dgx7 --json
+ *     b7e-rehome -b ac-afr.40 -w acme --to beadcause --under bc-dgx7
+ *     b7e-rehome -b ac-afr.40 -w acme --to beadcause --under bc-dgx7 --dry-run
+ *     b7e-rehome -b ac-afr.40 -w acme --to beadcause --under bc-dgx7 --json
  *
- * `bc-dgx7.138`: four delmar sessions (`dv-afr.35`, `.36`, `.39`, `dv-b5d.52`) each hit
- * a bead whose whole deliverable was beadcause tooling — filed under a delmar epic that
+ * `bc-dgx7.138`: four sessions in one content repo (`dv-afr.35`, `.36`, `.39`, `dv-b5d.52`) each hit
+ * a bead whose whole deliverable was beadcause tooling — filed under that repo's epic that
  * cannot deliver into another repo's `bin/` — and each did the same four things by hand,
  * no two of them the same way: a `bin/` collision check for the command name the bead
  * proposes, a sweep of the destination tracker for something that already covers it, the
@@ -52,6 +52,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';

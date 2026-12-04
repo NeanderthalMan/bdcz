@@ -2010,6 +2010,13 @@ const servers = listen();
 // `if (shuttingDown)` on that function's way out are between them for.
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// The menu bar icon, installed once by whichever router launchd starts first after it
+// landed — a deploy's restart, usually — so nobody re-runs the installer for it
+// (bc-rme1a). Only when launchd started us: a test or a hand-run router is not the
+// install. Dynamic import and fire-and-forget, so it can never hold the port up.
+if (process.ppid === 1) {
+  import('../lib/tray.js').then((m) => m.ensureTray(cfg)).catch((err) => console.error(`[tray] ${err.message}`));
+}
 // In the installed configuration this process is what terminates TLS, so it is also
 // what may have just fetched the first certificate — and therefore what has to move
 // `baseUrl` onto the name. Its backends bind loopback and deliberately do not. Before

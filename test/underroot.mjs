@@ -150,8 +150,8 @@ await check('a P0 is above itself, so a P0 is workable', () => {
 
 await check('A CRASH P0 IS DISPATCHABLE DIRECTLY — bc-rfnr.4', () => {
   // No special case anywhere: lib/errors.js files it at P0, so it is its own root. The
-  // exemption it *does* need is from the EpicAdvocate, and that is `wantsAdvocate`'s
-  // (test/epicadvocate.mjs). Both halves have to hold or a stack trace either gets a
+  // exemption it *does* need is from the EffortAdvocate, and that is `wantsAdvocate`'s
+  // (test/effortadvocate.mjs). Both halves have to hold or a stack trace either gets a
   // planning agent or gets stuck.
   assert.equal(hasRootAbove(INDEX, 'zz-crash'), true);
 });

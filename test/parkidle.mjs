@@ -514,7 +514,7 @@ await check('a worker window quiet past the worker grace is parked anyway', asyn
  *
  * `reconcile` used to find a worker's window with `sessions.find((s) => namesBead(s.name,
  * w.id))` and then overwrite `w.pid` and `w.sessionId` from it. A name is a string the
- * *session* writes about itself, and a reviewer, a resolver and an Epic Advocate all quote
+ * *session* writes about itself, and a reviewer, a resolver and an Effort Advocate all quote
  * the bead they are about. Measured on this Mac: the worker row for `bc-zjab.12` carried
  * the pid and session id of `beadcause - review PR 617 (bc-zjab.12)`. The review window is
  * then a window the advocate holds a slot for, so this sweep steps over it and nothing
@@ -733,7 +733,7 @@ await check('a park raced by the lapse grace costs the bead no attempt', async (
  * merge, review, rebase, plan and epic windows were the ones Adam kept finding.
  */
 const { SESSION_KINDS } = await import(LIB('reap.js'));
-for (const kind of ['merge-advocate', 'review-advocate', 'review-answer', 'conflict', 'ship', 'plan', 'epic-advocate']) {
+for (const kind of ['merge-advocate', 'review-advocate', 'review-answer', 'conflict', 'ship', 'plan', 'effort-advocate']) {
   await check(`a quiet ${kind} window is parked with its own sentence and queued to close`, async () => {
     const { state, card } = await tick({
       opened: { [LIVE_ID]: openRow(LIVE_ID, { kind, bead: 'x-30', title: `x-30 a ${kind} window` }) },

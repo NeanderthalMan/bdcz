@@ -51,6 +51,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { execFileSync } from 'node:child_process';
 import { buildTree } from '../lib/prtree.js';
 

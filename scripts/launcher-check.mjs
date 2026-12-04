@@ -64,7 +64,7 @@ const at = (n) => new Date(Date.UTC(2026, 7, 1, 10, n)).toISOString();
 // Four repos, and deliberately two of them with nothing to list: one never talked to
 // at all — a tab is how you reach it to start — and one whose only conversation has
 // been dismissed, which is the same empty list for an entirely different reason.
-const WORKSPACES = ['beadcause', 'sorrel', 'loremia', 'ehden'];
+const WORKSPACES = ['beadcause', 'globex', 'soylent', 'kappa'];
 
 const row = (id, workspace, title, extra = {}) => ({
   id,
@@ -92,19 +92,19 @@ const CONSOLES = [
   // lands under beadcause's tab looking exactly like the two above it unless the
   // row says who it is with. The server names the agent; see lib/agents.js.
   row('bc-3', 'beadcause', 'Chat with the critic', { agent: 'critic', agentName: 'Critic', agentEmoji: '🧨' }),
-  row('sp-1', 'sorrel', 'Hero openings'),
-  row('sp-2', 'sorrel', 'Pricing tiers'),
-  row('eh-1', 'ehden', 'The only one ehden ever had', { closedAt: at(6) }),
+  row('sp-1', 'globex', 'Hero openings'),
+  row('sp-2', 'globex', 'Pricing tiers'),
+  row('eh-1', 'kappa', 'The only one kappa ever had', { closedAt: at(6) }),
 ];
 
 /** What each tab lists by default — the live ones — and what it is holding back. */
-const COUNTS = { all: 4, beadcause: 2, sorrel: 2, loremia: 0, ehden: 0 };
-const DISMISSED = { all: 2, beadcause: 1, sorrel: 0, loremia: 0, ehden: 1 };
+const COUNTS = { all: 4, beadcause: 2, globex: 2, soylent: 0, kappa: 0 };
+const DISMISSED = { all: 2, beadcause: 1, globex: 0, soylent: 0, kappa: 1 };
 
 // One thread to land in, so a ＋ that navigates arrives somewhere real.
 const THREAD = {
   id: 'started',
-  workspace: 'sorrel',
+  workspace: 'globex',
   title: 'Just started',
   status: 'idle',
   error: null,
@@ -325,17 +325,17 @@ try {
     'each tab carries how many conversations it would list',
     tabs[0]?.text === `All ${COUNTS.all}` &&
       tabs[1]?.text === `beadcause ${COUNTS.beadcause}` &&
-      tabs[2]?.text === `sorrel ${COUNTS.sorrel}`,
+      tabs[2]?.text === `globex ${COUNTS.globex}`,
     tabs.map((t) => t.text).join(' | ')
   );
   check(
     'a repo with nothing in it still gets a tab, and reports no count',
-    tabs[3]?.ws === 'loremia' && tabs[3]?.text === 'loremia',
+    tabs[3]?.ws === 'soylent' && tabs[3]?.text === 'soylent',
     JSON.stringify(tabs[3])
   );
   check(
     'and so does one whose conversations have all been dismissed',
-    tabs[4]?.ws === 'ehden' && tabs[4]?.text === 'ehden',
+    tabs[4]?.ws === 'kappa' && tabs[4]?.text === 'kappa',
     JSON.stringify(tabs[4])
   );
   check(
@@ -436,7 +436,7 @@ try {
   await sleep(250);
 
   /* ---- a repo whose conversations have all been dismissed ---- */
-  await tapTab('ehden');
+  await tapTab('kappa');
   const allGone = await evalJs(
     s,
     `({
@@ -452,7 +452,7 @@ try {
   );
   check(
     'and the control that would show them is on the screen with its count',
-    allGone.toggle === `Dismissed ${DISMISSED.ehden}`,
+    allGone.toggle === `Dismissed ${DISMISSED.kappa}`,
     String(allGone.toggle)
   );
   await shot('all-dismissed');
@@ -504,18 +504,18 @@ try {
   );
 
   /* ---- selecting one filters the list to it ---- */
-  await tapTab('sorrel');
+  await tapTab('globex');
   await shot('repo');
   const only = await evalJs(s, ROWS);
   check(
     'selecting a repo shows only that repo',
-    only.length === COUNTS.sorrel && only.every((w) => w === 'sorrel'),
+    only.length === COUNTS.globex && only.every((w) => w === 'globex'),
     only.join(',') || 'nothing'
   );
   const after = await evalJs(s, TABS);
   check(
     'and the tab bar says which one',
-    after.filter((t) => t.on).length === 1 && after.find((t) => t.on)?.ws === 'sorrel',
+    after.filter((t) => t.on).length === 1 && after.find((t) => t.on)?.ws === 'globex',
     after.filter((t) => t.on).map((t) => t.ws).join(',')
   );
 
@@ -547,7 +547,7 @@ try {
     JSON.stringify(barTab.find((t) => t.on))
   );
   // Back where the rest of the run expects to be.
-  await pick('ws:sorrel');
+  await pick('ws:globex');
 
   /* ---- the selection survives a reload ---- */
   await openLauncher();
@@ -555,7 +555,7 @@ try {
   const backRows = await evalJs(s, ROWS);
   check(
     'the tab you left on is the tab you come back to',
-    back.find((t) => t.on)?.ws === 'sorrel' && backRows.length === COUNTS.sorrel,
+    back.find((t) => t.on)?.ws === 'globex' && backRows.length === COUNTS.globex,
     `${back.find((t) => t.on)?.ws} · ${backRows.length} rows`
   );
 
@@ -565,7 +565,7 @@ try {
   await sleep(1200);
   check(
     '＋ starts a conversation in the selected repo',
-    started.length === 1 && started[0]?.workspace === 'sorrel',
+    started.length === 1 && started[0]?.workspace === 'globex',
     JSON.stringify(started)
   );
   const landed = await evalJs(
@@ -597,17 +597,17 @@ try {
   check('nothing was started by the asking', started.length === 0, JSON.stringify(started));
   await shot('picker');
 
-  await evalJs(s, `document.querySelector('#ws-pick-row [data-ws="loremia"]')?.click()`);
+  await evalJs(s, `document.querySelector('#ws-pick-row [data-ws="soylent"]')?.click()`);
   await sleep(1200);
   check(
     'picking one from there starts it in that repo',
-    started.length === 1 && started[0]?.workspace === 'loremia',
+    started.length === 1 && started[0]?.workspace === 'soylent',
     JSON.stringify(started)
   );
 
   /* ---- an empty repo says so, and says how to fix it ---- */
   await openLauncher();
-  await tapTab('loremia');
+  await tapTab('soylent');
   const empty = await evalJs(
     s,
     `({
@@ -618,7 +618,7 @@ try {
   );
   check(
     'a repo with no conversations says so and names ＋',
-    empty.rows === 0 && empty.label === true && /loremia/.test(empty.note) && /＋/.test(empty.note),
+    empty.rows === 0 && empty.label === true && /soylent/.test(empty.note) && /＋/.test(empty.note),
     JSON.stringify(empty)
   );
 
@@ -636,7 +636,7 @@ try {
   const recovered = await evalJs(s, TABS);
   check(
     'the retired per-device repo key is ignored — the picker owns the selection',
-    recovered.find((t) => t.on)?.ws === 'loremia',
+    recovered.find((t) => t.on)?.ws === 'soylent',
     JSON.stringify(recovered.find((t) => t.on))
   );
   await tapTab('all');

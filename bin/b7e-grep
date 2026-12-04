@@ -18,8 +18,8 @@
  * `--path` globs the shell never sees, a JS-regex match with no complexity limit, and
  * output capped at `--max` hits with the cap said out loud. See `lib/wsgrep.js`.
  *
- *     b7e-grep -w loremia -e 'timeline [B-C]\b' --path 'reference/**\/*.md' --path 'docs/*.md'
- *     b7e-grep -w loremia 'Day 60' --at origin/main --count
+ *     b7e-grep -w acme -e 'timeline [B-C]\b' --path 'reference/**\/*.md' --path 'docs/*.md'
+ *     b7e-grep -w acme 'Day 60' --at origin/main --count
  *
  * bc-4r10.21 is a session-audit bead naming the same grep a sixth time: `bc-4r10.9`,
  * `bc-eqn1.2`, `bc-4r10.1` (twice), `bc-ka5y.15.5`, `bc-7wwbb` and `bc-4r10.4` each
@@ -39,6 +39,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { repoRoot, search, ROOT_KEYS } from '../lib/repogrep.js';
 import { loadConfig } from '../lib/config.js';

@@ -26,6 +26,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { REPO_ROOT, findCallers, moduleReport, parseTarget } from '../lib/callers.js';
 

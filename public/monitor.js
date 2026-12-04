@@ -358,12 +358,12 @@
     if (a.quiet) return { text: `quiet hours · watching, not launching`, tone: 'held' };
     if (a.surveying) return { text: 'surveying for work worth proposing', tone: 'live' };
     // Coders against `limit`, because that is the only pair the daemon actually rations
-    // together. An EpicAdvocate is counted in its own section's summary and comes out of
+    // together. An EffortAdvocate is counted in its own section's summary and comes out of
     // `epicLimit`; adding it here would make the head chip say `2 of 1 sessions`.
     if (codersOf(a).length)
       return { text: `${codersOf(a).length} of ${plural(a.limit, 'session')}`, tone: 'live' };
     if (plannersOf(a).length)
-      return { text: `${plural(plannersOf(a).length, 'beadepic')} being planned`, tone: 'live' };
+      return { text: `${plural(plannersOf(a).length, 'effort')} being planned`, tone: 'live' };
     if (a.queue) return { text: `${plural(a.queue, 'bead')} ready, none picked up`, tone: 'warn' };
     return { text: 'clear — no ready beads', tone: '' };
   }
@@ -609,6 +609,7 @@
     const claimed = (a && a.heldByLease) || [];
     const onFiles = (a && a.heldByClaim) || [];
     const colliding = (a && a.heldBySurface) || [];
+    const undeclared = (a && a.heldByUndeclared) || [];
     const busyFiles = (a && a.filesBusy) || [];
     const stood = (a && a.stoodDown) || [];
     const orphans = (a && a.heldByNoRoot) || [];
@@ -636,7 +637,7 @@
       a && a.queue ? `<span class="pill mine">${a.queue} for the advocate</span>` : '',
       // How many checkouts one workspace name is standing for. Absent for every
       // single-repo workspace, which is almost all of them — and the tooltip is the
-      // approved list, because "northwind" on its own no longer says what is in scope.
+      // approved list, because "globex" on its own no longer says what is in scope.
       a && a.repos?.length
         ? `<span class="pill muted" title="${esc(a.repos.join('\n'))}">${a.repos.length} checkout${
             a.repos.length === 1 ? '' : 's'
@@ -664,7 +665,7 @@
       paused.length
         ? `<span class="pill muted" title="${esc(
             paused.map((h) => `${h.id} — ${h.why}`).join('\n')
-          )}">${paused.length} under a paused beadepic</span>`
+          )}">${paused.length} under a paused effort</span>`
         : '',
       // `heldByUndecided` is the twelfth (bc-jvt0.4), and the only one waiting on a
       // *judgement*: an owned epic with no children that nothing has yet said the shape of.
@@ -675,7 +676,16 @@
       undecided.length
         ? `<span class="pill p1" title="${esc(
             undecided.map((h) => `${h.id} — ${h.why}`).join('\n')
-          )}">${undecided.length} childless beadepic${undecided.length === 1 ? '' : 's'} nobody has decided the shape of</span>`
+          )}">${undecided.length} childless effort${undecided.length === 1 ? '' : 's'} nobody has decided the shape of</span>`
+        : '',
+      // `heldByUndeclared` (bc-ip8t0.25): children of an owned beadepic whose files nobody
+      // has declared, held while their siblings are in flight. `p1`, because the fix is an
+      // edit on each bead — declare its files or mark it `surface:unknown` — and the tooltip
+      // names each bead and what it waits for, which is the sentence that says how.
+      undeclared.length
+        ? `<span class="pill p1" title="${esc(
+            undeclared.map((h) => `${h.id} — ${h.why}`).join('\n')
+          )}">${undeclared.length} waiting for ${undeclared.length === 1 ? 'its' : 'their'} files to be declared</span>`
         : '',
       // `heldByOwed` is the thirteenth (bc-4r10.20), and the only one whose second party
       // is a ledger entry rather than a window, a branch, a machine or a file: this bead's
@@ -833,7 +843,11 @@
    * subset that is actually enrolled, and never quote `epicsOf(a).length` as a count of
    * advocated epics.
    */
-  const epicsOf = (a) => (Array.isArray(a.epicAdvocates) ? a.epicAdvocates : []);
+  const epicsOf = (a) => {
+    // `epicAdvocates` is the field's name on a daemon older than the Effort Advocate's rename.
+    const list = a.effortAdvocates ?? a.epicAdvocates;
+    return Array.isArray(list) ? list : [];
+  };
 
   /** The epics in the roster that somebody has actually put an advocate on — `e.assigned`. */
   const assignedOf = (a) => epicsOf(a).filter((e) => e.assigned);
@@ -843,7 +857,7 @@
    * produced them and the repo they all belong to.
    *
    * **The split is Adam's answer to bc-w156.2, and it is a hybrid rather than one of the
-   * three options that were offered.** Verbatim: *"shown under EpicAdvocate if they were
+   * three options that were offered.** Verbatim: *"shown under EffortAdvocate if they were
    * produced by its work or by the agents it spawns. per workspace otherwise."* The
    * per-workspace half is what dissolves the objection that killed per-advocate on its
    * own — an endorsement no advocate owns does not vanish from the console, it lands in
@@ -949,16 +963,16 @@
    * There is more than one advocate per card and there has been since epic planning
    * landed, but the page only ever drew one of them. The **repo advocate** is the card
    * itself — its name is the heading, its state is the chip beside it — and an
-   * **EpicAdvocate** is a window opened on one epic to write that epic's plan
-   * (`wantsAdvocate` in lib/epicadvocate.js: an epic or P0 that is open and owned).
+   * **EffortAdvocate** is a window opened on one epic to write that epic's plan
+   * (`wantsAdvocate` in lib/effortadvocate.js: an epic or P0 that is open and owned).
    * Both decide what gets worked on; only one of them was visible, and the other was
    * indistinguishable from an ordinary session in "Working now".
    *
-   * This section is the repo advocate alone. Each EpicAdvocate gets a **card** of its
+   * This section is the repo advocate alone. Each EffortAdvocate gets a **card** of its
    * own — `epicCard` below, at the same level as this one — because an advocate is a
    * thing with a state, a queue, a budget and a pause of its own, not a row in somebody
    * else's list and not a fold inside somebody else's card. It was a fold until bc-henk,
-   * and the nesting said the EpicAdvocates belonged to the repo advocate; they do not.
+   * and the nesting said the EffortAdvocates belonged to the repo advocate; they do not.
    */
   function advocatesHtml(a) {
     // Deliberately *not* `stateOf(a)`: that sentence is already the chip in this card's
@@ -984,9 +998,9 @@
         <span class="work-title">The repo advocate</span>
         <span class="work-sub"><span class="pill id">${esc(a.workspace)}</span>
           <span class="tag dim">${esc(codersOf(a).length)} of ${esc(a.limit)} sessions</span>
-          <span class="tag dim" title="EpicAdvocates come out of their own budget (maxEpicAdvocates). Stepping the session limit above does not change this number.">${esc(
+          <span class="tag dim" title="EffortAdvocates come out of their own budget (maxEffortAdvocates). Stepping the session limit above does not change this number.">${esc(
             plannersOf(a).length
-          )} of ${esc(a.epicLimit ?? 0)} EpicAdvocates</span>
+          )} of ${esc(a.epicLimit ?? 0)} EffortAdvocates</span>
           ${held}
         </span>
       </span>
@@ -1004,11 +1018,11 @@
       repo +
       `<p class="subtitle">${esc(
         assigned.length
-          ? `${plural(assigned.length, 'beadepic')} have an advocate assigned — one card each, directly below this one, for as long as the beadepic is open.` +
-            (unassigned ? ` ${plural(unassigned, 'more open beadepic')} could have one and has not been assigned yet.` : '')
+          ? `${plural(assigned.length, 'effort')} have an advocate assigned — one card each, directly below this one, for as long as the effort is open.` +
+            (unassigned ? ` ${plural(unassigned, 'more open effort')} could have one and has not been assigned yet.` : '')
           : roster.length
-            ? `No beadepic has an advocate assigned yet — ${plural(roster.length, 'open beadepic')} could have one. One is assigned per beadepic that is open and owned.`
-            : 'No beadepic has an advocate assigned. One is assigned per beadepic that is open and owned.'
+            ? `No effort has an advocate assigned yet — ${plural(roster.length, 'open effort')} could have one. One is assigned per effort that is open and owned.`
+            : 'No effort has an advocate assigned. One is assigned per effort that is open and owned.'
       )}</p>`
     );
   }
@@ -1016,7 +1030,7 @@
   /**
    * The windows this epic's own plan put up.
    *
-   * A group is dispatched by an EpicAdvocate's judgement and carries the epic it came
+   * A group is dispatched by an EffortAdvocate's judgement and carries the epic it came
    * from (`w.group.epic`, written at the launch seam in lib/advocate.js), so the sessions
    * an epic is responsible for are knowable rather than guessed at. Coders only: the
    * planner window is `e.window` and is drawn once, at the top of this card.
@@ -1050,7 +1064,7 @@
     if (e.paused) return { text: 'paused · nothing new below it', tone: 'held' };
     const w = e.window;
     if (w && w.ended) return { text: 'the window has exited', tone: 'warn' };
-    if (w) return { text: "writing this beadepic's plan", tone: 'live' };
+    if (w) return { text: "writing this effort's plan", tone: 'live' };
     if (!e.assigned) return { text: 'not yet assigned — nobody has put an advocate on it', tone: '' };
     return { text: e.why || 'no window', tone: '' };
   }
@@ -1060,17 +1074,17 @@
    *
    * The lifetime is the whole design, and it is the graph's rather than a window's: a
    * card appears when an epic is open and owned, and it is gone when that epic **closes**
-   * — not when a window exits. Before this, an EpicAdvocate *was* its window, so it
+   * — not when a window exits. Before this, an EffortAdvocate *was* its window, so it
    * existed for the few minutes one was up: on 2026-08-13 twenty epics had an advocate
    * assigned in this repo, one had a window, and the console drew one row.
    *
    * So an epic without a window is drawn as fully as one with it, and says which of the
    * two reasons it is: out of budget, or nothing under it is ready to plan yet. Neither
-   * is a fault and both are actionable — the first by stepping `maxEpicAdvocates`, the
+   * is a fault and both are actionable — the first by stepping `maxEffortAdvocates`, the
    * second by looking at what is under the epic.
    *
-   * **A card rather than a section inside the repo's, which is bc-henk.** An EpicAdvocate
-   * has its own budget (`maxEpicAdvocates`), its own state, its own pause and its own
+   * **A card rather than a section inside the repo's, which is bc-henk.** An EffortAdvocate
+   * has its own budget (`maxEffortAdvocates`), its own state, its own pause and its own
    * queue; drawing it folded inside the repo advocate's card said it was a part of that
    * advocate, and it is not one. It also cost the sessions it dispatches a home: they
    * were rows in the repo's "Working now", indistinguishable from the beads the repo
@@ -1103,10 +1117,10 @@
         key
       )}" data-id="${esc(e.id)}" title="${esc(
         e.paused
-          ? 'Start dispatching under this beadepic again'
-          : 'Stop dispatching anything new under this beadepic. Windows already open keep their slots, finish their own work, and are asked to write a debrief first.'
+          ? 'Start dispatching under this effort again'
+          : 'Stop dispatching anything new under this effort. Windows already open keep their slots, finish their own work, and are asked to write a debrief first.'
       )}">${e.paused ? 'Resume' : 'Pause'}</button>` +
-      `<a class="work-graph" href="${esc(graphUrl(key, e.id))}">Open the beadepic →</a>`;
+      `<a class="work-graph" href="${esc(graphUrl(key, e.id))}">Open the effort →</a>`;
 
     const body = `
       ${
@@ -1114,7 +1128,7 @@
           ? `<a class="work-row adv-worker" href="${esc(live ? sessionUrl(w.pid) : graphUrl(key, e.id))}">
               <span class="work-phase">${live && !w.ended ? '<span class="spark"></span>' : '◍'}</span>
               <span class="work-main">
-                <span class="work-title">Writing this beadepic's plan</span>
+                <span class="work-title">Writing this effort's plan</span>
                 <span class="work-sub">
                   ${w.beads ? `<span class="tag">over ${esc(plural(w.beads, 'bead'))}</span>` : ''}
                   ${w.claimed ? '<span class="tag ok">claimed</span>' : '<span class="tag">not claimed yet</span>'}
@@ -1135,8 +1149,8 @@
             // head, and an open one is where you came to read why.
             `<p class="subtitle">No window right now — ${esc(
               e.assigned
-                ? `${e.why || 'no reason recorded'}. The advocate stays assigned to this beadepic either way; it goes when the beadepic closes.`
-                : "nobody has put an advocate on this beadepic yet. It qualifies for one — open it, above, to assign one."
+                ? `${e.why || 'no reason recorded'}. The advocate stays assigned to this effort either way; it goes when the effort closes.`
+                : "nobody has put an advocate on this effort yet. It qualifies for one — open it, above, to assign one."
             )}</p>`
       }
       ${
@@ -1155,7 +1169,7 @@
         mine.length
           ? `<div class="session-label">Working now <span>${esc(
               plural(mine.length, 'session')
-            )} dispatched from this beadepic's plan.</span></div>` + mine.map((x) => workerRow(a, x)).join('')
+            )} dispatched from this effort's plan.</span></div>` + mine.map((x) => workerRow(a, x)).join('')
           : ''
       }
       ${
@@ -1170,7 +1184,7 @@
           `${fold}:held`,
           key,
           heldRows || [],
-          'Filed under this beadepic and waiting on you. Nothing will open a session on them until they are endorsed.'
+          'Filed under this effort and waiting on you. Nothing will open a session on them until they are endorsed.'
         )
       }`;
 
@@ -1216,7 +1230,7 @@
    *
    * Emitted immediately after that repo's own card rather than gathered into a block of
    * their own, so a repo and its epics stay one readable run on a phone: you scroll past
-   * beadcause and its four epics, then northwind and its two, rather than past every repo
+   * beadcause and its four epics, then globex and its two, rather than past every repo
    * and then every epic in the space.
    */
   const epicCards = (w, a) => {
@@ -1248,13 +1262,13 @@
       // with its bead open has given up, so without this chip the one window doing
       // exactly the right thing is drawn identically to the one that ran out of room.
       w.planning
-        ? '<span class="tag ok" title="A planner writes this beadepic\'s plan and no code. It ends with its bead still open, which is correct here and a give-up everywhere else.">EpicAdvocate — planning</span>'
+        ? '<span class="tag ok" title="A planner writes this effort\'s plan and no code. It ends with its bead still open, which is correct here and a give-up everywhere else.">EffortAdvocate — planning</span>'
         : '',
       // And which group of an epic's plan this window is. Without it, the four windows one
       // judgement dispatched read as four unrelated beads that happened to start together.
       w.group?.name
         ? `<span class="tag" title="${esc(
-            `One group of ${w.group.epic || 'a beadepic'}'s plan — an EpicAdvocate decided these beads belong in one change`
+            `One group of ${w.group.epic || 'an effort'}'s plan — an EffortAdvocate decided these beads belong in one change`
           )}">${esc(w.group.name)}${w.group.epic ? ` · from ${esc(w.group.epic)}'s plan` : ''}</span>`
         : '',
       // A batch head stands for several beads and the row shows one title. Without this
@@ -1273,8 +1287,8 @@
         : '',
       w.sessionStatus ? `<span class="tag">${esc(w.sessionStatus)}</span>` : '',
       // Which checkout the window is actually open in. Only ever present where the
-      // workspace holds more than one, which is why there is no chip on a sorrel row
-      // saying "sorrel" — see `repoNameFor` in lib/advocate.js.
+      // workspace holds more than one, which is why there is no chip on a single-repo
+      // workspace's row saying its own name — see `repoNameFor` in lib/advocate.js.
       w.repo ? `<span class="tag">${esc(w.repo)}</span>` : '',
       w.pid ? `<span class="tag dim">pid ${esc(w.pid)}</span>` : '',
       w.attempt > 1 ? `<span class="tag warn">attempt ${esc(w.attempt)}</span>` : '',
@@ -1569,7 +1583,7 @@
    * The queue for one workspace, as cards — one per repo of it that owes a ship.
    *
    * A workspace and a repo are the same thing for every personal space here and are
-   * emphatically not for Northwind, whose one tracker fronts forty checkouts. The
+   * emphatically not for Globex, whose one tracker fronts forty checkouts. The
    * advocate is per *workspace*, so its card can legitimately hold several of these, and
    * each carries its own key: two rows arming one button would be one tap deploying the
    * wrong service, which is the bug bc-l853.6 was.
@@ -1814,7 +1828,7 @@
       .join('');
 
     // The coders this repo's advocate opened that no epic's plan claims. The ones an
-    // EpicAdvocate dispatched are on that epic's own card — one window, one card, which
+    // EffortAdvocate dispatched are on that epic's own card — one window, one card, which
     // is the half of bc-henk you can see. `carded` rather than `w.group?.epic` alone: a
     // group whose epic has since closed has lost its card, and its windows have to land
     // somewhere rather than nowhere.
@@ -1859,13 +1873,13 @@
           ? unclaimed.map((x) => workerRow(a, x)).join('')
           : `<p class="subtitle">${
               elsewhereCount
-                ? 'No coding session here that a beadepic has not claimed.'
+                ? 'No coding session here that an effort has not claimed.'
                 : 'No coding sessions open from this advocate.'
-            } EpicAdvocates have cards of their own below.</p>`) +
+            } EffortAdvocates have cards of their own below.</p>`) +
           (elsewhereCount
             ? `<p class="subtitle">${esc(
                 plural(elsewhereCount, 'more session')
-              )} came out of a beadepic's plan and ${elsewhereCount === 1 ? 'is' : 'are'} on that beadepic's card below.</p>`
+              )} came out of an effort's plan and ${elsewhereCount === 1 ? 'is' : 'are'} on that effort's card below.</p>`
             : ''),
         { tone: codersOf(a).length ? 'live' : '' }
       ),
@@ -2044,7 +2058,7 @@
    * nothing. The roster is those three settings answered by the daemon that reads them:
    * where switching one on would work, this is where the switch is, and where it would
    * not, this is where the reason is. Which is the whole of this bead — the console
-   * gave no hint the setting existed, and giving northwind an advocate meant a node
+   * gave no hint the setting existed, and giving globex an advocate meant a node
    * script and a swap.
    */
   function plainCard(w, r) {
@@ -2518,6 +2532,10 @@
     try {
       const board = await api('/api/prs');
       state.board = board;
+      // Kept, never read back here: the Ship strip's number is what an armed press acts
+      // on, so it is not answered from a held entry — but the sweep is a gh call per repo,
+      // and the board page may arrive on this one (bc-1kwl.17).
+      window.beadcause?.warm?.write?.('/api/prs', board);
       render();
     } catch {
       // Kept: see above. The next event or the next minute asks again.
@@ -3139,7 +3157,7 @@
     load();
   }
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
   } else {
     /* And ask only while this is the section you are on. The chip row calls back once with

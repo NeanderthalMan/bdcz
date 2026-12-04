@@ -45,6 +45,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { search, moduleSurface, SCAN_DIRS } from '../lib/already.js';

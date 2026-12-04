@@ -46,6 +46,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT, discoverSuites } from '../lib/gate.js';

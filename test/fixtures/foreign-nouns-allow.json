@@ -1,0 +1,51 @@
+{
+  "about": [
+    "Per file, how many times it may name another project or one of their domain nouns, and why. Read by test/foreignnouns.mjs (bc-lca3m.7).",
+    "Seeded 2026-11-23 with every mention then in lib/ bin/ public/ scripts/ (~390); drained 2026-11-24 by bc-lca3m.17 to what is below. Every entry needs a sentence in `why`.",
+    "Raising a number, or adding a file, is the deliberate exception: do it only for a mention that is legitimately about another project (a workspace config example, a scrub rule), give it a `why`, and say so in the commit. `node test/foreignnouns.mjs --shrink` lowers counts and drops stale entries."
+  ],
+  "allow": {
+    "bin/b7e-sibling.js": {
+      "northwind": 1
+    },
+    "bin/b7e-stores": {
+      "northwind": 1
+    },
+    "lib/attemptaudit.js": {
+      "episode": 6
+    },
+    "lib/reenter.js": {
+      "episode": 1
+    },
+    "lib/server.js": {
+      "episode": 1
+    },
+    "lib/sibling.js": {
+      "northwind": 2
+    },
+    "lib/storesync.js": {
+      "northwind": 3
+    },
+    "lib/sync.js": {
+      "episode": 2
+    },
+    "lib/voices.js": {
+      "episode": 2
+    },
+    "scripts/bash-guard.sh": {
+      "northwind": 2
+    }
+  },
+  "why": {
+    "bin/b7e-sibling.js": "b7e-sibling creates worktrees in sibling Northwind service repos (default root ~/northwind.dev); the module is about that other project by design.",
+    "bin/b7e-stores": "The learning-store sync's one rule is that Northwind's cl- store never leaves the laptop; the exclusion has to name what it excludes.",
+    "lib/attemptaudit.js": "beadcause's own sense of \"episode\": one continuous stretch of a state, counted or logged once.",
+    "lib/reenter.js": "beadcause's own sense of \"episode\": one continuous stretch of a state, counted or logged once.",
+    "lib/server.js": "beadcause's own sense of \"episode\": one continuous stretch of a state, counted or logged once.",
+    "lib/sibling.js": "b7e-sibling creates worktrees in sibling Northwind service repos (default root ~/northwind.dev); the module is about that other project by design.",
+    "lib/storesync.js": "The learning-store sync's one rule is that Northwind's cl- store never leaves the laptop; the exclusion has to name what it excludes.",
+    "lib/sync.js": "beadcause's own sense of \"episode\": one continuous stretch of a state, counted or logged once.",
+    "lib/voices.js": "beadcause's own sense of \"episode\": one continuous stretch of a state, counted or logged once.",
+    "scripts/bash-guard.sh": "A functional guard: it denies `git clean -x` inside the real ~/northwind.dev/architecture checkout, whose ignored files hold the live cl- beads database. The path is the thing being protected, so it cannot be made generic."
+  }
+}

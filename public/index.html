@@ -124,6 +124,27 @@
     and the token dialog stay outside, because both are the app talking rather than this
     view.
   -->
+  <!--
+    Efforts (bc-kaxkj), one of Work's details panes. One card per effort the picked
+    person owns; a card expands in place into the effort's timeline — every bead in the
+    order it was filed, the agent sessions run on each, the questions answered on each.
+    Drawn by public/efforts.js off /api/efforts and /api/docket. `hidden` like every pane
+    but the inbox: public/panes.js unhides whichever the hash names, and Work's health
+    line (drawn by app.js) links to it.
+  -->
+  <div class="pane" data-pane="efforts" hidden>
+    <!-- The trail back to Work (bc-7brj4). Efforts is one of Work's details panes and had
+         no way back at all; every details pane carries the same crumb now. Outside
+         `#eff-bar` because that is rebuilt on every repaint. -->
+    <nav class="pane-crumbs" aria-label="Breadcrumb"><button type="button" class="pane-back" data-back="epics">Work</button><span class="pane-crumb-sep" aria-hidden="true">›</span><span class="pane-crumb-here" aria-current="page">Efforts</span></nav>
+    <nav class="eff-bar" id="eff-bar" aria-label="Whose efforts"></nav>
+    <main class="work pagescroll">
+      <div id="eff-list">
+        <div class="empty">Reading the tracker…</div>
+      </div>
+    </main>
+  </div>
+
   <div class="pane" data-pane="epics">
     <!--
       The inbox's own filter, in two halves that share one row.
@@ -145,6 +166,10 @@
       takes the rest of the panel apart the same way.
     -->
     <nav class="filters" id="filters" hidden></nav>
+
+    <!-- Answers accepted here and not yet acknowledged by the daemon — public/submitqueue.js
+         keeps them on the phone, and this says so while any are owed (bc-ip8t0.11). -->
+    <div id="owed" class="owed" role="status" hidden></div>
 
     <main id="list" class="list pagescroll" aria-live="polite">
       <div class="empty" id="loading">Loading questions…</div>
@@ -220,7 +245,7 @@
         <div id="compose-pick-row" class="chip-row"></div>
       </div>
       <button id="compose" class="compose" aria-expanded="false" aria-controls="compose-pick"
-        aria-label="Start a chat session — talk through what the next bead should be">＋</button>
+        aria-label="Start a chat — talk through what the next bead should be">＋</button>
     </div>
 
 
@@ -436,6 +461,11 @@
          address's `?tab=` now, set by the links on Work (`details ›`, `merge queue ›`,
          `mirror ›`). What is left on screen is this line's status text. -->
     <nav class="chip-row mon-tabs" id="mon-tabs" aria-label="Advocate console">
+      <!-- The way back to Work (bc-u2ni7). This pane is only ever reached from Work's
+           health line, and the lit Work pill reads as "you are here", not as back. -->
+      <!-- A breadcrumb since bc-7brj4; the last crumb names the section `?tab=` put up,
+           written by public/montabs.js's `show`. -->
+      <span class="pane-crumbs"><button type="button" class="pane-back" data-back="epics">Work</button><span class="pane-crumb-sep" aria-hidden="true">›</span><span class="pane-crumb-here" id="mon-crumb-here" aria-current="page">Advocates</span></span>
       <button class="chip" data-tab="advocates" data-pane="mon" data-view="sessions" aria-pressed="true" hidden>Advocates</button>
       <button class="chip" data-tab="prs" data-pane="prs" data-view="prs" aria-pressed="false" hidden>PRs</button>
       <button class="chip" data-tab="mirror" data-pane="mirror" data-view="" aria-pressed="false" hidden>Mirror<span class="tab-dot" id="mirror-dot" hidden></span></button>
@@ -509,6 +539,9 @@
   <div class="pane" data-pane="releases" hidden>
     <main class="work pagescroll">
       <span class="observing" id="rel-observing" hidden>⦿ observing</span>
+      <!-- Back to Work, whose `releases ›` and Shipping stage are the only doors in
+           (bc-u2ni7). Outside `#rel-list` because that is rebuilt on every repaint. -->
+      <nav class="pane-crumbs" aria-label="Breadcrumb"><button type="button" class="pane-back" data-back="epics">Work</button><span class="pane-crumb-sep" aria-hidden="true">›</span><span class="pane-crumb-here" aria-current="page">Releases</span></nav>
       <!-- Everything below is replaced on every repaint, so nothing that has to survive
            one may live in here. -->
       <div id="rel-list">
@@ -575,6 +608,7 @@
        other script, because it can only catch what loads after it — and it is purely
        additive, so a page that fails to load it behaves exactly as it did before. -->
   <script src="/report.js"></script>
+  <script src="/copyid.js" defer></script>
   <!-- The beads that go round the brand dot while this page is fetching. Loaded on
        every page that has a dot to put them on, and driven from report.js's own count of
        what is in flight rather than from anything this view says. See public/orbit.js. -->
@@ -628,6 +662,10 @@
        check in test/inboxkinds.mjs finds script tags with indexOf, and panestage.js
        spelled the other way up here would move its answer. -->
   <script src="/panestage.js"></script>
+  <!-- The one list of the app's places and of the words it uses (bc-ip8t0.10). Eager
+       here because Settings, injected after the first paint, builds its rows from it;
+       every other page has viewbar.js fetch it on the way to Find. -->
+  <script src="/pages.js"></script>
   <script src="/viewbar.js"></script>
   <!-- The app keeping itself in step with what was just deployed: reloads the page when
        a deploy moved public/, and drives the Android shell's own update when one
@@ -708,6 +746,13 @@
        mounts it at the top of its IIFE. It registers on the namespace and asks for no
        other file; its default markdown renderer uses the vendored pair above. -->
   <script src="/proposal.js"></script>
+  <!-- The Efforts pane (bc-kaxkj). Eager: it was written as the landing pane;
+       since #320 folded it into Work it could move to panelazy.js's list. -->
+  <script src="/effortshapes.js"></script>
+  <script src="/efforts.js"></script>
+  <!-- The plan view (bc-ar647.2): one epic's plan as a sheet, opened from an Effort card
+       and from the advocate sheet. Needs nothing from app.js and nothing needs it to load. -->
+  <script src="/planview.js"></script>
   <script src="/app.js"></script>
   <!-- Graph and doc links open over this tab instead of navigating away from it.
        Last, and needing nothing from app.js: it works on the anchors, not the app. -->

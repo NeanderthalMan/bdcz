@@ -68,7 +68,7 @@ process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
 const { loadState, saveState, STATE_PATH } = await import(LIB('config.js'));
-const { ANSWER_MAX, ANSWER_TTL_MS, answeredAgo, answeredBefore, pruneAnswered, recordAnswer } = await import(
+const { ANSWER_MAX, ANSWER_TTL_MS, answeredAgo, answeredBefore, hasSettledAnswer, pruneAnswered, recordAnswer } = await import(
   LIB('answered.js')
 );
 
@@ -128,6 +128,45 @@ check('a record with no count still reads as answered once', () => {
     response: 'hi',
     count: 1,
   });
+});
+
+/* ------------------------------------- a reply that settled nothing (bc-b9wn0) */
+
+// A typed answer on a card where an option commissions work is held back as
+// ambiguous: the comment lands, the bead stays in the inbox. Writing it down as an
+// answer drew "⟳ You answered this 11h ago" over a card that had never left, on
+// dv-gr6.290, dv-2uu.172, dv-jdvdr and dv-2uu.59 on 2026-11-28.
+
+check('an unsettled reply is pending, not an answer', () => {
+  const a = recordAnswer({}, 'dv/gr6.290', 'should look hand drawn', NOW, { unsettled: true });
+  assert.deepEqual(answeredBefore(a, 'dv/gr6.290'), {
+    at: null,
+    response: '',
+    count: 0,
+    pending: { at: NOW.toISOString(), response: 'should look hand drawn' },
+  });
+  assert.equal(hasSettledAnswer(answeredBefore(a, 'dv/gr6.290')), false, 'not "asked again"');
+});
+
+check('it leaves an earlier settled answer exactly as it was', () => {
+  const once = recordAnswer({}, 'bc/x', 'Build it', NOW);
+  const after = recordAnswer(once, 'bc/x', 'hmm, and also…', NOW, { unsettled: true });
+  const b = answeredBefore(after, 'bc/x');
+  assert.equal(b.response, 'Build it');
+  assert.equal(b.count, 1, 'a pending reply does not count as answering');
+  assert.equal(b.pending.response, 'hmm, and also…');
+  assert.equal(hasSettledAnswer(b), true);
+});
+
+check('picking an option afterwards settles it and clears the pending reply', () => {
+  const pending = recordAnswer({}, 'bc/x', 'typed', NOW, { unsettled: true });
+  const settled = recordAnswer(pending, 'bc/x', 'Option B', NOW);
+  assert.deepEqual(answeredBefore(settled, 'bc/x'), { at: NOW.toISOString(), response: 'Option B', count: 1 });
+});
+
+check('a pending-only record is pruned on its own date', () => {
+  const old = recordAnswer({}, 'bc/old', 'x', new Date(NOW.getTime() - ANSWER_TTL_MS - 1000), { unsettled: true });
+  assert.deepEqual(pruneAnswered(old, NOW), {});
 });
 
 /* -------------------------------------------------------------------- pruning */

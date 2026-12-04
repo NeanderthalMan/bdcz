@@ -36,6 +36,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT, parseFailures, triage, resultLine, triageSummaryLine, exitCodeFor } from '../lib/triage.js';

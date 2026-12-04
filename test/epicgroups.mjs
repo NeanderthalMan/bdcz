@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * The question list, grouped by the effort each card belongs to. bc-yjekg.
+ * The Inbox, one effort at a time beside an inner rail of efforts. bc-yjekg, bc-dbecx.
  *
- * `epicChunks` in public/app.js turns the waiting questions into a heading per epic with
- * its cards beneath, off `rootboard.epics` (`rowEpics` in lib/server.js). What this holds
- * it to: the server's order survives the grouping, "No epic" is last, a folded group
- * keeps a card that is open, and with no epic known the list is the flat one it was.
+ * `epicSections` in public/app.js splits the waiting questions by epic, off
+ * `rootboard.epics` (`rowEpics` in lib/server.js), and `railChunks` draws the rail and the
+ * one section showing. What this holds it to: the server order survives the split, "No
+ * effort" is last, the shown section is the open card’s, then the picked one, then the
+ * first, and with one section only the list is the flat one it was.
  *
  * Lifted out of the real file with the same `lift` test/p0card.mjs uses, so a rename
  * fails here by name rather than passing over code that no longer exists. `cardHtml` is
@@ -60,9 +61,12 @@ function lift(src, opener) {
   throw new Error(`no statement end after ${opener}`);
 }
 
-/** The list as `epicChunks` would hand it to the reconciler, for a page state you give it. */
-function chunks(rows, { epics = {}, folds = [], open = [] } = {}) {
-  const state = { rootboard: { epics }, epicFolds: new Set(folds), open: new Set(open) };
+/**
+ * The Inbox as `railChunks` would hand it to the reconciler, for a page state you give it:
+ * the waiting beads split by `epicSections`, then whatever other sections you pass.
+ */
+function chunks(rows, { epics = {}, open = [], pick = '', extra = [] } = {}) {
+  const state = { rootboard: { epics }, open: new Set(open), inboxSection: pick };
   const context = vm.createContext({
     String,
     Number,
@@ -74,12 +78,15 @@ function chunks(rows, { epics = {}, folds = [], open = [] } = {}) {
     [
       lift(APP, 'const esc = ('),
       lift(APP, 'function graphUrl(q)'),
-      lift(APP, 'function epicChunks(rows)'),
-      lift(APP, 'function epicHeadHtml(g, folded)'),
-      lift(APP, 'function epicBarHtml(ids)'),
-      'globalThis.out = epicChunks(globalThis.rows);',
+      lift(APP, 'const UNHOMED_SECTION ='),
+      lift(APP, 'function epicSections(rows)'),
+      lift(APP, 'function railChunks(sections)'),
+      lift(APP, 'function railHtml(sections, cur, span)'),
+      lift(APP, 'function sectionHeadHtml(s)'),
+      `globalThis.out = railChunks([...epicSections(globalThis.rows), ...globalThis.extra.map((s) => ({
+        ...s, draw: (q) => '<li>' + q.key + '</li>' }))].filter((s) => s.rows.length));`,
     ].join('\n'),
-    Object.assign(context, { rows })
+    Object.assign(context, { rows, extra })
   );
   // Into this realm: an array built inside the vm is not `deepEqual` to one built here.
   return Array.from(context.out);
@@ -87,70 +94,99 @@ function chunks(rows, { epics = {}, folds = [], open = [] } = {}) {
 
 const q = (key) => ({ key, workspace: key.split('/')[0], id: key.split('/')[1] });
 const E = (workspace, id, title, priority = 1) => ({ workspace, id, title, priority });
+const keys = (out) => out.map((c) => c.key);
+const railItems = (out) => [...out[0].html.matchAll(/data-section="([^"]+)"/g)].map((m) => m[1]);
 
-check('with no epic known for any row, the list is the flat one it was — no bar, no headings', () => {
-  const out = chunks([q('bc/a'), q('bc/b')]);
-  assert.deepEqual(
-    out.map((c) => c.key),
-    ['bc/a', 'bc/b']
-  );
+check('with one section only there is nothing to choose between — the flat list, no rail', () => {
+  assert.deepEqual(keys(chunks([q('bc/a'), q('bc/b')])), ['bc/a', 'bc/b']);
+  const one = chunks([q('bc/a'), q('bc/b')], { epics: { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'x', 'X') } });
+  assert.deepEqual(keys(one), ['bc/a', 'bc/b']);
 });
 
-check('groups come in the order of their first card, and keep the server order inside', () => {
+check('the rail lists every effort in the order of its first card, and shows only the first', () => {
   const out = chunks([q('bc/a'), q('bc/b'), q('bc/c')], {
     epics: { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'y', 'Y'), 'bc/c': E('bc', 'x', 'X') },
   });
-  assert.deepEqual(
-    out.map((c) => c.key),
-    ['@epic-bar', '@epic:bc/x', 'bc/a', 'bc/c', '@epic:bc/y', 'bc/b']
-  );
+  assert.deepEqual(keys(out), ['@rail', '@section', 'bc/a', 'bc/c']);
+  assert.deepEqual(railItems(out), ['bc/x', 'bc/y']);
+  assert.match(out[0].html, /2 efforts/);
 });
 
-check('"No epic" is last, even when its card came first', () => {
+check('a picked effort is the one shown, with the server order kept inside it', () => {
+  const epics = { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'y', 'Y'), 'bc/c': E('bc', 'y', 'Y') };
+  const out = chunks([q('bc/a'), q('bc/b'), q('bc/c')], { epics, pick: 'bc/y' });
+  assert.deepEqual(keys(out), ['@rail', '@section', 'bc/b', 'bc/c']);
+  assert.match(out[0].html, /data-section="bc\/y"\s+aria-current="true"/);
+  assert.match(out[1].html, /<h2 class="section-title">Y<\/h2>/);
+});
+
+check('a picked effort that has left the list falls back to the first', () => {
+  const epics = { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'y', 'Y') };
+  assert.deepEqual(keys(chunks([q('bc/a'), q('bc/b')], { epics, pick: 'bc/gone' })), ['@rail', '@section', 'bc/a']);
+});
+
+check('an open card wins over the pick — its sheet is built out of its row', () => {
+  const epics = { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'y', 'Y') };
+  const out = chunks([q('bc/a'), q('bc/b')], { epics, pick: 'bc/x', open: ['bc/b'] });
+  assert.deepEqual(keys(out), ['@rail', '@section', 'bc/b']);
+});
+
+check('"Unhomed questions" is last on the rail, even when its card came first', () => {
   const out = chunks([q('bc/a'), q('bc/b')], { epics: { 'bc/b': E('bc', 'y', 'Y') } });
-  assert.deepEqual(
-    out.map((c) => c.key),
-    ['@epic-bar', '@epic:bc/y', 'bc/b', '@epic:none', 'bc/a']
-  );
-  assert.match(out.at(-2).html, /No effort/);
+  assert.deepEqual(railItems(out), ['bc/y', 'none']);
+  assert.match(out[0].html, /Unhomed questions/);
+  assert.doesNotMatch(out[0].html, /No effort/, 'bc-or3e3: a loose question is named a defect, not a remainder');
+  assert.match(out[0].html, />1 effort</, 'the rail counts real efforts, not the unhomed bucket');
 });
 
-check('a folded group draws its heading alone, but keeps a card that is open', () => {
-  const epics = { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'x', 'X') };
-  const shut = chunks([q('bc/a'), q('bc/b')], { epics, folds: ['bc/x'] });
-  assert.deepEqual(
-    shut.map((c) => c.key),
-    ['@epic-bar', '@epic:bc/x']
-  );
-  const open = chunks([q('bc/a'), q('bc/b')], { epics, folds: ['bc/x'], open: ['bc/b'] });
-  assert.deepEqual(
-    open.map((c) => c.key),
-    ['@epic-bar', '@epic:bc/x', 'bc/b']
-  );
+check('the unhomed section says what is wrong with its cards and what to do — bc-or3e3', () => {
+  const out = chunks([q('bc/a'), q('bc/b')], { epics: { 'bc/b': E('bc', 'y', 'Y') }, pick: 'none' });
+  assert.deepEqual(keys(out), ['@rail', '@section', 'bc/a']);
+  assert.match(out[1].html, /<h2 class="section-title">Unhomed questions<\/h2>/);
+  assert.match(out[1].html, /class="section-note">No effort holds these/);
+  assert.match(CSS, /\.section-note \{/);
 });
 
-check('the heading counts the whole group, folded or not, and says which epic it is', () => {
-  const epics = { 'bc/a': E('bc', 'x', 'X', 0), 'bc/b': E('bc', 'x', 'X', 0) };
-  const head = chunks([q('bc/a'), q('bc/b')], { epics, folds: ['bc/x'] })[1].html;
+check('a real effort’s heading carries no unhomed note', () => {
+  const out = chunks([q('bc/a'), q('bc/b')], { epics: { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'y', 'Y') } });
+  assert.doesNotMatch(out[1].html, /section-note/);
+});
+
+check('the rows no effort holds are rail entries of their own, under "Everything else"', () => {
+  const out = chunks([q('bc/a')], {
+    epics: { 'bc/a': E('bc', 'x', 'X') },
+    extra: [{ id: '@pr', label: 'Pull requests', rows: [{ key: 'pr:bc#1' }] }],
+    pick: '@pr',
+  });
+  assert.deepEqual(railItems(out), ['bc/x', '@pr']);
+  assert.match(out[0].html, /Everything else/);
+  assert.deepEqual(keys(out), ['@rail', '@section', 'pr:bc#1']);
+  assert.match(out[1].html, /1 item</);
+});
+
+check('the rail spans the heading and every card beside it', () => {
+  const epics = { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'x', 'X'), 'bc/c': E('bc', 'y', 'Y') };
+  assert.match(chunks([q('bc/a'), q('bc/b'), q('bc/c')], { epics })[0].html, /grid-row: span 3/);
+});
+
+check('the heading counts the section and says which epic it is', () => {
+  const epics = { 'bc/a': E('bc', 'x', 'X', 0), 'bc/b': E('bc', 'x', 'X', 0), 'bc/c': E('bc', 'y', 'Y') };
+  const head = chunks([q('bc/a'), q('bc/b'), q('bc/c')], { epics })[1].html;
   assert.match(head, /2 waiting/);
-  assert.match(head, /aria-expanded="false"/);
   assert.match(head, /class="pill p0">P0</);
   assert.match(head, /href="\/graph\?ws=bc&amp;id=x"/);
 });
 
-check('an epic title cannot write markup into the heading', () => {
-  const head = chunks([q('bc/a')], { epics: { 'bc/a': E('bc', 'x', '<img src=x onerror=1>') } })[1].html;
-  assert.doesNotMatch(head, /<img/);
+check('an epic title cannot write markup into the rail or the heading', () => {
+  const epics = { 'bc/a': E('bc', 'x', '<img src=x onerror=1>'), 'bc/b': E('bc', 'y', 'Y') };
+  const out = chunks([q('bc/a'), q('bc/b')], { epics });
+  assert.doesNotMatch(out[0].html + out[1].html, /<img/);
 });
 
-check('the bar offers to fold until everything is folded, then to unfold', () => {
-  const epics = { 'bc/a': E('bc', 'x', 'X'), 'bc/b': E('bc', 'y', 'Y') };
-  assert.match(chunks([q('bc/a'), q('bc/b')], { epics, folds: ['bc/x'] })[0].html, /Fold all/);
-  assert.match(chunks([q('bc/a'), q('bc/b')], { epics, folds: ['bc/x', 'bc/y'] })[0].html, /Unfold all/);
-});
-
-check('the heading is a full-size tap target', () => {
-  assert.match(CSS, /\.epic-fold \{[^}]*min-height: var\(--tap\)/);
+check('a rail entry is a full-size tap target, and the rail is two columns only above phone width', () => {
+  assert.match(CSS, /\.rail-item \{[^}]*min-height: var\(--tap\)/);
+  assert.match(CSS, /\.list:has\(> \.inbox-rail\) \{[^}]*grid-template-columns: 232px/);
+  assert.match(CSS, /@media \(max-width: 719px\) \{\s*\.list:has\(> \.inbox-rail\) \{ grid-template-columns: minmax\(0, 1fr\); \}/);
 });
 
 console.log(`\n${failures ? `\x1b[31m${failures} of ${ran} failed\x1b[0m` : `\x1b[32mall good\x1b[0m (${ran})`}\n`);

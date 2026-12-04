@@ -76,7 +76,7 @@ process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
 const { handoffPromptFor } = await import(LIB('session.js'));
-const { wantsAdvocate } = await import(LIB('epicadvocate.js'));
+const { wantsAdvocate } = await import(LIB('effortadvocate.js'));
 
 let failures = 0;
 let ran = 0;
@@ -163,7 +163,8 @@ check("the fallback's words are the daemon's: bin/open-handoff says the same loa
   // Which path opened the successor must not change what the successor does. Since
   // bc-nense the fallback is in this repo, so the two briefs can be held to each other.
   const src = read('bin', 'open-handoff');
-  const prompt = src.slice(src.indexOf('PROMPT="'), src.indexOf('<it>."') + '<it>."'.length);
+  const END = 'blocked by its own child."';
+  const prompt = src.slice(src.indexOf('PROMPT="'), src.indexOf(END) + END.length);
   assert.ok(prompt.length > 20, 'the PROMPT block moved — find it again rather than pass vacuously');
   assert.match(prompt, /bd show \$\{ID\} --json \| jq -r '\.\[0\]\.description'/, 'the byte-exact read');
   assert.match(prompt, /node \$\{CLAIM_BIN\} \$\{ID\}/, 'the session-keyed claim (bc-3jzrd)');
@@ -174,6 +175,17 @@ check("the fallback's words are the daemon's: bin/open-handoff says the same loa
   assert.ok(!/bd close/.test(prompt), 'and never the discuss-and-close brief');
   assert.match(prompt, /bd comments add \$\{ID\}/, 'the status goes on the bead');
   assert.match(prompt, /--labels=human,author-decision/, 'and each question is its own human bead');
+  // bc-or3e3: and under an effort, never the handoff it parks.
+  assert.match(prompt, /--labels=human,author-decision --parent=<effort>/, 'filed under an effort');
+  assert.match(prompt, /never \$\{ID\} itself/, 'and not under the bead it blocks');
+});
+
+check('a question the successor files carries --parent, and is told how to find one — bc-or3e3', () => {
+  const brief = handoffPromptFor('beadcause', 'bc-hb7j');
+  assert.match(brief, /--labels=human,author-decision --parent=<effort>/);
+  assert.match(brief, /bd show bc-hb7j --json \| jq -r '\.\[0\]\.parent'/, 'where the effort comes from');
+  assert.match(brief, /bd list --type=epic --status=open/, 'or the list to pick one from');
+  assert.match(brief, /Never bc-hb7j itself/, 'never the handoff it then blocks');
 });
 
 check('before it stops, the successor writes to the tracker rather than the window', () => {
@@ -349,6 +361,8 @@ if (!haveTools) {
     path.join(stub, 'bd'),
     [
       '#!/bin/sh',
+      // `show <id> --json`, for the host:mac check (bc-d2ope): whatever $HOME/show.json holds.
+      'if [ "$1" = show ]; then cat "$HOME/show.json" 2>/dev/null || echo "[]"; exit 0; fi',
       '[ "$1" = where ] || exit 1',
       'if [ -n "$BEADS_DIR" ]; then printf \'{"path":"%s"}\\n\' "$BEADS_DIR"; exit 0; fi',
       'd="$(pwd -P)"',
@@ -380,6 +394,13 @@ if (!haveTools) {
   const wt = path.join(main, '.claude', 'worktrees', 'wt');
   git('worktree', 'add', '-q', '-b', 'worktree-wt', wt);
 
+  // A remote workspace's checkout, with its `dir` in config; and one with no `dir`, found the
+  // way lib/remotews.js findWorkspace finds it — at ~/beads/<name>/.beads.
+  const remote = path.join(home, 'projects', 'remoterepo');
+  fs.mkdirSync(path.join(remote, '.beads'), { recursive: true });
+  const remote2 = path.join(home, 'beads', 'rws2');
+  fs.mkdirSync(path.join(remote2, '.beads'), { recursive: true });
+
   const portFile = path.join(home, 'health-port');
   const daemon = spawn(
     process.execPath,
@@ -387,7 +408,7 @@ if (!haveTools) {
       '-e',
       "const http=require('http'),fs=require('fs');" +
         "const s=http.createServer((q,r)=>{r.writeHead(200,{'content-type':'application/json'});" +
-        "r.end(JSON.stringify({ok:true,workspaces:['wsrepo']}))});" +
+        "r.end(JSON.stringify({ok:true,workspaces:['wsrepo','rws','rws2']}))});" +
         "s.listen(0,'127.0.0.1',()=>fs.writeFileSync(process.argv[1],String(s.address().port)))",
       portFile,
     ],
@@ -404,7 +425,17 @@ if (!haveTools) {
   fs.mkdirSync(path.join(home, '.config', 'beadcause'), { recursive: true });
   fs.writeFileSync(
     path.join(home, '.config', 'beadcause', 'config.json'),
-    JSON.stringify({ port: Number(port), token: 'test-token', workspaces: [{ name: 'wsrepo', dir: path.join(main, '.beads') }] })
+    JSON.stringify({
+      port: Number(port),
+      token: 'test-token',
+      workspaces: [{ name: 'wsrepo', dir: path.join(main, '.beads') }],
+      // Another machine's (bc-d2ope). `localhost`, not 127.0.0.1, so the emitted base says
+      // which daemon was chosen; the same stand-in answers both.
+      remoteWorkspaces: {
+        rws: { url: `http://localhost:${port}/`, token: 'remote-token', dir: path.join(remote, '.beads') },
+        rws2: { url: `http://localhost:${port}` },
+      },
+    })
   );
 
   const esc = (p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -506,6 +537,43 @@ if (!haveTools) {
     const m = r.all.match(/POST \/api\/handoff\s+(\{.*\})/);
     assert.ok(m, r.all);
     assert.equal(JSON.parse(m[1]).workspace, 'wsrepo');
+  });
+
+  /* ----------------------- a workspace another daemon serves goes there (bc-d2ope) */
+
+  const asked = (r) => {
+    const m = r.all.match(/would ask the beadcause on (\S+):\n\s+POST \/api\/handoff\s+(\{.*\})/);
+    assert.ok(m, `the daemon path was not taken:\n${r.all}`);
+    return { base: m[1], ws: JSON.parse(m[2]).workspace };
+  };
+
+  check('a remoteWorkspaces name is sent to that daemon, not to loopback', () => {
+    // The laptop serves only the work graph; every personal one is studio's. Before this the
+    // script matched `.workspaces[]` alone, found nothing, and opened a local iTerm.
+    assert.deepEqual(asked(opener(['-d', remote])), { base: `http://localhost:${port}`, ws: 'rws' });
+  });
+
+  check('one with no `dir` is found at ~/beads/<name>, like findWorkspace', () => {
+    assert.deepEqual(asked(opener(['-d', remote2])), { base: `http://localhost:${port}`, ws: 'rws2' });
+  });
+
+  check('a local workspace still goes to loopback', () => {
+    assert.deepEqual(asked(opener(['-d', main])), { base: `http://127.0.0.1:${port}`, ws: 'wsrepo' });
+  });
+
+  check('a host:mac handoff is not sent to another machine — it opens here', () => {
+    fs.writeFileSync(path.join(home, 'show.json'), JSON.stringify([{ id: 'bc-hb7j', labels: ['handoff', 'host:mac'] }]));
+    try {
+      const r = opener(['-d', remote]);
+      assert.equal(r.code, 0, r.all);
+      assert.ok(!/POST \/api\/handoff/.test(r.all), `it sent a Mac-only handoff away:\n${r.all}`);
+      assert.match(r.err, /host:mac/, r.all);
+      assert.match(r.out, cdLine(remote), r.all);
+      // And only to *another* machine: the local daemon may still have it.
+      assert.equal(asked(opener(['-d', main])).ws, 'wsrepo');
+    } finally {
+      fs.rmSync(path.join(home, 'show.json'), { force: true });
+    }
   });
 
   daemon.kill();

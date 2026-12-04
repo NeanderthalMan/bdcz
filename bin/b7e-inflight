@@ -8,7 +8,7 @@
  *     b7e-inflight --bead bc-x             the PRs naming this bead (open + recently merged)
  *     b7e-inflight --files public/a.js public/b.js   PRs whose diff touches either path
  *     b7e-inflight --files public/a.js --since 30     …and widen the merged window
- *     b7e-inflight -w sorrel               a workspace other than this checkout's own
+ *     b7e-inflight -w acme               a workspace other than this checkout's own
  *     b7e-inflight --json                  one object per row, for a caller
  *     b7e-inflight --dir <root>            another tree — this is how it is tested
  *
@@ -41,6 +41,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';

@@ -115,6 +115,9 @@ async function tick({
       askSuperseded: false,
       flagInMain: false,
       flagFinishedEpics: false,
+      // The plan gate (bc-ar647.1) is on by default; test/plangate.mjs owns it, and this
+      // suite is about what an endorsed plan records when it dispatches.
+      planGate: false,
       ...overrides,
     },
   };

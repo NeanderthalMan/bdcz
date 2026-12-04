@@ -181,6 +181,12 @@ check('one sentence: sessions running, ready and blocked, and a way to the detai
   assert.match(html, /3 sessions running · 15 ready · 4 blocked/);
   assert.match(html, /href="#advocates"/, 'nothing leads to the advocate console');
   assert.ok(!html.includes('work-health-trouble'), 'healthy plumbing was reported anyway');
+  // bc-7brj4: the doors are named for where they go, in a labelled row, and the card says
+  // what Work is for — bare `details ›` trailing the counts read as stray breadcrumbs.
+  assert.match(html, /<nav class="work-doors" aria-label="More on Work">/);
+  for (const name of ['All efforts', 'Advocates', 'Releases', 'Mirror']) assert.ok(html.includes(`>${name}</a>`), `no ${name} door`);
+  assert.ok(!/details ›/.test(html), 'the vague "details ›" door is back');
+  assert.match(html, /class="work-health-what"/, 'Work no longer says what it is for');
 });
 
 check('it counts the space on screen, not every repo', () => {
@@ -202,6 +208,27 @@ check('the plumbing surfaces on its own only when it is wrong', () => {
 check('before the first answer it says it is asking, rather than three zeroes', () => {
   const { workHealthHtml } = room();
   assert.match(workHealthHtml(), /Asking the advocates/);
+});
+
+console.log('\nthe trail back');
+
+check('every one of Work’s details panes carries the Work › breadcrumb (bc-7brj4)', () => {
+  // Read the pane list off the Work pill itself, so a fourth details pane added there
+  // fails here until it has a way back — Efforts shipped without one.
+  const bar = read('public/viewbar.js');
+  const views = JSON.parse(
+    bar.match(/id: 'epics',[^\n]*views: (\[[^\]]*\])/)[1].replace(/'/g, '"')
+  );
+  assert.ok(views.length >= 3, `the Work pill lists ${views.length} details panes`);
+  const html = read('public/index.html');
+  for (const v of views) {
+    const at = html.indexOf(`<div class="pane" data-pane="${v}"`);
+    assert.notEqual(at, -1, `no ${v} pane in index.html`);
+    const next = html.indexOf('<div class="pane" data-pane=', at + 10);
+    const pane = html.slice(at, next === -1 ? html.length : next);
+    assert.match(pane, /class="pane-crumbs"[^]*data-back="epics">Work<\/button>/, `${v} has no Work › breadcrumb`);
+    assert.match(pane, /class="pane-crumb-here"/, `${v}'s breadcrumb does not name the pane`);
+  }
 });
 
 console.log(`\n${failures ? `\x1b[31m${failures} of ${ran} failed\x1b[0m` : `\x1b[32mall good\x1b[0m (${ran})`}\n`);
