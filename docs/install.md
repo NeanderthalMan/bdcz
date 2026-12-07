@@ -15,17 +15,71 @@ or wherever [`workspaceRoots`](config.md#where-trackers-live--workspaceroots-and
 
 **On Ubuntu/Debian** there is no Homebrew step: the installer uses `apt-get` (through
 `sudo -n`, so with no passwordless sudo it prints the command instead of prompting) for `gh`,
-`jq`, `tmux`, `git`, `curl` and `expect`; downloads `bd` from its GitHub release (checksum
+`jq`, `tmux`, `git`, `curl`, `expect` and `zsh` — every agent session starts as `/bin/zsh -lic`,
+so without zsh none can open; a home with no zsh startup file gets a one-comment `~/.zshrc`,
+or zsh's new-user menu would open in every agent window; downloads `bd` from its GitHub release (checksum
 verified) into `~/.local/bin`; and installs Claude Code with npm into `~/.local`. tmux
 replaces iTerm2. Node comes from apt only if apt's is 20+ — Ubuntu 24.04's is 18, so use
 [NodeSource](https://github.com/nodesource/distributions) or nvm first. Tailscale is
 named, not installed.
 
 **Phone support is off by default** — beadcause answers on `http://127.0.0.1:4318`, on this
-Mac only. Turn it on later with `npm run install-service -- --phone`: that installs
+machine only. Turn it on later with `npm run install-service -- --phone`: that installs
 [Tailscale](https://tailscale.com) (from a terminal — its installer wants an admin password),
 listens on the tailnet address too, and prints the pairing QR. Sign Tailscale in on the Mac
 and the phone as the same user first.
+
+**It adds beadcause to the Claude Code status line** — the line under the prompt — when
+you have no status line of your own:
+
+```
+🔖 bc-x1y · 🎫 JIRA-6721  |  ● ⏳3 (1 stuck) · #312 Gate tests 14m · ✋7 · ⚙16
+```
+
+The session's bead and its JIRA ticket (when the bead's `external_ref` names one), then
+the daemon: a light (green healthy, amber stale build or a red base, red down), the merge
+queue and anything stuck in it, the pull request it is on and for how long, beads asking
+you, and live sessions. Each piece ⌘-clicks through to the bead, the ticket, the app, the
+PRs board or the pull request. Every warning is a link too: each repo named after
+**main red** opens its hold bead, else the failing run or the commit's checks on GitHub;
+**stale build** opens the releases page; **(N stuck)** opens the PRs board. A status line you already have is never replaced; the
+installer prints the one line to paste into it instead. `--no-statusline` skips the step,
+`BEADCAUSE_STATUSLINE=0` blanks the segment, and `scripts/statusline.sh` has the details.
+
+Around it, the status line draws the session's own lines too (all in `scripts/statusline.sh`,
+bc-5req8): 📌 the session name, 📁 the working directory (a worktree as `repo ⑂ name`), 👤
+the signed-in account; then the model, 💰 this turn's and this session's cost, 🧩 context
+used against the window with a compact-soon / compact-now / start-fresh alert, and ⏱ the
+session's time; and last, 💬 the last prompt you typed (or 💤 idle time, with a Stop hook
+that writes `$TMPDIR/claude-idle-<session_id>`). Same on macOS and Linux.
+`BEADCAUSE_STATUSLINE_SESSION=0` goes back to the segment alone.
+
+**It wires beadcause's Claude Code hooks** into `~/.claude/settings.json` (and
+`$CLAUDE_CONFIG_DIR/settings.json`, when that is a different file), on macOS and Linux
+alike:
+
+- `scripts/claim-guard.sh guard` on `PreToolUse` for `Write|Edit|NotebookEdit`, and
+  `scripts/claim-guard.sh release` on `SessionEnd` — the only writers of the file-claim
+  register, which is how a session learns that another one is already editing a file and
+  how the advocate holds back a bead whose files are taken.
+- `scripts/bash-guard.sh` on `PreToolUse` for `Bash` — refuses the shell commands this
+  setup forbids (`gh auth switch`, `bd init` over a CLAUDE.md, …). Every rule in it is a
+  mistake an unattended session makes, so a host that runs workers needs it most.
+
+Both fail open: with the daemon down, or `jq` missing, they say nothing and the edit goes
+ahead. That is also why a missing hook used to go unnoticed — so the daemon now says so:
+when sessions are live on this host and the claim hook is not in settings, or no edit has
+reached the register for 45 minutes, the Work page's health line carries a ⚠ clause.
+A re-run changes nothing, every other key in settings.json is kept, a hook of your own is
+never touched, and one of ours pointing at an old checkout is pointed at this one.
+**An update finishes this step itself.** A merge deploys through a router swap, not
+through the installer, so a host installed before a hook existed would never get it. The
+backend therefore adds any of these hooks that is missing each time it is promoted — from
+the installed main checkout only, additions only (a hook already wired is never re-pointed
+or removed), never under a suite, and `BEADCAUSE_HOOK_REFRESH=off` turns it off. A second
+promotion writes nothing.
+`npm run uninstall-service` takes ours out. `node scripts/claude-hooks.mjs
+[--dry-run|--uninstall]` runs the step on its own. Rules: `lib/claudehooks.js`.
 
 **It links beadcause's Claude Code skills** from `skills/` in the checkout into
 `~/.claude/skills` (and `$CLAUDE_CONFIG_DIR/skills`, when that is a different folder):
@@ -33,18 +87,32 @@ and the phone as the same user first.
 - **`/bdcz <anything>`** files a bead in the beadcause tracker from any session in any repo.
   It is ordinary, ready work, not an agent-filed `unendorsed` one.
 - **`/handoff`** writes the session's handoff bead and opens its successor.
+- **`/merge`** approves a pull request into the merge queue (`beadcause-merge`).
+- **`/endorse`** takes the `unendorsed` hold off beads an agent filed (`beadcause-endorse`).
 
 They are links, so a `git pull` updates them. A skill of your own with the same name is
 never replaced; the installer says so, and `node scripts/claude-skills.mjs --replace`
 moves yours into `~/.config/beadcause/replaced-skills/` and links beadcause's.
 `npm run uninstall-service` removes only the links it made. Rules: `lib/claudeskills.js`.
 
+**It puts every beadcause command on PATH** — each `"bin"` entry in package.json
+(`beadcause-merge`, `beadcause-file`, `beadcause-endorse`, `b7e-gate`, …) gets a small
+shim in `~/.local/bin`, the same folder on macOS and Linux, so the skills above and any
+shell can call them from any directory. Each shim is marked as beadcause's (its second
+line is `# beadcause-shim: <checkout>`); a file of your own with a command's name is never
+replaced, only reported. If `~/.local/bin` is not already on your PATH, a marked
+`# >>> beadcause bin >>>` block adds it in `~/.zshrc` / `~/.bashrc` (open a new shell to
+pick it up). A re-run changes nothing and drops shims for commands package.json no
+longer has; `npm run uninstall-service` removes the shims and the block it wrote.
+`node scripts/bin-shims.mjs [--dry-run|--uninstall]` runs the step on its own, and
+`BEADCAUSE_BIN_DIR` puts the shims somewhere else. Rules: `lib/binshims.js`.
+
 ```bash
 git clone <this repo> beadcause && cd beadcause
 npm run install-service
 ```
 
-That installs anything missing, installs dependencies, **points this Mac at the team's
+That installs anything missing, installs dependencies, **points this machine at the team's
 tracker if there is one**, **asks you the handful of things that can't be guessed**,
 generates a launchd plist for *your* home directory and node binary, starts the service,
 waits for it to answer, and — with `--phone` — prints the pairing QR. It's re-runnable — run it again after
@@ -61,6 +129,14 @@ answer. Skip the choice with `npm run install-service -- --simple` (or
 questions with `npm run configure -- --custom`. A machine where no tracker is found goes
 straight to the first question, because where your workspaces live is the one thing a
 default cannot know there.
+
+**Changing one setting later.** Once `config.json` exists, `npm run configure` opens on a
+numbered menu of the settings with their current values instead (bc-cqjil). Type a
+number — or several, comma-separated — to answer just those questions; everything else
+is left as it is. `a` walks every question, and `q` (the default) quits changing
+nothing. `npm run configure -- --only signin` does the same without the menu; the ids
+are `roots, name, shared, spaces, code, shell, ntfy, slack, dispatch, console,
+advocates, repos, confluence, signin`.
 
 The questions, all with a safe default on Enter: **where your workspaces live** (the
 directories discovery reads, `~/beads` unless you say otherwise), **what the agents should call you**
@@ -103,7 +179,7 @@ It still exits non-zero — it just never exits with nothing running.
 
 ```bash
 npm run monitor              # live view of what the daemon is doing
-npm run onboard              # is this Mac pointed at the team's tracker? (--dry-run to ask)
+npm run onboard              # is this machine pointed at the team's tracker? (--dry-run to ask)
 npm run check                # the checks around the agent log — safe with the daemon up
                              # (also run inside `npm test`, as test/agentlog.mjs)
 npm run secrets              # has a secret ever reached the config repo's history?
@@ -126,6 +202,24 @@ machine, because `node` alone moves between `/opt/homebrew/bin`, `/usr/local/bin
 and any number of nvm paths. Kill any hand-started instance before installing — a
 second one can't bind the port, and it exits 1 rather than lingering, because
 otherwise its poller would keep firing notifications with no listener behind them.
+
+**The menu bar icon.** On a Mac, `scripts/tray.sh` builds `macos/BeadcauseTray.swift` with
+`swiftc` (from the Xcode Command Line Tools) into
+`~/Library/Application Support/beadcause/Beadcause.app` and loads it as a third LaunchAgent,
+`n12n.beadcause.tray`. **You never build it by hand.** The installer runs it, and so does the
+daemon: whenever launchd starts the router and finds no icon installed (which is what a
+deploy's restart does), `lib/tray.js` installs it. After that it keeps itself current. When
+a deploy changes the Swift file, the running icon notices, exits, and the launchd job, which
+runs `tray.sh run` rather than the binary, rebuilds it and starts the new one. The icon shows whether the daemon is answering and how many beads are
+asking you — the same `/api/health`, `/api/spaces` and `/api/questions` the Claude Code status
+line reads — and its menu opens the app, the endorsement and merge queues, the docket and the
+advocate console, and starts, stops or restarts the daemon through `scripts/service.mjs`, the
+way `npm start | stop | restart` does. **Quit** keeps it gone until the next login; a crash
+brings it back. It is compiled on your Mac rather than shipped built, so there is nothing to
+sign or notarise and no Gatekeeper prompt. `--no-tray` removes it and records
+`tray.enabled: false` in config.json so the daemon does not put it back; `--tray` turns it on
+again. A missing `swiftc` or a failed compile is a warning, never a failed install, and a
+source that won't compile leaves the last good icon running.
 
 ### On Linux — a server with tmux for a terminal
 
@@ -163,6 +257,22 @@ What that does differently from the Mac:
   when your last ssh session closes. `uninstall-service` leaves lingering as it found it.
 - **No "console at login" window.** That is a macOS LaunchAgent; open
   `http://127.0.0.1:4318/monitor` yourself.
+- **An interactive `claude` you type runs inside tmux** (bc-60iyf). The installer adds a
+  `claude` function to `~/.bashrc` / `~/.zshrc` (whichever exist) that opens it as a new window
+  of the workspace's tmux session, `bc-<repo>`, and attaches you through a viewer session that
+  goes away when you detach. So it shows in the menu bar icon's *Live sessions*, a Mac can
+  attach to it, and a dropped ssh leaves it running. Inside tmux, piped, `-p`, `--version` and
+  subcommands like `claude mcp` run as plain `claude`. `--no-claude-tmux` leaves the shell alone
+  (and takes the function out again); `BEADCAUSE_NO_CLAUDE_TMUX=1` skips it for one shell.
+- **On the Mac, a `claude` typed in a remote workspace opens on that host** (bc-1jws0).
+  `bash scripts/claude-studio.sh install` adds a `claude` function to the Mac's `~/.zshrc`. In a
+  repo whose `remoteWorkspaces.<repo>` entry has an `ssh` host, it runs `ssh -t <host>` into the
+  same path under the remote `$HOME` (the repo root there if it lacks that directory), and the
+  host's own `claude` function above puts it in `bc-<repo>`. Everything else stays local,
+  including every repo with no `ssh`, `-p`, subcommands, `-r`/`-c` resumes, a host that does not
+  answer, and the windows the daemon and `open-handoff` start themselves. It warns when the
+  laptop checkout has uncommitted or unpushed work, because the remote clone does not have it.
+  `BEADCAUSE_CLAUDE_LOCAL=1 claude` keeps one session local. `… claude-studio.sh remove` undoes it.
 
 ```bash
 systemctl --user status beadcause.service     # is it up?
@@ -211,16 +321,13 @@ works anywhere (switch windows with `Ctrl-b n` / `Ctrl-b w`).
    (its installer is a script to pipe into a shell); it names
    [tailscale.com/download/linux](https://tailscale.com/download/linux). Then
    `sudo tailscale up`, and sign the phone in as the same user. Check `tailscale status`.
-2. **Make the daemon able to find it.** It looks for the binary in `/usr/local/bin`,
-   `/opt/homebrew/bin` and the macOS app, and Tailscale's Linux package installs
-   `/usr/bin/tailscale`, so for now:
-   `sudo ln -s /usr/bin/tailscale /usr/local/bin/tailscale` (tracked as bc-obucr.10; this
-   goes away when that lands). Without it `--phone` says it needs Tailscale up when it is.
-3. `npm run install-service -- --phone`, then `npm run qr` (or `node bin/beadcause.js --url`
+   The daemon finds the package's `/usr/bin/tailscale` itself — no symlink, and no PATH
+   lookup (a systemd unit's PATH is not your shell's).
+2. `npm run install-service -- --phone`, then `npm run qr` (or `node bin/beadcause.js --url`
    for the link as text, which is easier to copy out of an ssh session than a QR is to scan
    from one — the QR renders in any terminal wide enough for it). Pair as under
    [Pairing a phone](#pairing-a-phone).
-4. **Push needs ntfy, and a server has no browser to subscribe in.** Either use the
+3. **Push needs ntfy, and a server has no browser to subscribe in.** Either use the
    Android app, which needs nothing else, or install the ntfy app on the phone, subscribe it
    to the topic in `ntfy.topic` of `~/.config/beadcause/config.json`, and set
    `"ntfy": { "enabled": true }` there. A topic on the public `ntfy.sh` is readable by
@@ -283,7 +390,7 @@ wrong on the next one. Set `"checkout": true` and `dir` becomes only the suggest
 Onboarding then looks for a clone of the remote's repo — by its git remotes, not its name —
 at `dir`, then at `~/*/architecture` and `~/*/*/architecture`, and asks *"Where is your
 clone of github.com/northwind/architecture?"* with what it found as the default. An answer
-that is not a clone of that repo is asked again. The answer goes into this Mac's
+that is not a clone of that repo is asked again. The answer goes into this machine's
 [`workspaceDirs`](config.md), which is also what the daemon reads to find the workspace, so
 it is asked once — unless that name is `null` there, a retired tracker, which an install
 never brings back. Without a terminal, or whenever the installer would not ask its setup
@@ -431,8 +538,10 @@ sessions. With it, the tabs are moved as they are, busy ones included:
   `npm run dolt-mode -- --revert <workspace>` is the way back. Nothing is supervised —
   bd starts each server itself on the first call and a tracker nobody touches never
   runs one. A tracker whose `.beads/metadata.json` is committed (a team's in-repo
-  graph) is refused rather than changed, because the setting names an absolute path on
-  one Mac. See `lib/doltmode.js`.
+  graph) is not changed unless you pass `--force`. With it, the file is written in a form
+  that is safe to commit: its data dir is relative, so one commit puts every clone on its
+  own server. See [Every clone on its own Dolt server](operations.md#every-clone-on-its-own-dolt-server-bc-1c03d)
+  and `lib/doltmode.js`.
 - **Nothing is exposed beyond the tailnet.** The router binds `127.0.0.1` and your
   Tailscale IP, never `0.0.0.0`; the backends behind it bind loopback only.
 - **The tailnet address is HTTPS**, with a real certificate for your MagicDNS name and

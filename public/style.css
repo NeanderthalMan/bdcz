@@ -39,6 +39,26 @@
   --bead-flash: #ffffff;
   --radius: 14px;
   --tap: 48px;
+  /* The two smallest steps of the type scale (test/metricscale.mjs), as tokens rather
+     than literals, so a phone can floor them (bc-ip8t0.20). On a wide screen they are
+     the 9px and 11px the scale names; below 720px both are 13px — see the block after
+     this one. 12px would have been the smaller change and it is not a step: the scale
+     rounds a 12 to 11 or 13 and never keeps it (bc-sb66q). The sheet says
+     `var(--type-11)` everywhere it used to say 11px, and the suite refuses a bare 9px or
+     11px from now on, because one literal is the whole of how the floor leaks. */
+  --type-9: 9px;
+  --type-11: 11px;
+}
+
+/* Phone width — the same 720px line the inbox's rail folds on. Nothing renders text
+   below 13px here: the 9px eyebrows and 11px meta lines read at the size of the line
+   they sit under, which costs a row of chips or a meta line a wrap on a 360px phone and
+   buys text that does not need a pinch to read. */
+@media (max-width: 719px) {
+  :root {
+    --type-9: 13px;
+    --type-11: 13px;
+  }
 }
 
 @media (prefers-color-scheme: light) {
@@ -499,7 +519,7 @@ body {
    below — so a group `paintGroup` has hidden, said only as its note, drew as a pill beside
    that note: "PR status: unmerged" twice on Home (bc-yjekg). */
 .filter-summary[hidden] { display: none; }
-.filter-summary .caret { flex: 0 0 auto; font-size: 9px; }
+.filter-summary .caret { flex: 0 0 auto; font-size: var(--type-9); }
 .filter-one.open .filter-summary { border-color: var(--accent); color: var(--text); }
 /* Narrowed is a state you have to be able to see without opening anything — the whole
    risk of a filter behind a control is forgetting it is set. Per pill since bc-khoe.26,
@@ -570,7 +590,7 @@ body {
   flex: 0 1 auto;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted);
-  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
 }
 .filter-summary.on .filter-legend { color: inherit; opacity: 0.72; }
 /* Inside the panel there is room to wrap, and nothing below to scroll past — so the
@@ -774,7 +794,7 @@ body {
 */
 .chip.quiet { border-style: dashed; opacity: 0.75; }
 .chip.quiet[aria-pressed="true"] { opacity: 1; }
-.chip .bell { font-size: 11px; }
+.chip .bell { font-size: var(--type-11); }
 
 /*
   The space picker — public/spacebar.js, in the top bar of every standing view.
@@ -811,7 +831,7 @@ body {
   fit with its *label* rather than with the bar, capped at 130px and ellipsised past it
   while the dropdown keeps every full name (see `.spacepick` below). That is the one thing
   bc-hne3 refused to spend, and the reason it is affordable now is that the value is still
-  on screen: `beadcause` reads whole, `northwind-pl…` reads as narrowed-to-something, and
+  on screen: `beadcause` reads whole, `globex-pl…` reads as narrowed-to-something, and
   the accent border below says something is being kept off the screen either way.
 
   `scripts/topbar-check.mjs` is now the check that the bar is **one** row, and it fails the
@@ -854,7 +874,7 @@ body {
 
   **The cap is a number rather than a percentage, and that is the part worth reading.** A
   select is sized by its *widest option* and not by its selected one, so left to grow it is
-  a 170px box on the day you are looking at `ehden`, purely because `northwind-platform` is
+  a 170px box on the day you are looking at a short-named repo, purely because `globex-platform` is
   somewhere in the list. 130px is what the twelve characters this replaces measured at, so
   the row's arithmetic is the one bc-khoe.5 spent and `scripts/topbar-check.mjs` still
   fails the repo for a second row.
@@ -906,8 +926,31 @@ body {
   right: 11px;
   pointer-events: none;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
 }
+
+/*
+  The ⚙ beside the name — Settings (bc-qzng7.13). It was the picker's first row until the
+  picker went back to listing spaces only. Square and the select's own height, so the two
+  read as one pair, and `flex: none` so the row pays for it out of the select's label
+  (which is shrinkable and ellipsised) rather than by wrapping: 34px of mark, the bar's
+  12px gap, 130px of picker at most, the spacebar's 8px gap and 31px of gear is 215px of
+  the 328px a 360px phone leaves inside the bar's padding.
+*/
+.spacegear {
+  flex: none;
+  display: flex; align-items: center; justify-content: center;
+  width: 31px; height: 31px;
+  padding: 0; margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 16px; line-height: 1;
+  cursor: pointer;
+}
+.spacegear:hover { color: var(--text); }
+.spacegear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /*
   Narrowed, and saying so. The accent border is the whole of how you tell at a glance
@@ -947,6 +990,26 @@ body {
   font-size: 13px; line-height: 1.35;
 }
 .stale[hidden] { display: none; }
+
+/*
+  "Still sending" — the inbox's owed writes, public/submitqueue.js (bc-ip8t0.11).
+
+  Above the list rather than over it, and quieter than `.stale`: nothing is wrong, an
+  answer is simply not on the record yet. It says so because the one thing a reader must
+  not conclude is that an answer still on its way was lost — and after a reload there is
+  no flight left on screen to say it instead.
+*/
+.owed {
+  /* A row of the shell like `.filters` above it: fixed height, the scroller under it
+     takes the slack. */
+  flex: none;
+  padding: 8px 16px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: var(--text);
+  font-size: 13px; line-height: 1.35;
+}
+.owed[hidden] { display: none; }
 .stale-what { flex: 1 1 auto; min-width: 0; }
 /* A real target, because it is pressed in exactly the situation where a thumb is already
    irritated — and it is the one control that puts the screen right. */
@@ -1013,7 +1076,7 @@ body {
   background: var(--bg);
   box-shadow: 0 0 0 1px var(--line);
   color: var(--muted);
-  font-size: 9px; line-height: 1;
+  font-size: var(--type-9); line-height: 1;
 }
 /* No mark to badge — the gear is the control, at the size the mark would have been. */
 .markmenu-bare {
@@ -1075,7 +1138,7 @@ body {
      it says).
      bc-khoe.15 is filed for the ones this bead did not own. */
   font-weight: 550;
-  font-size: 11px;
+  font-size: var(--type-11);
   line-height: 1.2;
 }
 .accountmenu-row[hidden] { display: none; }
@@ -1135,7 +1198,7 @@ body {
 .accountpick-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .accountpick-who strong { font-size: 13px; font-weight: 650; }
 .accountpick-mail { font-size: 13px; color: var(--prose); overflow: hidden; text-overflow: ellipsis; }
-.accountpick-scope { font-size: 11px; color: var(--muted); }
+.accountpick-scope { font-size: var(--type-11); color: var(--muted); }
 .accountpick-edit {
   width: var(--tap); min-height: var(--tap);
   border: 1px solid var(--line); border-radius: 10px;
@@ -1164,6 +1227,9 @@ body {
 .accountform-list { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .accountform-ws { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: var(--bg); }
 .accountform-pick { display: flex; align-items: center; gap: 10px; min-height: 38px; font-size: 13px; cursor: pointer; }
+/* What is unusual about a project row — no bead-space yet, or outside the project folder (bc-kxnox). */
+.accountform-note { color: var(--muted); font-size: var(--type-11); font-weight: 400; }
+.accountform-pick > input { flex: none; }
 /* The app's own teal on the ticks rather than the browser's blue — there are up to forty
    of them on this form and they are the loudest thing on the screen. */
 .accountform-list input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px; }
@@ -1214,14 +1280,14 @@ body {
   border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: 10px;
   color: var(--prose); font-size: 13px; line-height: 1.5;
 }
-.addspace-changed { display: block; margin-top: 6px; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.addspace-changed { display: block; margin-top: 6px; overflow-wrap: anywhere; color: var(--muted); font-size: var(--type-11); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* Round three (bc-9i62w): which epics are yours. Scrolls inside the dialog, because a
    linked work tracker can offer dozens and the buttons must stay reachable on a phone. */
 .addspace-roots { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
 .addspace-root { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .addspace-root-what { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; min-width: 0; }
 .addspace-root-what strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.addspace-root-meta { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.addspace-root-meta { font-size: var(--type-11); color: var(--muted); overflow-wrap: anywhere; }
 .addspace-root-picks { display: flex; gap: 12px; }
 .addspace-root-pick { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: 13px; }
 .addspace-root-pick input { accent-color: var(--accent); width: 18px; height: 18px; }
@@ -1290,8 +1356,8 @@ body {
    which lock, which workspace and which command is the whole of what makes it
    actionable, and a phone that has to be turned sideways to read it is still a phone
    that was told. */
-.trouble-held { display: block; color: var(--muted); font-size: 11px; }
-.trouble-note { display: block; margin-top: 7px; color: var(--muted); font-size: 11px; }
+.trouble-held { display: block; color: var(--muted); font-size: var(--type-11); }
+.trouble-note { display: block; margin-top: 7px; color: var(--muted); font-size: var(--type-11); }
 
 /* A tracker that is no longer the same tracker as the machine it shares one with —
    see `syncTroubleHtml`. The same box and deliberately not the same colour, because
@@ -1321,7 +1387,7 @@ body {
   border-radius: 10px;
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 11px; font-weight: 700; line-height: 17px;
+  font-size: var(--type-11); font-weight: 700; line-height: 17px;
   text-align: center;
 }
 .icon-btn .badge[hidden] { display: none; }
@@ -1511,7 +1577,7 @@ body {
   background: var(--bg);
   color: var(--prose);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9px;
+  font-size: var(--type-9);
   line-height: 1.45;
   white-space: pre;
   min-width: 0;
@@ -1636,39 +1702,135 @@ body {
 .card-head { padding: 14px 15px 0; }
 
 /*
-  One heading per effort on the question list (bc-yjekg, `epicChunks`). Flat on the page
-  rather than a card of its own, with an accent rule down the left, so it reads as the
-  label for the cards beneath it and not as one more of them. Its gap above is larger
-  than its gap below, which is what makes it belong to what follows.
+  The Inbox's inner rail (bc-dbecx, `railChunks`): the efforts down the left, one
+  effort's questions beside it. The rail and the cards are all children of `#list`, so
+  each card stays a keyed chunk of its own. The two columns are a grid that only exists
+  while there is a rail. Anything drawn before the rail (requests, held, trouble) runs
+  full width. The rail spans every row after it (`grid-row: span N`, set inline because
+  only the render knows N), and everything after it is the right-hand column.
+
+  **The rail has no height of its own.** A tall rail would be divided among the rows it
+  spans and open gaps between short cards. So it is a zero-height sticky box, and its
+  content (`.rail-in`) overflows it, capped to the screen and scrolling by itself.
+
+  **Every row is as tall as its card (`grid-auto-rows: max-content`), not `auto`.** The
+  list is a fixed-height scroller and a `.card` is `overflow: hidden`, so its automatic
+  minimum height is 0. Once a section held more than a screen (No effort, 79 cards), the
+  track sizing had no free space to grow `auto` rows into and left each one at 2px —
+  the cards were drawn on top of one another (bc-s96cc).
 */
-.epic-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: 11px; color: var(--muted); padding: 0 2px;
+.list:has(> .inbox-rail) {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  column-gap: 16px;
+  align-content: start;
+  align-items: start;
 }
-.epic-bar .link { background: none; border: 0; padding: 6px 0; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; }
-.epic-group {
-  display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px;
-  margin-top: 14px;
-  padding: 0 0 0 12px;
-  border-left: 3px solid var(--accent);
+.list:has(> .inbox-rail) > * { grid-column: 1 / -1; }
+.list > .inbox-rail ~ * { grid-column: 2; }
+.list > .inbox-rail {
+  grid-column: 1;
+  position: sticky; top: 0;
+  height: 0; overflow: visible;
+  z-index: 1;
 }
-.epic-group.folded { margin-top: 4px; border-left-color: var(--line); }
-.epic-fold {
-  display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0;
-  min-height: var(--tap); padding: 0;
-  background: none; border: 0; color: var(--text); text-align: left; cursor: pointer;
-  font: inherit;
+.rail-in {
+  display: flex; flex-direction: column; gap: 2px;
+  max-height: calc(100dvh - 200px); overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }
-.epic-caret { color: var(--muted); width: 1em; flex: none; }
-.epic-title { font-size: 16px; font-weight: 700; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
-.epic-group.folded .epic-title { font-weight: 600; color: var(--prose); }
-.epic-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-left: auto; padding-bottom: 4px; }
-.epic-n { font-size: 11px; font-weight: 650; color: var(--accent); white-space: nowrap; }
-.epic-group.folded .epic-n { color: var(--muted); }
+/* Never squeezed: `.rail-in` is height-capped, and a `.rail-item`'s own `min-height`
+   replaces the flex default of "no smaller than its content", so with a dozen efforts
+   every item shrank to 48px and its title ran into the next one (bc-s96cc). The rail
+   scrolls instead. */
+.rail-in > * { flex: none; }
+.rail-head {
+  font-size: var(--type-11); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--muted); padding: 10px 10px 4px;
+}
+.rail-head:first-child { padding-top: 2px; }
+.rail-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center;
+  min-height: var(--tap); padding: 7px 10px;
+  background: none; border: 0; border-radius: 10px; border-left: 3px solid transparent;
+  color: var(--prose); font: inherit; text-align: left; cursor: pointer;
+}
+.rail-item:hover { background: var(--surface); }
+.rail-item.on { background: var(--surface-2); border-left-color: var(--accent); color: var(--text); }
+.rail-label { font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.rail-item.on .rail-label { font-weight: 700; }
+.rail-where {
+  grid-column: 1; grid-row: 2;
+  font-size: var(--type-11); color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rail-n {
+  grid-column: 2; grid-row: 1 / span 2;
+  font-size: var(--type-11); font-weight: 700; color: var(--muted);
+  min-width: 22px; padding: 2px 6px; border-radius: 999px; background: var(--surface-2); text-align: center;
+}
+.rail-item.on .rail-n { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* The Today band (bc-ip8t0.6, `todayChunks`): drawn before the rail, so it runs full
+   width at every size. Its heading carries --warn, the one accent the section heads do
+   not use, so the band reads as a different kind of thing from an effort; the line under
+   it says the rest is ambient in words rather than by fading cards you may still need. */
+.today-head {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px;
+  padding: 2px 0 0 12px; border-left: 3px solid var(--warn);
+}
+.today-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.3; }
+.today-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.today-why {
+  font-size: var(--type-11); font-weight: 650; white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.today-why.today-p0 { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.ambient-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 2px;
+  margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: var(--type-11); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+}
+.ambient-note { font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+/* The heading over the one section showing: what it is, where it lives, how many. */
+.section-head {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px;
+  padding: 2px 0 0 12px; border-left: 3px solid var(--accent);
+}
+.section-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; flex: 1 1 260px; }
+.section-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-left: auto; }
+.section-n { font-size: var(--type-11); font-weight: 650; color: var(--accent); white-space: nowrap; }
+/* bc-or3e3: under "Unhomed questions" only — what is wrong with these cards, and the fix. */
+.section-note { flex: 1 1 100%; margin: 0; font-size: var(--type-11); line-height: 1.4; color: var(--muted); }
+
+/* Phone width: no room for two columns, so the rail is a strip of chips across the top
+   that scrolls sideways and stays put while the cards scroll under it. */
+@media (max-width: 719px) {
+  .list:has(> .inbox-rail) { grid-template-columns: minmax(0, 1fr); }
+  .list > .inbox-rail ~ * { grid-column: 1; }
+  .list > .inbox-rail {
+    grid-row: auto !important;
+    height: auto;
+    margin: 0 -12px; padding: 8px 12px;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .rail-in { flex-direction: row; max-height: none; overflow-x: auto; overflow-y: hidden; gap: 6px; padding-right: 0; }
+  .rail-head { display: none; }
+  .rail-item { flex: none; max-width: 70vw; min-height: 40px; border-left: 0; border: 1px solid var(--line); }
+  .rail-item.on { border-color: var(--accent); }
+  .rail-where { display: none; }
+  .rail-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail-n { grid-row: 1; }
+}
 
 .meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 8px; }
 .pill {
-  font-size: 11px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase;
   padding: 3px 8px; border-radius: 6px;
   background: var(--surface-2); color: var(--muted);
 }
@@ -1733,7 +1895,7 @@ body {
   border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   color: var(--warn);
 }
-.meta time { font-size: 11px; color: var(--muted); margin-left: auto; }
+.meta time { font-size: var(--type-11); color: var(--muted); margin-left: auto; }
 
 /*
   "Arrived quietly 3h ago · hidden by the inbox filter — Work / acme".
@@ -1772,7 +1934,7 @@ body {
 */
 .pill.for {
   border: 1px solid transparent;
-  font: inherit; font-size: 11px; font-weight: 650; letter-spacing: 0.03em;
+  font: inherit; font-size: var(--type-11); font-weight: 650; letter-spacing: 0.03em;
   text-transform: none;
   cursor: pointer;
 }
@@ -1845,15 +2007,15 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 */
 .meta-line {
   display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px;
-  font-size: 11px; line-height: 1.5; color: var(--muted);
+  font-size: var(--type-11); line-height: 1.5; color: var(--muted);
   margin: 2px 0 12px;
 }
 .subtitle + .meta-line { margin-top: -8px; }
 .meta-line .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .meta-line .pri.p0, .meta-line .pri.p1 { color: var(--warn); font-weight: 650; }
 .meta-line .sep { opacity: 0.6; }
-.meta-line .pill { font-size: 11px; padding: 1px 6px; }
-.meta-line .draft-flag { font-size: 11px; }
+.meta-line .pill { font-size: var(--type-11); padding: 1px 6px; }
+.meta-line .draft-flag { font-size: var(--type-11); }
 
 .options { display: flex; flex-direction: column; gap: 8px; padding: 4px 15px 14px; }
 .option {
@@ -1885,7 +2047,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .option.rec { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
 .rec-tag {
   align-self: flex-start;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  font-size: var(--type-11); font-weight: 600; letter-spacing: 0.02em;
   color: var(--accent);
 }
 .option.picked .rec-tag { color: color-mix(in srgb, var(--accent-ink) 80%, transparent); }
@@ -1895,7 +2057,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
    the tap does and not an argument for tapping it. */
 .hand-tag {
   align-self: flex-start;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  font-size: var(--type-11); font-weight: 600; letter-spacing: 0.02em;
   color: var(--muted);
 }
 .option.picked .hand-tag { color: color-mix(in srgb, var(--accent-ink) 72%, transparent); }
@@ -1909,6 +2071,11 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .option.confirm .hint,
 .option.confirm .rec-tag,
 .option.confirm .hand-tag { color: color-mix(in srgb, var(--accent-ink) 78%, transparent); }
+/* A plan or held-bead verdict that cannot be tapped yet: Decline with no reason, or either
+   button while its post is out. Without this the disabled send wears the armed amber and
+   reads as live (bc-ip8t0.7). */
+.verdict-card .option:disabled { opacity: 0.5; cursor: default; }
+.verdict-card .option:disabled:active { transform: none; }
 
 /* The way in rather than a way to answer: it opens the card. Drawn as one of the
    options because it stands with them and is reached with the same thumb, but with
@@ -1922,13 +2089,38 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   color: var(--muted);
 }
 .option.discuss .label { color: var(--text); }
+/* An anchor drawn as an option — the held card's "Read it in full" goes to a page. */
+a.option { text-decoration: none; }
+
+/*
+  The armed Decline a plan card and a held-bead card share (bc-ip8t0.7,
+  `verdictOptionsHtml` in public/app.js): the shared reasons as chips when that list
+  exists, a box for the words, the send, and Cancel. 16px in the box so iOS does not
+  zoom the page on focus.
+*/
+.verdict-decline { display: flex; flex-direction: column; gap: 8px; }
+.verdict-decline textarea {
+  width: 100%; box-sizing: border-box; resize: vertical;
+  font: inherit; font-size: 16px; color: var(--text);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 10px;
+}
+.verdict-decline .linkish { align-self: flex-start; }
+.verdict-reasons { flex-wrap: wrap; overflow: visible; }
+
+/* What the agent wrote, cut to three lines: the card is a teaser, /endorse is the read. */
+.held-excerpt {
+  margin: 0 0 12px; font-size: 13px; color: var(--text);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
 
 .actions { display: flex; gap: 8px; padding: 0 15px 14px; }
 
 .note-line {
   align-self: center; max-width: 100%;
   padding: 4px 12px; margin: 2px 0;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
 }
 
 /* A row in the chat session list, plus the ✕ that ends it. The link and the button
@@ -1991,7 +2183,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
    another control floating above it. The gap belongs to .freeform, so it is closed
    here rather than by dropping the gap for everything in the block. */
 .reply-bar + textarea { margin-top: -8px; border-top-left-radius: 0; border-top-right-radius: 0; }
-.reply-who { flex: 1; min-width: 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.reply-who { flex: 1; min-width: 0; font-size: var(--type-11); line-height: 1.45; color: var(--muted); }
 .reply-who b { font-weight: 650; color: var(--text); }
 /* An elevation that is spent the moment you press the button under it does not get
    to be invisible while the panel is shut. */
@@ -2038,7 +2230,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
    shape as every other outcome line in the app — "Listening…" that shouts is worse
    than none — but the failures have to be legible, because "permission is off" and
    "you have not said anything yet" look identical from a box that stays empty. */
-.mic-note { margin: 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.mic-note { margin: 0; font-size: var(--type-11); line-height: 1.45; color: var(--muted); }
 .mic-note.mic-bad { color: var(--warn); }
 
 .agent-wrap { position: relative; }
@@ -2095,7 +2287,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .allow-tools input { width: 20px; height: 20px; accent-color: var(--warn); margin: 0; }
 .allow-label { font-size: 13px; font-weight: 600; }
 .allow-note {
-  grid-column: 2; font-size: 11px; color: var(--muted);
+  grid-column: 2; font-size: var(--type-11); color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -2118,7 +2310,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .dialog-tools {
   margin: 0 0 14px; padding: 10px 12px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
-  font-size: 11px; line-height: 1.6; white-space: pre-wrap; word-break: break-word;
+  font-size: var(--type-11); line-height: 1.6; white-space: pre-wrap; word-break: break-word;
   color: var(--warn);
 }
 .dialog ul { margin: 0 0 16px; padding-left: 20px; }
@@ -2168,11 +2360,11 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
   border-radius: 6px;
   background: color-mix(in srgb, var(--warn) 10%, var(--surface));
-  font-size: 11px; line-height: 1.45; color: var(--text);
+  font-size: var(--type-11); line-height: 1.45; color: var(--text);
 }
 .prop-dupe-flag {
   flex: none;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--warn);
 }
 .prop-body { display: flex; flex-direction: column; gap: 9px; padding-left: 22px; }
@@ -2196,7 +2388,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .prop-field { display: flex; flex-direction: column; gap: 3px; }
 .prop-field.pills { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
 .prop-label {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
   color: var(--muted);
 }
 /* Prose in a row is a smaller setting of prose in a brief, not a different thing. */
@@ -2252,7 +2444,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .prop-bulk { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 /* Warn-coloured because it is the one thing on the bar arguing against tapping
    either button yet: rows you have not read are not the same as rows you declined. */
-.prop-count { font-size: 11px; color: var(--warn); }
+.prop-count { font-size: var(--type-11); color: var(--warn); }
 /* The two mounts that put the pair *under* the rows rather than in a card's top bar
    (bc-yjekg.5): the Advocates page and the Mirror. Directly after the last row, the pair
    needs its own separation, which the inbox's top bar supplies for free. */
@@ -2272,7 +2464,8 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 }
 .pr-num { flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; color: var(--accent); }
 .pr-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.35; }
-.pr-branch { font-size: 11px; color: var(--muted); }
+.pr-branch { font-size: var(--type-11); color: var(--muted); }
+.pr-demo { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 600; }
 /* The session's own account of what it did, on the card rather than behind the tap
    that opens it — merge is two taps from here, so what you would want to have read
    before those two taps has to be above them. */
@@ -2288,7 +2481,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   mask-image: linear-gradient(180deg, #000 60%, transparent 100%);
 }
 .delivery .prop-more { margin-left: 0; }
-.pr-branch code { font-size: 11px; }
+.pr-branch code { font-size: var(--type-11); }
 /* The rung and the lamps, off the board's own row for this same pull request — the
    half of a `pr:` card this one absorbed so the number stopped appearing twice under
    the PRs pill. `.pr-stage` and `.board-lamps` carry their own styling already (see
@@ -2299,7 +2492,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .pr-chip {
   padding: 3px 8px; border-radius: 999px;
   border: 1px solid var(--line);
-  font-size: 11px; line-height: 1.5; color: var(--muted);
+  font-size: var(--type-11); line-height: 1.5; color: var(--muted);
 }
 /* Four states, four colours, and "no checks" is deliberately not green: a repo with
    no CI has told you nothing, and a green tick there would be a claim nobody made. */
@@ -2338,7 +2531,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 }
 .decline-head { margin: 0; font-size: 13px; font-weight: 600; color: var(--danger); }
 .decline-why { margin: 0; font-size: 13px; line-height: 1.5; color: var(--prose); }
-.decline-why code { font-size: 11px; }
+.decline-why code { font-size: var(--type-11); }
 .pr-decline .pr-actions { padding-top: 4px; }
 .primary.danger { background: var(--danger); color: var(--danger-ink); }
 /* The box you type the direction into belongs to the decline while that is what is
@@ -2481,7 +2674,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .links a::before { content: "↗"; color: var(--accent); font-weight: 700; }
 
 .section-label {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted);
   margin: 26px 0 10px;
   padding-top: 14px;
@@ -2649,7 +2842,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   text-align: left; line-height: 1.3;
 }
 .chip:active { transform: scale(0.98); }
-.chip .star { color: var(--accent); font-size: 11px; }
+.chip .star { color: var(--accent); font-size: var(--type-11); }
 .chip.rec { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
 /*
   Pressed means "these are the words in the box right now" — it is a statement
@@ -2739,6 +2932,16 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   gap: 8px;
   padding: 12px 15px 0;
 }
+/* An open card's way out and its ⋮, hard left as a pair (bc-clds0). `margin-right: auto`
+   keeps a proposal's bulk pair on the right of the same row. The menu is anchored to the
+   ⋮'s left edge here so it opens into the card — hung off its right edge, as it is
+   elsewhere, it ran under the left nav once the card filled the inbox panel. */
+.card-nav { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.card-nav .menu { left: 0; right: auto; }
+.collapse.back, .collapse.top { padding: 0 16px; }
+/* A PR or ticket card's bar holds nothing but Back, and the bar is right-justified for
+   what acts on the card; Back is the way out, and that is the left (bc-jel9q). */
+.card-top > .collapse.back:first-child { margin-right: auto; }
 /* The head brings its own top padding; with a row above it that reads as a gap. */
 .card-top + .card-head { padding-top: 6px; }
 .agent-card .card-top { padding: 10px 14px 0; }
@@ -2869,7 +3072,8 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 /* The way out at the foot of a long brief. A pill, not a full-width bar, so it
    doesn't read as a third action competing with Answer / Comment above it — and
    right-aligned, under the one in the top corner. */
-.collapse-row { display: flex; justify-content: flex-end; margin: 2px 0 8px; }
+/* ← Back on the left, under the one in the top corner, and ↑ Top on the right (bc-jel9q). */
+.collapse-row { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0 8px; }
 .collapse {
   min-height: var(--tap);
   padding: 0 20px;
@@ -2890,7 +3094,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .comment.from-agent { border-left-color: var(--accent); }
 .comment .who {
   display: block;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   color: var(--muted);
   margin-bottom: 5px;
@@ -2923,13 +3127,13 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   border: 0;
   background: none;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   color: var(--muted);
   text-align: left;
   cursor: pointer;
 }
-.comment .caret { flex: none; font-size: 9px; opacity: 0.8; }
+.comment .caret { flex: none; font-size: var(--type-9); opacity: 0.8; }
 .comment .caret::before { content: "▾"; }
 .comment.shut .caret::before { content: "▸"; }
 .comment .who-name { flex: none; }
@@ -2948,6 +3152,51 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .comment.shut { padding: 8px 13px; }
 .comment.shut button.who { margin-bottom: 0; }
 .comment.shut .md { display: none; }
+
+/* A retired decision block (b7e-recard's archive): nothing in it is live, so it says so
+   on its author line and steps back, rather than passing for the options on the card. */
+.comment.retired { opacity: 0.75; }
+.comment .retired-tag {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/*
+  History: everything on an open card that is not the decision in front of you, folded
+  to one line (see historyHtml in app.js). Unlike a folded comment this *is* a control
+  you aim for, so it gets the full --tap height and a rule above it that separates the
+  decision from the past. The body stays in the DOM while shut, so opening it is a
+  class flip and never a repaint under the answer box.
+*/
+.history { margin: 22px 0 18px; border-top: 1px solid var(--line); }
+.history-toggle {
+  width: 100%;
+  min-height: var(--tap);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 14px 0 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+.history-toggle .caret { flex: none; font-size: var(--type-9); opacity: 0.8; }
+.history-toggle .caret::before { content: "▾"; }
+.history.shut .history-toggle .caret::before { content: "▸"; }
+.history-name {
+  flex: none;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.history-facts { min-width: 0; font-size: var(--type-11); font-weight: 400; }
+.history.shut .history-body { display: none; }
+.history-body > .docs:first-child { margin-top: 6px; }
 
 /*
   The reply that hasn't landed yet, sitting where it will appear. Dashed and
@@ -2978,7 +3227,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 }
 .activity .phase { font-weight: 600; color: var(--text); }
 .activity .detail { color: var(--muted); }
-.activity time { color: var(--muted); font-size: 11px; margin-left: auto; }
+.activity time { color: var(--muted); font-size: var(--type-11); margin-left: auto; }
 .activity.waiting { border-style: dashed; }
 
 .spark {
@@ -3121,7 +3370,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .dn-err { color: var(--danger); }
 .dn-list { flex-basis: 100%; margin: 0; padding: 0 0 0 20px; max-height: 40vh; overflow-y: auto; font-size: 13px; line-height: 1.45; }
 .dn-list li { position: relative; padding: 6px 30px 6px 0; border-top: 1px solid var(--line); }
-.dn-kind { color: var(--accent); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.dn-kind { color: var(--accent); font-size: var(--type-11); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .dn-list ins { text-decoration: none; color: var(--text); background: var(--surface); padding: 0 3px; border-radius: 6px; }
 .dn-note { color: var(--muted); font-size: 13px; }
 .dn-drop { position: absolute; right: 0; top: 4px; padding: 2px 8px; background: none; border: none; color: var(--muted); font: inherit; cursor: pointer; }
@@ -3172,7 +3421,7 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
   -webkit-tap-highlight-color: transparent;
 }
 .work-name { flex: 1; min-width: 0; font-size: 16px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work-count { flex: none; font-size: 11px; font-weight: 600; color: var(--muted); }
+.work-count { flex: none; font-size: var(--type-11); font-weight: 600; color: var(--muted); }
 .work-count.on { color: var(--accent); }
 .work-body { margin-top: 4px; }
 /* The only affordance saying a row has more behind it. On a card head it rotates to
@@ -3192,20 +3441,20 @@ button.q { display: block; width: 100%; text-align: left; background: none; bord
 .work-title { display: block; font-size: 13px; font-weight: 550; line-height: 1.3; }
 .work-sub {
   display: block; margin-top: 2px;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.work-row time { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.work-row time { flex: none; font-size: var(--type-11); color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Divides the beads a workspace has claimed from the processes running in it. The
    note beside it carries the whole point: whether the two can be connected at all. */
 .session-label {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--muted);
   margin: 12px 0 4px; padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-.session-label span { font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.session-label span { font-size: var(--type-11); font-weight: 400; letter-spacing: 0; text-transform: none; }
 /* The mic that fills the box below, sitting at the far end of the label instead of in
    the composer — see the note in session.js. Shorter than the one on an answer card
    because a label row is not a control strip, but still a full tap target wide. */
@@ -3261,11 +3510,11 @@ button.work-row {
    are about the workspace's windows rather than its advocate and a card with no advocate
    carries them too. Close all's first tap arms it, in Ship's armed colour. */
 .tab-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 4px; }
-.tab-ctl-label { font-size: 11px; color: var(--muted); margin-right: 2px; }
+.tab-ctl-label { font-size: var(--type-11); color: var(--muted); margin-right: 2px; }
 .tab-ctl .board-said { flex-basis: 100%; margin-top: 4px; }
-.tab-ctl > span.tab-ctl-said { font-size: 11px; color: var(--muted); }
+.tab-ctl > span.tab-ctl-said { font-size: var(--type-11); color: var(--muted); }
 .adv-btn.armed { border-color: transparent; background: var(--warn); color: var(--accent-ink); }
-.tab-skipped { flex-basis: 100%; margin: 2px 0 0; padding-left: 18px; font-size: 11px; color: var(--muted); }
+.tab-skipped { flex-basis: 100%; margin: 2px 0 0; padding-left: 18px; font-size: var(--type-11); color: var(--muted); }
 /* How many sessions this advocate may open, as a stepper rather than a config edit.
    One pill for the whole control — the two buttons and the number they change are one
    thing, and a gap between them would read as three separate actions beside Pause.
@@ -3287,7 +3536,7 @@ button.work-row {
    and not a button, because it is the reason there is no button; it wraps rather than
    ellipsing, since half of "the halden space has advocate: false" is worse than none
    of it, and it is the last thing in the row so a wrap costs nothing beside it. */
-.adv-why { font-size: 11px; color: var(--muted); align-self: center; text-align: right; max-width: 22em; }
+.adv-why { font-size: var(--type-11); color: var(--muted); align-self: center; text-align: right; max-width: 22em; }
 /* Dialled up but not sent. The accent border and the accented number are the whole
    signal that this number is *yours* and not the daemon's yet — the Apply segment
    beside it is the other half, and it only exists in this state. `held` keeps its
@@ -3303,13 +3552,13 @@ button.work-row {
   min-height: 26px;
   padding: 3px 10px;
   border: 0; border-radius: 999px;
-  font-size: 11px; font-weight: 650;
+  font-size: var(--type-11); font-weight: 650;
 }
 /* A window we opened, not a process we can see — dotted while it is only that, solid
    once the session claimed the bead and the tracker can confirm it. */
 .adv-worker .work-phase { display: flex; align-items: center; justify-content: center; color: var(--accent); }
 .adv-next, .adv-note {
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
   padding: 6px 2px 2px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -3332,7 +3581,7 @@ button.work-row {
    so the labels were shortened to fit rather than the column widened to hold them. */
 .session-facts dt {
   flex: none; width: 76px;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--muted);
 }
 .session-facts dd { margin: 0; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
@@ -3400,7 +3649,7 @@ button.work-row {
    an outcome line that shouts is one you stop reading. */
 .say-hint, .say-note, .say-blocked {
   margin: 6px 0 0;
-  font-size: 11px; line-height: 1.45;
+  font-size: var(--type-11); line-height: 1.45;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -3460,7 +3709,7 @@ button.work-row {
    words, so the answer is legible before the sentence explaining it. */
 .arc-none { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .arc-none strong { color: var(--text); font-weight: 600; }
-.arc-none code { font-size: 11px; }
+.arc-none code { font-size: var(--type-11); }
 
 /* What the session learned, exactly as it typed it — see public/beadsession.js for why
    this is not rendered markdown. `pre-wrap` keeps its line breaks and wraps its prose,
@@ -3523,7 +3772,7 @@ button.work-row {
 .board-lamps { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 5px; }
 .lamp {
   display: inline-flex; align-items: center; gap: 4px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  font-size: var(--type-11); font-weight: 600; letter-spacing: 0.02em;
   color: var(--muted);
 }
 .lamp-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; }
@@ -3585,7 +3834,7 @@ button.work-row {
    already going to wrap. */
 .pr-facts { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 14px; font-size: 13px; }
 .pr-facts > div { display: flex; gap: 10px; align-items: baseline; }
-.pr-facts dt { flex: none; width: 62px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.pr-facts dt { flex: none; width: 62px; color: var(--muted); font-size: var(--type-11); text-transform: uppercase; letter-spacing: 0.04em; }
 .pr-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--prose); }
 
 .pr-quiet { font-size: 13px; color: var(--muted); margin: 6px 0; }
@@ -3600,7 +3849,7 @@ button.work-row {
   line-height: 1.45;
   color: var(--prose);
 }
-.pr-conflict code { font-size: 11px; }
+.pr-conflict code { font-size: var(--type-11); }
 
 .pr-row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pr-freeform .row { align-items: center; }
@@ -3623,8 +3872,8 @@ button.work-row {
 /* What is behind a row: why it is stuck, where it came from, and the three buttons. */
 .board-open { padding: 4px 2px 12px; }
 .board-note { margin: 2px 0 8px; font-size: 13px; color: var(--prose); }
-.board-where { font-size: 11px; color: var(--muted); margin-bottom: 10px; overflow-wrap: anywhere; }
-.board-where code { font-size: 11px; }
+.board-where { font-size: var(--type-11); color: var(--muted); margin-bottom: 10px; overflow-wrap: anywhere; }
+.board-where code { font-size: var(--type-11); }
 .board-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .board-btn {
   min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
@@ -3656,8 +3905,8 @@ button.work-row {
 
 /* What Ship will do to this repo, under the button rather than in it: the label has
    room for the verb and this has room for the command behind it. */
-.board-hint { margin-top: 8px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.board-hint code { font-size: 11px; }
+.board-hint { margin-top: 8px; font-size: var(--type-11); color: var(--muted); overflow-wrap: anywhere; }
+.board-hint code { font-size: var(--type-11); }
 
 /* The release queue — what one deploy of this repo would make live, at the top of the
    card because it is about all of the rows rather than any one of them. Drawn only when
@@ -3670,8 +3919,10 @@ button.work-row {
   background: color-mix(in srgb, var(--accent) 6%, var(--surface-2));
 }
 .release-head { display: flex; align-items: center; gap: 12px; }
-.release-say { margin: 0; font-size: 11px; color: var(--prose); }
-.release-say code { font-size: 11px; }
+.release-say { margin: 0; font-size: var(--type-11); color: var(--prose); }
+.release-say code { font-size: var(--type-11); }
+/* The "PR board" link in the notice was the browser's default blue (bc-ip8t0.9). */
+.release-say a { color: var(--accent); }
 /* The number sits *over* the button's corner rather than inside its label, so it stays
    legible when the armed state rewrites the words underneath it — and so the button is
    the same size before and after a merge lands on the queue. Same ring as the tab badge:
@@ -3684,12 +3935,12 @@ button.work-row {
   padding: 0 5px;
   border-radius: 10px;
   background: var(--warn); color: var(--accent-ink);
-  font-size: 11px; font-weight: 700; line-height: 20px;
+  font-size: var(--type-11); font-weight: 700; line-height: 20px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 2px var(--surface-2);
 }
-.release-list { margin: 10px 0 0; padding-left: 18px; font-size: 11px; color: var(--muted); }
+.release-list { margin: 10px 0 0; padding-left: 18px; font-size: var(--type-11); color: var(--muted); }
 .release-list li { margin: 2px 0; overflow-wrap: anywhere; }
 .release-list a { color: var(--accent); }
 .release-more { list-style: none; margin-left: -18px; font-style: italic; }
@@ -3711,7 +3962,7 @@ button.work-row {
    through?" must not be a question you answer by opening GitHub. */
 .board-said { margin-top: 10px; font-size: 13px; color: var(--accent); }
 .board-said.bad { color: var(--danger); }
-.board-foot, .board-build { font-size: 11px; color: var(--muted); margin: 10px 0 0; }
+.board-foot, .board-build { font-size: var(--type-11); color: var(--muted); margin: 10px 0 0; }
 .board-build, .board-quiet { max-width: 780px; margin: 0 auto; padding: 0 16px; text-align: center; }
 /* The board on screen is the last one that answered. Amber rather than red: a stale
    board during a restart is the deploy working, not a fault. */
@@ -3742,12 +3993,12 @@ button.work-row {
 .queue-count {
   padding: 1px 7px; border-radius: 999px;
   background: var(--surface-2); color: var(--prose);
-  font-size: 11px; letter-spacing: 0; font-variant-numeric: tabular-nums;
+  font-size: var(--type-11); letter-spacing: 0; font-variant-numeric: tabular-nums;
 }
 /* Only drawn where more than one repo has entries in a section — see `sectionHtml`. The
    group *is* the batch: one release ships everything on that repo's `origin`. */
 .queue-group {
-  margin: 12px 0 6px; font-size: 11px; font-weight: 600;
+  margin: 12px 0 6px; font-size: var(--type-11); font-weight: 600;
   color: var(--muted); overflow-wrap: anywhere;
 }
 .queue-empty { margin: 0; font-size: 13px; color: var(--muted); }
@@ -3791,7 +4042,7 @@ button.work-row {
 .queue-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .queue-stage {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0;
-  font-size: 11px; color: var(--prose);
+  font-size: var(--type-11); color: var(--prose);
   overflow-wrap: anywhere;
 }
 .queue-dot {
@@ -3828,20 +4079,20 @@ button.work-row {
 .queue-untracked {
   padding: 1px 6px; border-radius: 999px;
   background: color-mix(in srgb, var(--warn) 14%, var(--surface-2));
-  color: var(--warn); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--warn); font-size: var(--type-11); text-transform: uppercase; letter-spacing: 0.04em;
 }
-.queue-rung-at { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.queue-rung-at { color: var(--muted); font-size: var(--type-11); font-variant-numeric: tabular-nums; }
 .queue-rung-note {
   flex-basis: 100%; margin: 2px 0 0 22px;
-  font-size: 11px; font-weight: 400; color: var(--muted);
+  font-size: var(--type-11); font-weight: 400; color: var(--muted);
 }
 
 .queue-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .queue-facts { margin: 0; display: flex; flex-direction: column; gap: 3px; }
-.queue-fact { display: flex; gap: 8px; font-size: 11px; }
+.queue-fact { display: flex; gap: 8px; font-size: var(--type-11); }
 .queue-fact dt { flex: none; width: 88px; color: var(--muted); }
 .queue-fact dd { margin: 0; min-width: 0; color: var(--prose); overflow-wrap: anywhere; }
-.queue-fact code { font-size: 11px; }
+.queue-fact code { font-size: var(--type-11); }
 
 /* ---------------------------------------------------------- a deploy, while it runs */
 
@@ -3893,7 +4144,7 @@ button.work-row {
 .deploy.warn .deploy-said { color: var(--warn); }
 .deploy.bad .deploy-said { color: var(--danger); }
 .deploy.live .deploy-said { color: var(--accent); }
-.deploy-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.deploy-sub { font-size: var(--type-11); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .deploy-dot {
   flex: none; width: 9px; height: 9px; border-radius: 50%;
@@ -3928,20 +4179,20 @@ button.work-row {
 .la-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .la-row dt {
   flex: none; min-width: 58px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--muted);
 }
 .la-row dd { flex: 1; min-width: 0; margin: 0; font-size: 13px; color: var(--prose); }
 .la-row code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--type-11);
   word-break: break-all;
 }
 /* The gloss on a value — "is what launchd would have restarted", or the sentence
    behind a command. Quiet, and on its own line when the value already fills one. */
-.la-note { display: inline-block; color: var(--muted); font-size: 11px; }
-.la-why { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
-.deploy-where { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.deploy-where code { font-size: 11px; }
+.la-note { display: inline-block; color: var(--muted); font-size: var(--type-11); }
+.la-why { margin: 8px 0 0; font-size: var(--type-11); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.deploy-where { font-size: var(--type-11); color: var(--muted); overflow-wrap: anywhere; }
+.deploy-where code { font-size: var(--type-11); }
 .deploy-reason { margin: 6px 0 0; font-size: 13px; color: var(--prose); }
 
 .deploy-steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -3949,19 +4200,19 @@ button.work-row {
 .deploy-tick { flex: none; width: 1em; color: var(--made-ink); }
 .deploy-step.bad .deploy-tick { color: var(--danger); }
 .deploy-step-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.deploy-step-note { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.deploy-step-note { color: var(--muted); font-size: var(--type-11); font-variant-numeric: tabular-nums; }
 
 /* What it printed. Only ever the failing step's, and only its tail — the whole of a
    deploy's output is a terminal's job, and the runner's log below is the tail of that. */
 .deploy-out, .deploy-log {
   flex-basis: 100%; margin: 4px 0 0; padding: 8px 10px;
   border-radius: 10px; background: var(--surface-2);
-  color: var(--prose); font-size: 11px; line-height: 1.45;
+  color: var(--prose); font-size: var(--type-11); line-height: 1.45;
   white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 220px; overflow: auto;
 }
 .deploy-log { margin-top: 10px; }
-.deploy-loading { margin: 10px 0 0; font-size: 11px; color: var(--muted); }
+.deploy-loading { margin: 10px 0 0; font-size: var(--type-11); color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) {
   .deploy.live .deploy-dot { animation: none; }
@@ -3988,6 +4239,12 @@ button.work-row {
 .graph-main .empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .gn.on .gn-box { stroke-width: 3; }
 .gn.reticled .gn-box { stroke-width: 2.5; }
+/* The bead the graph was opened for, ringed outside its box. Not a heavier outline: the
+   outline's width is the pulse and its colour is status, and this is neither. */
+.gn-self { fill: none; stroke: color-mix(in srgb, var(--text) 55%, transparent); stroke-width: 1.5; }
+/* What each band of the family is — parent, siblings, children, depends on. Muted and
+   small: the layout already says it, this only names it. */
+.gcap { fill: var(--muted); font-size: var(--type-11); font-weight: 600; letter-spacing: 0.04em; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
 
 /* The loupe. A circle in the middle of the fitted view, magnified enough to read
    three beads across — because a phone can hold the whole graph or one readable
@@ -4020,13 +4277,6 @@ button.work-row {
 .reticle-label .pill { flex: none; white-space: nowrap; }
 .reticle-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reticle-hint { color: var(--muted); }
-/* Each batch of five fades in on arrival. A CSS animation, deliberately: a d3
-   transition shares its default name with the auto-fit's and got restarted to a
-   standstill. */
-.arrive { animation: arrive 420ms ease-out both; }
-@keyframes arrive { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }
-
 /* A claimed bead pulses. Colour on a node already means status, so "an agent is on
    this right now" gets the one channel nothing else on the page uses — motion. */
 .gn.now .gn-box { animation: gnPulse 1.9s ease-in-out infinite; }
@@ -4035,19 +4285,20 @@ button.work-row {
    gates. A graph where nothing moved must not render entirely dim; that reads as a
    failure rather than as calm.
 
-   The opacity goes on the *children*: `.arrive` animates the group's own opacity with
-   fill-mode `both`, and an animated value beats a declared one, so dimming the group
-   itself would silently do nothing at all. */
+   The opacity goes on the *children*, so the group's own opacity stays free — the
+   rule has always been written this way, and the ring round the bead you opened is
+   one of those children. */
 .nodes.has-moved .gn:not(.moved) > * { opacity: 0.4; }
-/* Never the one you tapped — you asked for that bead specifically. */
-.nodes.has-moved .gn.on > * { opacity: 1; }
+/* Never the one you tapped, nor the one you opened — you asked for each specifically. */
+.nodes.has-moved .gn.on > *,
+.nodes.has-moved .gn.self > * { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   /* Still marked, just not moving: a static heavier outline says the same thing. */
   .gn.now .gn-box { animation: none; stroke-width: 3.5; }
 }
 
-/* Growth counter — the loading state and the progress readout are the same thing,
-   because a blank screen is the bug this whole view exists to fix. */
+/* The loading line, which becomes the summary once the family is drawn — so the screen
+   is never blank while it is asked for. */
 .growth {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px;
@@ -4059,11 +4310,6 @@ button.work-row {
   font-variant-numeric: tabular-nums;
 }
 .growth[hidden] { display: none; }
-.growth-btn {
-  min-height: 26px; padding: 2px 10px;
-  border: 1px solid var(--line); border-radius: 999px;
-  background: transparent; color: var(--text); font: inherit; font-size: 11px;
-}
 
 /* The tapped bead. Positioned against its node by placeCard(). */
 .node-card {
@@ -4082,7 +4328,7 @@ button.work-row {
 .node-card-live[hidden] { display: none; }
 /* No `text-transform` here any more: the line is assembled in JS now, and capitalising
    every word turned "waits on 3" into "Waits On 3". */
-.node-card-deps { margin: 0 0 10px; font-size: 11px; color: var(--muted); }
+.node-card-deps { margin: 0 0 10px; font-size: var(--type-11); color: var(--muted); }
 .node-card-row { display: flex; gap: 8px; }
 .node-card-row button { flex: 1; min-height: 40px; border-radius: 10px; font-size: 13px; }
 
@@ -4121,7 +4367,7 @@ button.work-row {
    plus the popover's own padding lands at ~222 and clears the edge with room; measured
    at 360 and 393 with `b7e-eyeball`, where 260 put the menu 9px off the left of the
    screen. */
-.menu-why { margin: 4px 6px 2px; max-width: 200px; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.menu-why { margin: 4px 6px 2px; max-width: 200px; font-size: var(--type-11); line-height: 1.4; color: var(--muted); }
 .sheet-body { flex: 1; overflow-y: auto; padding: 14px 16px calc(env(safe-area-inset-bottom) + 28px); }
 .sheet-title { margin: 0 0 10px; font-size: 19px; line-height: 1.3; }
 .sheet-body .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
@@ -4144,7 +4390,7 @@ button.work-row {
   border-radius: 10px;
   background: var(--surface-2);
 }
-.closed-when { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.closed-when { font-size: var(--type-11); color: var(--muted); margin-bottom: 6px; }
 .closed-note .md { font-size: 13px; line-height: 1.5; }
 .closed-note .md p, .closed-note .md ul, .closed-note .md ol { margin: 0 0 8px; }
 .closed-note .md > *:last-child { margin-bottom: 0; }
@@ -4175,7 +4421,7 @@ button.work-row {
 .sess-glyph { flex: none; font-size: 16px; line-height: 1; }
 .sess-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sess-what { font-size: 13px; }
-.sess-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess-sub { font-size: var(--type-11); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The affordance, and the only part of the row that says "this one goes somewhere" without
    a word — so it exists on exactly the state that does. */
 .sess-go { flex: none; color: var(--muted); font-size: 16px; line-height: 1; }
@@ -4196,7 +4442,7 @@ button.work-row {
 .rel { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .rel-group { display: flex; flex-direction: column; gap: 4px; }
 .rel-kind {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted);
 }
 .rel-row {
@@ -4221,7 +4467,7 @@ button.work-row {
    the fold. */
 .kids { margin-bottom: 14px; }
 .kids-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
-.kids-count { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--muted); }
+.kids-count { font-size: var(--type-11); font-weight: 600; letter-spacing: 0.04em; color: var(--muted); }
 /* Pushed to the far end so it reads as a control on the list rather than a third label
    in the heading, and 36px tall because it is a thing you hit with a thumb — the same
    floor .scope-btn holds to. */
@@ -4284,7 +4530,7 @@ button.work-row {
 .docs a.graph-link::before { content: "🕸️"; }
 .docs a .path {
   display: block;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 400;
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -4300,9 +4546,11 @@ button.work-row {
   overflow-wrap: anywhere;
 }
 .clip audio, #doc audio { display: block; width: 100%; min-height: 44px; }
+/* Films (bc-iebag): the frame's own aspect, never taller than most of a phone screen. */
+.clip video, #doc video { display: block; width: 100%; max-height: 70vh; background: #000; border-radius: 6px; }
 
 .draft-flag {
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 650;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -4345,7 +4593,7 @@ button.work-row {
   backdrop-filter: blur(10px);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -4420,7 +4668,7 @@ button.work-row {
 .login h1 { margin: 0 0 4px; font-size: 24px; }
 .login-lede { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
 .login-note { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 10px 0 0; text-align: left; }
-.login-note code { font-size: 11px; }
+.login-note code { font-size: var(--type-11); }
 
 /* Full-width and tall, because on a phone this is the only thing to press. */
 .login-btn {
@@ -4763,10 +5011,10 @@ button.work-row {
    launcher's own rows are still missing (bc-7vzr). scripts/tabs-check.mjs measures the
    dot's width rather than looking for the element, because that is the only way to
    tell this apart from a working one. */
-.tab-mark { flex: none; display: flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+.tab-mark { flex: none; display: flex; align-items: center; justify-content: center; font-size: var(--type-11); line-height: 1; }
 /* The bar's 🧾 count, on a handle. Never truncated with the title — it is the reason
    you would come back to a chat you are not reading. */
-.tab-beads { flex: none; font-size: 11px; opacity: 0.9; }
+.tab-beads { flex: none; font-size: var(--type-11); opacity: 0.9; }
 /* Breathing, not a dead grey dot, and legible on the selected pill's accent fill:
    the spark is the whole answer to "is that one still going", which is the question a
    handle exists to answer without opening it. */
@@ -4781,7 +5029,7 @@ button.work-row {
   background: none;
   color: inherit;
   opacity: 0.6;
-  font-size: 11px;
+  font-size: var(--type-11);
   line-height: 1;
   cursor: pointer;
 }
@@ -4844,7 +5092,7 @@ button.work-row {
 .tools { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
 .tool {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tool b { color: var(--accent); font-weight: 600; margin-right: 6px; }
@@ -4923,7 +5171,7 @@ button.work-row {
   max-width: 780px; margin: 0 auto; width: 100%;
 }
 .queued[hidden] { display: none; }
-.queued-note { font-size: 11px; color: var(--muted); }
+.queued-note { font-size: var(--type-11); color: var(--muted); }
 .queued-row { display: flex; align-items: flex-start; gap: 6px; }
 .queued-text {
   flex: 1; min-height: 38px; text-align: left;
@@ -5002,7 +5250,7 @@ a.bead-dupe:active { opacity: 0.6; }
 
 .field { display: flex; flex-direction: column; gap: 7px; }
 .field > span {
-  font-size: 11px; font-weight: 650; letter-spacing: 0.05em;
+  font-size: var(--type-11); font-weight: 650; letter-spacing: 0.05em;
   text-transform: uppercase; color: var(--muted);
 }
 .field textarea, .field input[type="text"] {
@@ -5124,7 +5372,7 @@ a.menu-item { text-decoration: none; color: var(--text); }
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -5145,7 +5393,7 @@ a.menu-item { text-decoration: none; color: var(--text); }
 }
 textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .f-input:focus { outline: none; border-color: var(--accent); }
-.f-unit { font-size: 11px; color: var(--muted); margin-left: 8px; }
+.f-unit { font-size: var(--type-11); color: var(--muted); margin-left: 8px; }
 .f-hint { font-size: 13px; color: var(--muted); margin: 6px 2px 0; line-height: 1.45; }
 
 /* Locked fields are shown, not hidden. "Why can I not change this" is a question
@@ -5237,9 +5485,9 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mon-card.bad { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 .mon-card.plain { opacity: 0.82; }
 
-/* An EpicAdvocate's card — the same card as the repo's, and its head is its fold.
+/* An EffortAdvocate's card — the same card as the repo's, and its head is its fold.
 
-   bc-henk made every advocate a top-level card, because an EpicAdvocate has its own
+   bc-henk made every advocate a top-level card, because an EffortAdvocate has its own
    budget, its own state, its own pause and its own queue and none of those belong to the
    repo advocate it used to be folded inside. What that costs is the one thing the fold
    was good at: a repo with a dozen open P0s used to be one card with twelve 40px lines in
@@ -5295,7 +5543,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
    two kinds of control, and they are one. */
 .mon-card.epic-card .adv-btn,
 .mon-card.epic-card .work-graph {
-  min-height: 28px; padding: 2px 10px; font-size: 11px; font-weight: 550;
+  min-height: 28px; padding: 2px 10px; font-size: var(--type-11); font-weight: 550;
 }
 .mon-card.epic-card .mon-body { padding-top: 4px; padding-bottom: 0; }
 
@@ -5309,7 +5557,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
    daemon that is running last week's code. `.work` is a flex column with its own gap,
    so neither needs a margin. */
 .svc { border-radius: var(--radius); font-size: 13px; line-height: 1.5; }
-.svc code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; word-break: break-all; }
+.svc code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--type-11); word-break: break-all; }
 .svc-dot { flex: none; }
 
 .svc.ok {
@@ -5354,9 +5602,23 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
    copied to the Mac that has to run it. */
 .svc-fix code {
   user-select: all; -webkit-user-select: all;
-  padding: 2px 6px; border-radius: 6px; background: var(--surface-2); font-size: 11px;
+  padding: 2px 6px; border-radius: 6px; background: var(--surface-2); font-size: var(--type-11);
 }
-.svc-foot { margin-top: 8px; font-size: 11px; color: var(--muted); word-break: break-all; }
+.svc-foot { margin-top: 8px; font-size: var(--type-11); color: var(--muted); word-break: break-all; }
+/* bc-ip8t0.9: the healthy launchd and router lines, folded behind one `✓ Daemon healthy`
+   button. The button is the line; the detail opens under it, indented to the text. */
+.svc-fold { display: flex; flex-direction: column; gap: 2px; }
+.svc-sum {
+  display: flex; align-items: baseline; gap: 8px; width: 100%;
+  padding: 4px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--muted); text-align: left;
+}
+.svc-sum .svc-dot { color: var(--accent); }
+.svc-more { margin-left: auto; color: var(--accent); font-size: var(--type-11); }
+.svc-fold > .svc.ok { padding-left: 24px; font-size: var(--type-11); }
+/* The `+N more` toggle at the end of a repo's status row is a pill you can press. */
+.pill.mon-more { border: 0; cursor: pointer; font-family: inherit; }
+.pill.mon-more:not(.p1) { color: var(--accent); }
 
 /* The one line that says what it is doing. Colour carries the difference between
    "held on purpose" and "should be moving and isn't" — amber is the one that wants
@@ -5381,7 +5643,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
   display: flex; align-items: center; gap: 8px;
   width: 100%; min-height: 40px; padding: 8px 2px;
   border: 0; background: none; color: var(--text);
-  font: inherit; font-size: 11px; font-weight: 700;
+  font: inherit; font-size: var(--type-11); font-weight: 700;
   letter-spacing: 0.05em; text-transform: uppercase;
   cursor: pointer; text-align: left;
 }
@@ -5389,14 +5651,14 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
    different weights in the system font, so swapping them made the whole header shift
    by a pixel on every open. Rotating cannot. */
 .mon-caret {
-  width: 12px; flex: none; color: var(--muted); font-size: 11px; line-height: 1;
+  width: 12px; flex: none; color: var(--muted); font-size: var(--type-11); line-height: 1;
   display: inline-block; transform: rotate(-90deg); transform-origin: 50% 50%;
   transition: transform 120ms ease;
 }
 .mon-sec.open .mon-caret { transform: rotate(0deg); color: var(--accent); }
 .mon-sum-title { flex: 1; min-width: 0; }
 .mon-n {
-  flex: none; font-size: 11px; font-weight: 650; letter-spacing: 0;
+  flex: none; font-size: var(--type-11); font-weight: 650; letter-spacing: 0;
   padding: 2px 8px; border-radius: 999px;
   background: var(--surface-2); color: var(--muted);
 }
@@ -5405,18 +5667,18 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mon-body { padding-bottom: 8px; }
 .mon-body .work-row:first-child { border-top: 0; }
 .mon-body .subtitle { margin: 4px 2px 8px; }
-/* A section inside a section — the `Requested endorsements` subcard an EpicAdvocate
+/* A section inside a section — the `Requested endorsements` subcard an EffortAdvocate
    carries (bc-8t3b). Indented and dashed rather than styled fresh, so it reads as
    belonging to the epic above it: at full width with the same solid rule, an epic's own
    subcard is indistinguishable from the next epic along in a card that has fourteen. */
 .mon-body .mon-sec { margin-left: 12px; border-top-style: dashed; }
-.mon-body .mon-sum { min-height: 34px; font-size: 11px; }
+.mon-body .mon-sum { min-height: 34px; font-size: var(--type-11); }
 
 /* Small, inline, and unclickable — distinct from `.chip`, which is a filter control
    sized for a thumb. These are facts about a row, not things to press. */
 .tag {
   display: inline-block; margin-right: 5px;
-  font-size: 11px; font-weight: 600;
+  font-size: var(--type-11); font-weight: 600;
   padding: 1px 7px; border-radius: 999px;
   background: var(--surface-2); color: var(--muted);
 }
@@ -5435,13 +5697,13 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
   flex: none; display: inline-grid; place-content: center;
   width: 20px; height: 20px; border-radius: 6px;
   background: var(--surface-2); color: var(--muted);
-  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  font-size: var(--type-11); font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .mon-next-row .work-phase { display: flex; align-items: center; justify-content: center; }
 
 /* The survey transcript. Shorter than the dispatched-agent log it borrows from —
    this one sits inside a card with five other panes and must not swallow the page. */
-.mon-log { max-height: 34vh; margin: 4px 0 8px; font-size: 9px; }
+.mon-log { max-height: 34vh; margin: 4px 0 8px; font-size: var(--type-9); }
 
 /* A proposed bead: the full text, and its own yes and no. The picked state has to be
    visible at a glance across five of them, so it colours the whole block rather than
@@ -5449,7 +5711,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mon-proposal { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 4px 0 10px; }
 .mon-prop-head { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .mon-prop-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mon-prop-head time { flex: none; font-size: 11px; color: var(--muted); }
+.mon-prop-head time { flex: none; font-size: var(--type-11); color: var(--muted); }
 .adv-btn.on { border-color: var(--accent); color: var(--accent); }
 .adv-btn.on.danger { border-color: var(--danger); color: var(--danger); }
 .adv-btn.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
@@ -5457,7 +5719,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 
 /* Sessions archived to a git ref. A row per archived run, and the log itself below. */
 .mon-plain { cursor: default; }
-.mon-plain code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.mon-plain code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--type-11); }
 .mon-arc-list { display: flex; flex-direction: column; }
 .mon-arc-row {
   display: flex; align-items: center; gap: 10px;
@@ -5467,12 +5729,12 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
   font: inherit; font-size: 13px; text-align: left; cursor: pointer;
 }
 .mon-arc-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mon-arc-row time { flex: none; font-size: 11px; color: var(--muted); }
+.mon-arc-row time { flex: none; font-size: var(--type-11); color: var(--muted); }
 
 /* When it last looked, launched and asked — three facts that only mean anything
    beside each other, so they are one line rather than three pills. */
-.mon-times { font-size: 11px; color: var(--muted); gap: 0; }
-.mon-tally { font-size: 11px; font-weight: 600; color: var(--muted); }
+.mon-times { font-size: var(--type-11); color: var(--muted); gap: 0; }
+.mon-tally { font-size: var(--type-11); font-weight: 600; color: var(--muted); }
 .mon-tally.warn { color: var(--warn); }
 
 /* Observer mode. At the left-hand end of the bar with the mark, beside the page title —
@@ -5483,7 +5745,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
    than alarming: nothing is wrong, it simply never acts.
    `[hidden]` is restated because the flex display above would otherwise show it. */
 .observing {
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 650;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -5733,7 +5995,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 }
 .prs-tab-count {
   margin-left: 6px;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 700;
   color: var(--muted);
 }
@@ -5748,7 +6010,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mq-base.red { color: var(--danger); }
 .mq-base.red::before { color: var(--danger); }
 .mq-base.pending::before { color: var(--warn); }
-.mq-base-at { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.mq-base-at { display: block; color: var(--muted); font-size: var(--type-11); margin-top: 2px; }
 /* Its own class rather than `.mq-repo .work-head`: test/css.mjs reads a rule by its last
    class, so a flex display given to `.work-head` here would vouch for every card's header
    and blind the check bc-8l74 left on `.mon-card .work-head`. */
@@ -5769,6 +6031,12 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .mq-sub { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .mq-why { margin: 2px 0 0; font-size: 13px; color: var(--prose); overflow-wrap: anywhere; }
 .mq-row.st-held .mq-why { color: var(--muted); }
+.mq-move { flex: none; align-self: center; }
+.mq-front { margin-right: 6px; background: var(--accent); color: var(--accent-ink); }
+.mq-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.mq-pause p { margin: 0; flex: 1 1 100%; font-size: 13px; line-height: 1.4; color: var(--prose); }
+.mq-pause.on { padding: 10px 12px; border-left: 3px solid var(--warn); }
+.mq-pause-why { flex: 1 1 100%; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .tab-dot {
   display: inline-block;
   width: 7px;
@@ -5786,7 +6054,7 @@ textarea.f-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
    reads the same way when it is being followed. */
 .mir-devices { padding: 12px 14px 4px; }
 .mir-devices .chip { flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.25; }
-.mir-chip-sub { display: block; font-size: 11px; font-weight: 550; opacity: 0.75; }
+.mir-chip-sub { display: block; font-size: var(--type-11); font-weight: 550; opacity: 0.75; }
 .mir-head { padding: 4px 14px 0; }
 .mir-head .subtitle { margin-bottom: 8px; }
 
@@ -5971,10 +6239,14 @@ button.viewpill { cursor: pointer; }
    width, for the same reason zero is drawn rather than hidden: the numbers land on a
    25-second poll, and a pill that grows when one does is a pill that moves out from
    under a thumb already on its way to it. */
+/* bc-ip8t0.9: the ⚠ on Work when a repo is capped, stuck or has a dead worker. A mark,
+   not a number — the one number in the app stays Inbox's. */
+.viewpill-warn { color: var(--warn); font-size: var(--type-11); }
+.viewpill[aria-current="page"] .viewpill-warn { color: inherit; }
 .viewpill-count {
   min-width: 1.4em;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -6023,7 +6295,7 @@ button.viewpill { cursor: pointer; }
 .viewmenu-head {
   padding: 8px 10px 2px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -6230,7 +6502,7 @@ button.viewpill { cursor: pointer; }
 .jira-ingest {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   margin: 6px 0 0 30px;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
 }
 .jira-ingest .pill.id { margin: 0; }
 /* Still reading is not a state anybody should read as finished, so it is quieter than the
@@ -6259,10 +6531,10 @@ button.viewpill { cursor: pointer; }
 .jira-acts a.secondary { display: inline-flex; align-items: center; text-decoration: none; }
 /* What there is to say when there is no button: a bead still being filed, or the id of
    one already approved. Muted, because neither is an instruction. */
-.jira-wait { font-size: 11px; color: var(--muted); }
+.jira-wait { font-size: var(--type-11); color: var(--muted); }
 /* What just happened, pinned under the row rather than toasted away — see the note on
    `jiraSaid` in public/app.js. Full width so it never shares a line with a button. */
-.jira-said { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--muted); }
+.jira-said { flex-basis: 100%; margin: 0; font-size: var(--type-11); color: var(--muted); }
 .jira-said.bad { color: var(--danger); }
 
 /*
@@ -6299,7 +6571,7 @@ button.viewpill { cursor: pointer; }
    an epic whose children were turned down is a different picture from one with none,
    and it is the picture you would decide differently about. */
 .jira-kid.shut { opacity: 0.6; text-decoration: line-through; }
-.jira-kid-status { font-size: 11px; color: var(--muted); text-decoration: none; }
+.jira-kid-status { font-size: var(--type-11); color: var(--muted); text-decoration: none; }
 
 /* The ticket's own text. Plain — `adfText` in lib/jira.js flattens Atlassian's document
    format one way only, so what arrives is text that already carries its own bullets and
@@ -6308,11 +6580,11 @@ button.viewpill { cursor: pointer; }
 .jira-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; color: var(--prose); }
 .jira-desc { margin: 0 0 14px; }
 .jira-facts { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; }
-.jira-parent { margin: 0 0 8px; font-size: 11px; color: var(--muted); }
-.jira-omitted { margin: 14px 0 0; font-size: 11px; font-style: italic; color: var(--muted); }
+.jira-parent { margin: 0 0 8px; font-size: var(--type-11); color: var(--muted); }
+.jira-omitted { margin: 14px 0 0; font-size: var(--type-11); font-style: italic; color: var(--muted); }
 .jira-thread { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .jira-comment { border-top: 1px solid var(--line); padding-top: 10px; }
-.jira-who { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
+.jira-who { margin: 0 0 4px; font-size: var(--type-11); color: var(--muted); }
 
 /* The cancelled tickets, folded at the foot of the list (bc-0i27.6).
 
@@ -6345,7 +6617,7 @@ button.viewpill { cursor: pointer; }
    a ticket key with nothing attached to it is on the screen at all, and what dropping
    one does to the bead that was closed with it. */
 .jira-orphans { margin: 12px 0 0; padding: 0 12px 8px; }
-.jira-orphans-why { margin: 0 0 8px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.jira-orphans-why { margin: 0 0 8px; font-size: var(--type-11); line-height: 1.45; color: var(--muted); }
 .jira-orphan {
   display: flex; align-items: center; gap: 10px;
   padding: 8px 0;
@@ -6356,8 +6628,8 @@ button.viewpill { cursor: pointer; }
 /* The workspace beside the key rather than under it: two records can carry the same
    ticket key from two workspaces pointed at one JIRA project, and without this they read
    as one row drawn twice. */
-.jira-orphan-ws { margin-left: 6px; font-size: 11px; color: var(--muted); }
-.jira-orphan-when { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.jira-orphan-ws { margin-left: 6px; font-size: var(--type-11); color: var(--muted); }
+.jira-orphan-when { display: block; margin-top: 2px; font-size: var(--type-11); color: var(--muted); }
 /* Same override as `.jira-acts .jira-back` above and for the same reason: `.secondary`
    is `flex: 1`, and a lone button allowed to stretch reads as the whole line being one. */
 .jira-orphan .jira-back { flex: 0 0 auto; padding: 0 18px; }
@@ -6590,9 +6862,23 @@ button.viewpill { cursor: pointer; }
    buttons line up down the rows instead of starting wherever the word ended. It still
    wraps below ~148px of label, which is a narrow phone with a long repo name. */
 .space-repo-set { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.space-repo-what { flex: 1 1 auto; min-width: 148px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.space-repo-what { flex: 1 1 auto; min-width: 148px; font-size: var(--type-11); font-weight: 600; color: var(--muted); }
 .space-repo-moot { font-weight: 400; opacity: 0.7; }
-.space-repo-set .adv-btn { min-height: 28px; padding: 2px 10px; font-size: 11px; }
+.space-repo-set .adv-btn { min-height: 28px; padding: 2px 10px; font-size: var(--type-11); }
+/* The base branch (bc-qzng7.8): the Slack channel box one level down, sized to the
+   repo rows' smaller buttons. 10ch holds `main` and most integration branch names. */
+.space-repo-base input.repo-base {
+  flex: 1 1 10ch;
+  min-width: 8ch;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-11);
+}
 
 /* -------------------------------------------------------------------- admin
 
@@ -6622,13 +6908,13 @@ button.viewpill { cursor: pointer; }
 .admin-card.plain { opacity: 0.7; }
 .admin-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
 .admin-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
-.admin-reach { display: flex; gap: 4px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.admin-reach { display: flex; gap: 4px; flex-wrap: wrap; font-size: var(--type-11); color: var(--muted); }
 
 /* Each pausable thing. The rule between rows is what stops "Advocates" and
    "In-app terminals" reading as one control with four buttons. */
 .admin-row { border-top: 1px solid var(--line); padding: 12px 0 4px; }
 .admin-row-head { display: flex; align-items: center; gap: 8px; }
-.admin-what { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.admin-what { font-size: var(--type-11); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
 .admin-state { font-size: 13px; font-weight: 600; color: var(--muted); }
 .admin-state.live { color: var(--accent); }
 .admin-state.held { color: var(--warn); }
@@ -6687,18 +6973,24 @@ button.viewpill { cursor: pointer; }
   margin-top: 8px;
   text-decoration: none;
 }
-.tls-foot { margin: 8px 0 0; font-size: 11px; }
+.tls-foot { margin: 8px 0 0; font-size: var(--type-11); }
 
 /* The pairing code. White plate under it whatever the theme is: the SVG paints its own
    quiet zone, and a dark card behind a code that ends at the modules would eat it. */
-.tls-pairing .tls-qr {
+.tls-pairing .tls-qr,
+.pair-card .tls-qr {
   margin: 10px auto 12px;
   max-width: 260px;
   padding: 10px;
   border-radius: 10px;
   background: #fff;
 }
-.tls-pairing .tls-qr svg { display: block; width: 100%; height: auto; }
+.tls-pairing .tls-qr svg,
+.pair-card .tls-qr svg { display: block; width: 100%; height: auto; }
+/* Settings › Pair a device (bc-5273a): one card per code. */
+.pair-card { margin-bottom: 12px; }
+.pair-card h3 { margin: 0 0 4px; }
+.pair-card .pair-link { text-align: center; overflow-wrap: anywhere; font-size: var(--type-11); margin: 0; }
 .tls-pairing .primary {
   display: flex; align-items: center; justify-content: center;
   text-decoration: none;
@@ -6799,7 +7091,7 @@ button.viewpill { cursor: pointer; }
 
 /* Where the bead came from — the one sentence it cannot say about itself, and usually
    what tells you whether this is a real discovery or a tangent. */
-.eq-from { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; font-size: 11px; color: var(--muted); }
+.eq-from { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; font-size: var(--type-11); color: var(--muted); }
 /* Truncated rather than wrapped: the sentence that matters is "found while working
    <id>", and the source bead's title is the nice-to-have after it. Wrapping put it on
    a line of its own, where it read as a second fact about this bead. */
@@ -6813,7 +7105,7 @@ button.viewpill { cursor: pointer; }
    stylesheet starts lying, and test/css.mjs refuses the second declaration outright. */
 .eq-last {
   display: flex; align-items: baseline; gap: 5px; min-width: 0;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
 }
 .eq-last-who { flex: none; font-weight: 600; }
 .eq-last-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
@@ -6828,7 +7120,7 @@ button.viewpill { cursor: pointer; }
   border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
   border-radius: 10px;
   background: color-mix(in srgb, var(--warn) 10%, transparent);
-  font-size: 11px; font-weight: 600; color: var(--text);
+  font-size: var(--type-11); font-weight: 600; color: var(--text);
 }
 /* The question's own title wraps where everything else on the row truncates. It is the
    sentence the row exists to make you read, and an ellipsis in the middle of "is this
@@ -6841,7 +7133,7 @@ button.viewpill { cursor: pointer; }
    line breaks are the only formatting it has. */
 .eq-field { margin: 0 0 12px; }
 .eq-field h3 {
-  margin: 0 0 3px; font-size: 11px; font-weight: 700;
+  margin: 0 0 3px; font-size: var(--type-11); font-weight: 700;
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
 .eq-field p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--prose); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -6853,7 +7145,7 @@ button.viewpill { cursor: pointer; }
 /* The ✎, retargeted at a bead that exists. Six fields and nothing else — see EDITABLE
    in lib/verdict.js — with the two labels the daemon owns kept out of the box. */
 .eq-edit { display: flex; flex-direction: column; gap: 10px; }
-.eq-lab { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.eq-lab { display: flex; flex-direction: column; gap: 4px; font-size: var(--type-11); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
 .eq-lab input, .eq-lab select, .eq-lab textarea {
   width: 100%; padding: 8px 10px;
   border: 1px solid var(--line); border-radius: 10px;
@@ -6885,7 +7177,7 @@ button.viewpill { cursor: pointer; }
 .eq-bubble { margin: 0; font-size: 13px; line-height: 1.55; color: var(--prose); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The chosen agent's own brief. An agent whose foundation you cannot read is a name you
    are guessing at — the same line the inbox draws under its chips. */
-.eq-agent-desc { margin: 6px 0 2px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.eq-agent-desc { margin: 6px 0 2px; font-size: var(--type-11); line-height: 1.45; color: var(--muted); }
 /* Nobody is going to buzz you when the answer lands (see `talkHtml`), so the one thing
    this line owes you is that something is in fact happening. */
 .eq-waiting { margin: 0 0 8px; font-size: 13px; color: var(--accent); }
@@ -6964,7 +7256,7 @@ a.pill { text-decoration: none; }
 }
 .hist-row > time {
   flex: none;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
   font-variant-numeric: tabular-nums;
   padding-top: 3px;
 }
@@ -6974,7 +7266,7 @@ a.pill { text-decoration: none; }
 .hist-row.is-closed .pill.id { opacity: 0.72; }
 /* The type, and the repo when more than one is in view — text rather than chips, so the
    row's three pills stay the three things worth a chip. */
-.hist-kind { font-size: 11px; color: var(--muted); }
+.hist-kind { font-size: var(--type-11); color: var(--muted); }
 .pill.st-closed { background: transparent; color: var(--muted); }
 
 /* A bead whose session was archived — the thing you are actually looking for when you
@@ -6983,7 +7275,7 @@ a.pill { text-decoration: none; }
    accent rule down the left edge, and the `aria-label` on the glyph for a reader that
    gets neither. Same inset-shadow idiom as `.eq-bead.unfolded`. */
 .hist-row.has-session { box-shadow: inset 3px 0 0 var(--accent); }
-.hist-sess { font-size: 11px; line-height: 1; }
+.hist-sess { font-size: var(--type-11); line-height: 1; }
 
 .hist-foot { display: flex; justify-content: center; padding: 4px 0 2px; }
 .hist-more-note { font-size: 13px; color: var(--muted); }
@@ -7017,7 +7309,7 @@ a.pill { text-decoration: none; }
 }
 .adopt-kind {
   flex: none;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--p1, var(--muted));
 }
 .adopt-why { min-width: 0; color: var(--muted); }
@@ -7045,7 +7337,7 @@ a.pill { text-decoration: none; }
   font-size: 13px;
 }
 .adopt-btn[disabled] { opacity: 0.5; }
-.adopt-none, .adopt-err { color: var(--muted); font-size: 11px; }
+.adopt-none, .adopt-err { color: var(--muted); font-size: var(--type-11); }
 
 /* What a session on this bead runs on — the model row on the bead sheet (bc-nc6o.5,
    `modelRowHtml`). Shaped like `.owner-row` and `.sheet-session` because it sits directly
@@ -7064,7 +7356,7 @@ a.pill { text-decoration: none; }
 }
 .model-kind {
   flex: none;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted);
 }
 /* The routed model is the answer, so it is the only thing on the row drawn at full
@@ -7104,7 +7396,7 @@ a.pill { text-decoration: none; }
 }
 .approval-kind {
   flex: none;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted);
 }
 /* The state is the answer, so it is the only thing on the row at full strength — the
@@ -7132,7 +7424,7 @@ a.pill { text-decoration: none; }
 }
 .owner-kind {
   flex: none;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted);
 }
 /* The local part is the readable half of an email address and the whole of what tells two
@@ -7156,7 +7448,7 @@ a.pill { text-decoration: none; }
 }
 .owner-btn:disabled { opacity: 0.5; cursor: default; }
 .owner-btn.is-clear { color: var(--muted); }
-.owner-err { font-size: 11px; color: var(--danger); }
+.owner-err { font-size: var(--type-11); color: var(--danger); }
 
 /* The epics assigned to you, as a section rather than as the top of the list — see
    `p0SectionHtml`, and bc-eevn for why the heading no longer says "Your P0s". The
@@ -7176,7 +7468,7 @@ a.pill { text-decoration: none; }
   width: 100%;
   margin: 0; padding: 0;
   font-family: inherit;
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--type-11); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted);
 }
 /* The count. Pushed to the far end, where `.p0-open` on each card already puts its
@@ -7185,7 +7477,7 @@ a.pill { text-decoration: none; }
    numbers. */
 .p0-kind-n {
   margin-left: auto;
-  letter-spacing: 0; font-size: 11px; font-weight: 600;
+  letter-spacing: 0; font-size: var(--type-11); font-weight: 600;
   color: var(--muted);
 }
 /* How many agents are waiting on an answer, across the whole board (bc-rfnr.9.7). Beside
@@ -7196,7 +7488,7 @@ a.pill { text-decoration: none; }
    levels deep has something waiting in it, which since bc-khoe.28 is the whole reason the
    heading is still drawn at all. */
 .p0-kind-asks {
-  letter-spacing: 0; font-size: 11px; font-weight: 600;
+  letter-spacing: 0; font-size: var(--type-11); font-weight: 600;
   color: var(--warn);
 }
 /* The status filter over every tree on the board (bc-rfnr.9.6) — `p0StatusHtml`.
@@ -7274,11 +7566,11 @@ a.pill { text-decoration: none; }
 .p0-card.asks { border-left-width: 5px; }
 /* Pushed to the far end, and the two counts in a fixed order — how much is left is the
    number you scan for, so it sits where the eye lands last and stays put between polls. */
-.p0-open { margin-left: auto; font-size: 11px; color: var(--muted); }
-.p0-flight { font-size: 11px; color: var(--accent); }
+.p0-open { margin-left: auto; font-size: var(--type-11); color: var(--muted); }
+.p0-flight { font-size: var(--type-11); color: var(--accent); }
 /* After the counts rather than before the id, so it is the last thing on the line and
    the two numbers keep the position the eye already knows. */
-.p0-caret { flex: none; font-size: 11px; color: var(--muted); }
+.p0-caret { flex: none; font-size: var(--type-11); color: var(--muted); }
 /* A span since bc-rfnr.9.2 — it is inside the tap button now, and neither an anchor nor
    a second button can live in one. Sized above everything around it because it is the
    line you actually read. */
@@ -7295,11 +7587,11 @@ a.pill { text-decoration: none; }
 }
 /* Only drawn when the advocate has written one (bc-rfnr.3). Quiet, because it is a
    status line under a title rather than a second title. */
-.p0-waiting { font-size: 11px; color: var(--muted); }
+.p0-waiting { font-size: var(--type-11); color: var(--muted); }
 /* How far along it is — the total, where `.p0-open` is what is left. Quietest line on
    the card: it is a footnote to the title, and a footnote as loud as the title is one
    you read instead of the title. */
-.p0-hint { font-size: 11px; color: var(--muted); }
+.p0-hint { font-size: var(--type-11); color: var(--muted); }
 /* The same fact as a shape (bc-grut). A grid of cards is read in one pass and
    a proportion is the only thing on a card that can be taken in without being read; the
    numbers beside it are what say whether the proportion is of five beads or sixty.
@@ -7342,12 +7634,12 @@ a.pill { text-decoration: none; }
   font-size: 13px;
 }
 .p0-row:hover { background: var(--surface); }
-.p0-row-id, .p0-adv-kid-id { flex: none; font-size: 11px; color: var(--muted); }
+.p0-row-id, .p0-adv-kid-id { flex: none; font-size: var(--type-11); color: var(--muted); }
 /* The marks ride on the first line beside the id, ahead of the title rather than after
    it, because the title is the part that wraps: a pill pushed past a three-line title
    lands alone on a line of its own, where a word in upper case shouts. Smaller than a
    pill anywhere else in the app for the same reason — there can be sixty of these. */
-.p0-row .pill { flex: none; font-size: 9px; padding: 2px 6px; }
+.p0-row .pill { flex: none; font-size: var(--type-9); padding: 2px 6px; }
 /* `min-width: 0` with `overflow-wrap` because a bead title is a sentence and an id is
    not: without it a long unbroken token pushes the row wider than the card, and a card
    wider than the screen shrink-fits the whole page (see the note on measuring layout). */
@@ -7360,7 +7652,7 @@ a.pill { text-decoration: none; }
    the moment the title has taken the width, which is where a status line belongs. */
 .p0-relay {
   flex: 1 1 100%;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
   overflow-wrap: anywhere;
 }
 /* The two states worth a colour, and they get the same one on purpose. A hand-back says
@@ -7398,7 +7690,7 @@ a.pill { text-decoration: none; }
   margin: 6px 0 2px;
   padding-top: 6px;
   border-top: 1px solid var(--line);
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
 }
 
 /* A row is a disclosure since bc-rfnr.9.4, not a link out to the graph — so it is a
@@ -7420,7 +7712,7 @@ button.p0-row {
 /* Leading the row rather than ending it, unlike the card's. `.p0-row` wraps, so a caret
    after the title lands alone on a line of its own past a long one — and the left edge
    of a tree is where the eye already is when it is looking for the next level down. */
-.p0-row-caret { flex: none; font-size: 9px; color: var(--muted); }
+.p0-row-caret { flex: none; font-size: var(--type-9); color: var(--muted); }
 /* The row whose details are open under it. Just a tint: the block below it is the loud
    part, and a row that changed weight or size when opened would move the sixty rows
    under it every time you tapped one. */
@@ -7471,7 +7763,7 @@ button.p0-row {
 .p0-bead .section-label { margin: 12px 0 6px; padding-top: 8px; }
 .p0-bead .comments { margin: 8px 0 0; gap: 8px; }
 .p0-bead .comment .md { font-size: 13px; }
-.p0-bead .pill { font-size: 9px; padding: 2px 6px; }
+.p0-bead .pill { font-size: var(--type-9); padding: 2px 6px; }
 /* What kind of bead it is, whose it is, and what it carries — one wrapping row, because
    a bead in this tracker can carry six labels and a column of them would be taller than
    the description under it. */
@@ -7483,10 +7775,10 @@ button.p0-row {
 /* How a closed bead ended — straight under the pills, because the row's `closed` pill is
    what raises the question and this is the only place in the board that answers it. */
 .p0-bead-closed { margin: 0 0 8px; padding-left: 8px; border-left: 2px solid var(--line); }
-.p0-bead-when { margin-bottom: 4px; font-size: 11px; color: var(--muted); }
+.p0-bead-when { margin-bottom: 4px; font-size: var(--type-11); color: var(--muted); }
 /* Reading, or refused. A sentence rather than a blank block, for the reason `.p0-none`
    is one: an empty expansion is indistinguishable from a tap that did nothing. */
-.p0-bead-note { font-size: 11px; color: var(--muted); }
+.p0-bead-note { font-size: var(--type-11); color: var(--muted); }
 .p0-bead-note.bad { color: var(--danger); }
 /* The relay's trail (bc-bmry.4). A column of rows rather than a table, because the note is
    a sentence and the three fields before it are two words each: a table would give the
@@ -7498,14 +7790,14 @@ button.p0-row {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px;
   padding-left: 8px;
   border-left: 2px solid var(--line);
-  font-size: 11px;
+  font-size: var(--type-11);
 }
 /* The hand-back is the only row that says nothing will move on its own, so it is the only
    one that gets a colour — see `.p0-relay.back`, which is the same fact one screen out. */
 .p0-trail-row.back { border-left-color: var(--warn); }
 .p0-trail-who { flex: none; font-weight: 600; color: var(--text); }
 .p0-trail-step { flex: none; }
-.p0-trail-when { flex: none; font-size: 11px; color: var(--muted); }
+.p0-trail-when { flex: none; font-size: var(--type-11); color: var(--muted); }
 /* The sentence, on its own line — `flex: 1 1 100%` for `.p0-rel-row`'s reason: beside the
    three marks above it, it wraps into their column and reads as a caption on the last one. */
 .p0-trail-note { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
@@ -7522,7 +7814,7 @@ button.p0-row {
 .p0-rel-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
 .p0-rel-kind {
   flex: none;
-  font-size: 9px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--type-9); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--muted);
 }
 /* Each on its own line — `flex: 1 1 100%` — because these carry a title and a title
@@ -7531,7 +7823,7 @@ button.p0-row {
   display: flex; align-items: baseline; gap: 6px; flex: 1 1 100%;
   min-width: 0;
   color: var(--text); text-decoration: none;
-  font-size: 11px;
+  font-size: var(--type-11);
 }
 .p0-rel-title { min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 /* What happened to this bead — the pull requests that name it and its session
@@ -7554,7 +7846,7 @@ button.p0-row {
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
-  font: inherit; font-size: 11px; text-align: left; text-decoration: none;
+  font: inherit; font-size: var(--type-11); text-align: left; text-decoration: none;
   cursor: pointer;
 }
 /* Not a control at all: the two states that are a `<div>` say something and offer
@@ -7565,15 +7857,15 @@ div.p0-hap-row { cursor: default; opacity: 0.75; }
    the live-session row draws nothing at all where its dot belongs — measured, and it is a
    row whose whole subject is that a window is running. `inline-flex` rather than `flex`
    so the emoji the other rows use still sits on the text baseline beside it. */
-.p0-hap-glyph { display: inline-flex; align-items: center; min-height: 12px; flex: none; font-size: 11px; }
+.p0-hap-glyph { display: inline-flex; align-items: center; min-height: 12px; flex: none; font-size: var(--type-11); }
 .p0-hap-row .spark { background: var(--accent); animation: breathe 1.3s ease-in-out infinite; }
 /* `1 1 100%` for the same reason `.p0-rel-row` uses it one block up — a title beside the
    rung wraps into the rung's column and reads as part of it. */
 .p0-hap-title { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
-.p0-hap-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
+.p0-hap-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); font-size: var(--type-11); }
 /* The sentence for a bead nothing has happened to, which is most of them. Muted and
    without a box, so it reads as an answer rather than as a row that failed to draw. */
-.p0-hap-none { font-size: 11px; color: var(--muted); }
+.p0-hap-none { font-size: var(--type-11); color: var(--muted); }
 /* The way out to the graph, on the bead you tapped rather than on the card above it.
    It is where this row used to send you, and it stays reachable: the expansion is this
    bead, and the graph is everything around it. */
@@ -7793,7 +8085,7 @@ a.p0-advocate .spark { background: var(--accent); animation: breathe 1.3s ease-i
    card whose control changed size between polls would not move the cards under it. */
 .p0-adv-open { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; text-align: center; }
 .p0-adv-what { font-size: 13px; }
-.p0-adv-when { color: var(--muted); font-size: 11px; line-height: 1.25; }
+.p0-adv-when { color: var(--muted); font-size: var(--type-11); line-height: 1.25; }
 /* Every child closed, and the close offered here rather than left to be found in the
    inbox. Filled in `--bead-made` for `.p0-answer`'s reason one file over: it is not one of a pair
    of equals with the controls beside it, it is the only one that ends anything — and green
@@ -7828,7 +8120,7 @@ a.p0-advocate .spark { background: var(--accent); animation: breathe 1.3s ease-i
    than truncating, because every one of these is a sentence somebody has to act on. */
 .p0-adv-facts { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px; }
 .p0-adv-fact { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13px; }
-.p0-adv-key { flex: none; min-width: 108px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.p0-adv-key { flex: none; min-width: 108px; color: var(--muted); font-size: var(--type-11); text-transform: uppercase; letter-spacing: 0.04em; }
 .p0-adv-val { flex: 1 1 200px; color: var(--text); }
 /* Nothing there, said in the same place rather than by leaving the row out. A sheet whose
    rows appear and disappear is one you cannot learn the shape of. */
@@ -7854,9 +8146,9 @@ a.p0-advocate .spark { background: var(--accent); animation: breathe 1.3s ease-i
 }
 .p0-adv-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .p0-adv-group-name { font-size: 13px; font-weight: 600; }
-.p0-adv-group-n { color: var(--muted); font-size: 11px; }
+.p0-adv-group-n { color: var(--muted); font-size: var(--type-11); }
 .p0-adv-group-beads { display: flex; flex-wrap: wrap; gap: 4px; }
-.p0-adv-group-files { color: var(--muted); font-size: 11px; word-break: break-word; }
+.p0-adv-group-files { color: var(--muted); font-size: var(--type-11); word-break: break-word; }
 /* What ran: `.p0-hap`'s column, under its own name so the two sites stay one class each —
    public/editmode.js resolves an element back to the line that drew it by finding the class
    in public/app.js, and a class written in two functions is one it has to call ambiguous. */
@@ -8057,7 +8349,7 @@ body.editing::after {
   border-radius: 999px;
   background: var(--warn);
   color: var(--accent-ink);
-  font-size: 11px; font-weight: 700; line-height: 18px;
+  font-size: var(--type-11); font-weight: 700; line-height: 18px;
 }
 
 /* The running count of the pass, and the way into the list. It sits in the banner
@@ -8245,7 +8537,7 @@ body.editing::after {
   cursor: pointer;
 }
 .editlist-none { padding: 10px 0; color: var(--muted); font-size: 13px; }
-.editlist-foot { margin: 8px 0 0; color: var(--muted); font-size: 11px; }
+.editlist-foot { margin: 8px 0 0; color: var(--muted); font-size: var(--type-11); }
 /* The one control in this mode that makes anything real, and the sentence saying nothing
    is real yet, on one line. The sentence takes the space that is left so the button keeps
    its width on a narrow phone — a Save that wrapped to two characters would be the least
@@ -8284,9 +8576,9 @@ body.editing::after {
 }
 .req-row.is-detail { cursor: default; }
 .req-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.req-meta { color: var(--muted); font-size: 11px; }
-.req-files { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); }
-.req-files code { font-size: 11px; }
+.req-meta { color: var(--muted); font-size: var(--type-11); }
+.req-files { display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--type-11); color: var(--muted); }
+.req-files code { font-size: var(--type-11); }
 .reqbar {
   position: relative; height: 6px; border-radius: 999px;
   background: var(--line); overflow: hidden;
@@ -8321,9 +8613,9 @@ body.editing::after {
 .skill-row.is-untracked { background: transparent; border-style: dashed; }
 .skill-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .skill-title { color: var(--text); font-size: 13px; line-height: 1.35; }
-.skill-meta { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.skill-meta { color: var(--muted); font-size: var(--type-11); line-height: 1.4; }
 .skill-meta a { color: var(--accent); }
-.skill-untracked { font-style: italic; }
+.skill-usage { font-variant-numeric: tabular-nums; }
 /* The two links a row can carry. The title opens the bead — a block, so the tap target is
    the width of the row rather than the width of the words — and `endorse it` goes to the
    queue, which is why the row itself is not a link: one of them would have had to be
@@ -8333,11 +8625,19 @@ body.editing::after {
 .skill-act { color: var(--accent); }
 .skill-caveat { color: var(--prose); }
 .skill-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px; }
+/* The weekly outcome rollup (bc-ip8t0.3): a line per metric, broken at every gap. */
+.outcome-value { margin-left: auto; color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
+/* A suite path can be longer than the row: it wraps beside its rate instead of pushing the rate onto a line of its own. */
+.flake-suite { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.flake-bead { white-space: nowrap; }
+.outcome-spark { width: 100%; height: 28px; display: block; fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.outcome-spark circle { fill: var(--accent); stroke: none; }
+.outcome-spark .outcome-gap { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.5; }
 .skill-chip {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 9px; border-radius: 999px;
   background: var(--surface-2); color: var(--muted);
-  font-weight: 600; font-size: 11px; line-height: 1.4;
+  font-weight: 600; font-size: var(--type-11); line-height: 1.4;
   letter-spacing: 0.02em;
 }
 /* Four states, and only *waiting* is filled — it is the one of the four that is asking
@@ -8366,16 +8666,16 @@ body.editing::after {
 .demo-card:active { background: var(--surface-2); }
 .demo-top, .demo-beads { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .demo-title { color: var(--text); font-size: 16px; line-height: 1.35; }
-.demo-meta { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.demo-meta { color: var(--muted); font-size: var(--type-11); line-height: 1.4; }
 .demo-meta a { color: var(--accent); }
-.demo-refused { color: var(--danger); font-size: 11px; line-height: 1.4; }
+.demo-refused { color: var(--danger); font-size: var(--type-11); line-height: 1.4; }
 .demo-go { color: var(--accent); font-size: 13px; font-weight: 600; }
 .demo-go.is-busy { color: var(--muted); }
 .demo-chip {
   display: inline-flex; align-items: center;
   padding: 3px 9px; border-radius: 999px;
   background: var(--surface-2); color: var(--muted);
-  font-weight: 600; font-size: 11px; line-height: 1.4; letter-spacing: 0.02em;
+  font-weight: 600; font-size: var(--type-11); line-height: 1.4; letter-spacing: 0.02em;
 }
 .demo-chip.is-green { background: var(--accent); color: var(--accent-ink); }
 .demo-chip.is-back { color: var(--text); }
@@ -8395,7 +8695,7 @@ body.editing::after {
 .demo-history > summary { color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 0; }
 .demo-history-body { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 4px; min-width: 0; }
 .demo-sec { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.demo-sec h3 { margin: 0; color: var(--text); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
+.demo-sec h3 { margin: 0; color: var(--text); font-size: var(--type-11); font-weight: 700; letter-spacing: 0.02em; }
 .demo-sec p { margin: 0; }
 .demo-runs, .demo-thread { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .demo-thread li { display: flex; flex-direction: column; gap: 2px; }
@@ -8481,7 +8781,7 @@ body.editing::after {
 }
 .sound-row:first-child { border-top: 0; }
 .sound-words { min-width: 0; }
-.sound-file { margin-left: 8px; font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sound-file { margin-left: 8px; font-size: var(--type-11); color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .sound-detail { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 
 
@@ -8489,7 +8789,7 @@ body.editing::after {
 /*
   The chrome around a view a repo declared — a title, how old the board is, and ⟳.
   Deliberately short, and that is the design rather than an omission: everything below the
-  header is the repo's, and it inherits this file, so a `.card` drawn by loremia is the
+  header is the repo's, and it inherits this file, so a `.card` drawn by acme is the
   same card the inbox draws and a `.pill` is the same badge. The only thing worth styling
   here is the seam, so that a hosted view reads as a pane of this app rather than as
   something embedded in one. See the header of public/viewhost.js.
@@ -8564,7 +8864,7 @@ body.editing::after {
   on a dark ground. Which is exactly what the first screenshot of the studio board showed.
 
   Underlined on hover and focus only. The board is *made* of these — 139 of them on the
-  loremia board — and a page where every id is underlined is a page of blue rules.
+  acme board — and a page where every id is underlined is a page of blue rules.
 */
 .beadlink {
   color: var(--accent);
@@ -8648,7 +8948,7 @@ body.editing::after {
    work has left is a real thing to see. */
 .dk-phase-beads .pill.gone { text-decoration: line-through; opacity: 0.6; }
 .dk-phase-beads .pill.done { opacity: 0.65; }
-.dk-phase-word { font-size: 11px; color: var(--muted); white-space: nowrap; padding-top: 2px; }
+.dk-phase-word { font-size: var(--type-11); color: var(--muted); white-space: nowrap; padding-top: 2px; }
 
 /* --- the map ------------------------------------------------------------------- */
 
@@ -8697,7 +8997,7 @@ body.editing::after {
   min-height: 28px; padding: 2px 8px;
   border: 1px solid var(--line); border-radius: 999px;
   background: transparent; color: var(--muted);
-  font: inherit; font-size: 11px;
+  font: inherit; font-size: var(--type-11);
   cursor: pointer;
 }
 .dk-fold:hover, .dk-fold:focus-visible { color: var(--text); border-color: var(--muted); }
@@ -8713,7 +9013,7 @@ body.editing::after {
    and the day heading above has already said which day it was. */
 .dk-ev-when {
   width: 40px; flex: none;
-  font-size: 11px; color: var(--muted);
+  font-size: var(--type-11); color: var(--muted);
   font-variant-numeric: tabular-nums;
   padding-top: 2px;
 }
@@ -8732,7 +9032,7 @@ body.editing::after {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
   overflow: hidden;
 }
-.dk-ev-out { font-size: 11px; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.dk-ev-out { font-size: var(--type-11); color: var(--accent); text-decoration: none; white-space: nowrap; }
 /* A folded line, once it is shown. Dimmer than the record it sits among, so opening a
    day does not make the machine's bookkeeping read as loud as your own ruling. */
 .dk-ev.machine { opacity: 0.62; }
@@ -8766,10 +9066,159 @@ body.editing::after {
 .dk-block .section-label span {
   display: block;
   margin-top: 3px;
-  font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none;
+  font-size: var(--type-11); font-weight: 400; letter-spacing: 0; text-transform: none;
   opacity: 0.85;
 }
 
+/* ---------------------------------------------------------------- Efforts (bc-kaxkj)
+   The page a fresh tab lands on: one card per effort, expanding into its timeline.
+   public/efforts.js draws it. The bar's colours are the app's own tokens — done is the
+   accent, in progress the answered-blue, waiting-on-a-person the warn amber, open the
+   line colour — so the card reads the same in both schemes. */
+.eff-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 10px 16px 0; max-width: 780px; margin: 0 auto; width: 100%; box-sizing: border-box;
+}
+.eff-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 220px; }
+.eff-who-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.eff-who select {
+  flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 6px 10px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 16px;
+}
+.eff-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.eff-summary { margin: 0; color: var(--prose); font-size: 13px; }
+.eff-summary strong { color: var(--text); }
+.eff-ask { color: var(--warn); }
+.eff-warn { margin: 0; color: var(--warn); font-size: 13px; }
+.eff-err { color: var(--danger); font-size: var(--type-11); }
+.eff-loading { margin: 0; color: var(--muted); font-size: 13px; }
+
+.eff-card { padding: 0; }
+.eff-card-done { opacity: 0.75; }
+.eff-head {
+  position: relative; display: flex; flex-direction: column; gap: 6px; width: 100%;
+  padding: 12px 40px 12px 14px; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+}
+.eff-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
+.eff-meta { color: var(--muted); font-size: var(--type-11); }
+.eff-title { color: var(--text); font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.eff-counts { color: var(--prose); font-size: 13px; }
+.eff-counts strong { color: var(--text); }
+.eff-pace { color: var(--muted); font-size: 13px; }
+.eff-caret { position: absolute; top: 12px; right: 14px; color: var(--muted); font-size: 13px; }
+.eff-progress { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-2); gap: 2px; }
+.eff-progress-empty { opacity: 0.6; }
+.eff-seg { display: block; min-width: 3px; }
+.eff-seg-done { background: var(--accent); }
+.eff-seg-doing { background: var(--bead-answered); }
+.eff-seg-waiting { background: var(--warn); }
+.eff-seg-open { background: var(--line); }
+.eff-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 10px; }
+.eff-tag { font-size: var(--type-11); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--prose); }
+.eff-unowned { color: var(--warn); border-color: var(--warn); }
+.eff-take {
+  min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--accent);
+  background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer;
+}
+.eff-take:disabled { opacity: 0.6; cursor: default; }
+.eff-last { margin: 0; padding: 0 14px 12px; color: var(--muted); font-size: var(--type-11); overflow-wrap: anywhere; }
+
+/* The open card: a summary of what needs a person, then the graph (public/efforts.js says
+   why it is a burn-up with a row of nodes). The four kind colours are not the app's status
+   tokens: they are their own categorical set, run through the dataviz validator against
+   each scheme's surface (lightness band, chroma, CVD and normal-vision separation, 3:1
+   contrast all pass), and each kind also has its own shape, so none is colour alone.
+   Notes are a recessive gray dot, deliberately not a category. */
+.eff-detail {
+  border-top: 1px solid var(--line); padding: 10px 14px 14px;
+  --eff-k-ask: #c27f00; --eff-k-pr: #1fa851; --eff-k-session: #4b8ff5; --eff-k-bead: #b36cf6;
+}
+@media (prefers-color-scheme: light) {
+  .eff-detail { --eff-k-ask: #92600a; --eff-k-pr: #16a34a; --eff-k-session: #2563eb; --eff-k-bead: #9333ea; }
+}
+.eff-sum { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; }
+.eff-sum-row { display: grid; grid-template-columns: 120px 1fr; gap: 2px 10px; font-size: 13px; color: var(--prose); min-width: 0; }
+.eff-sum-row > * { min-width: 0; overflow-wrap: anywhere; }
+.eff-sum-k { color: var(--muted); font-size: var(--type-11); text-transform: uppercase; letter-spacing: 0.06em; padding-top: 2px; }
+.eff-sum-ask .eff-sum-k { color: var(--warn); }
+.eff-sum-sub { display: block; color: var(--muted); font-size: var(--type-11); }
+.eff-sum-list li .eff-sum-sub { display: inline; }
+.eff-sum-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.eff-sum a, .eff-sum-line a { color: var(--accent); }
+.eff-sum-line { margin: 0; color: var(--muted); font-size: 13px; }
+@media (max-width: 480px) { .eff-sum-row { grid-template-columns: 1fr; } }
+
+.eff-graph { position: relative; margin: 4px 0 0; }
+.eff-svg { display: block; overflow: visible; }
+.eff-base { stroke: var(--line); stroke-width: 1; }
+.eff-filed-line { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
+.eff-done-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.eff-done-area { fill: var(--accent); opacity: 0.14; stroke: none; }
+.eff-end { fill: var(--muted); font-size: var(--type-11); }
+.eff-end-done { fill: var(--text); }
+.eff-axis { fill: var(--muted); font-size: var(--type-11); }
+.eff-n { stroke: var(--surface); stroke-width: 2; paint-order: stroke; }
+.eff-n-ask { fill: var(--eff-k-ask); }
+.eff-n-ask.eff-n-open { fill: var(--surface); stroke: var(--eff-k-ask); }
+.eff-n-pr { fill: var(--eff-k-pr); }
+.eff-n-session { fill: var(--eff-k-session); }
+.eff-n-bead { fill: var(--surface); stroke: var(--eff-k-bead); }
+.eff-n-bead.eff-n-done { fill: var(--eff-k-bead); stroke: var(--surface); }
+.eff-n-note { fill: var(--muted); stroke: none; }
+/* The three shapes the graph can be drawn as (bc-kaxkj.1): a segmented toggle over it,
+   and the lane / strip furniture. Bars are the bead lane's filed→closed spans. */
+.eff-shape { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 2px 0 4px; }
+.eff-shape-btn {
+  min-height: 28px; padding: 2px 12px; border: 0; background: none; color: var(--prose);
+  font: inherit; font-size: var(--type-11); cursor: pointer;
+}
+.eff-shape-btn + .eff-shape-btn { border-left: 1px solid var(--line); }
+.eff-shape-btn[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+.eff-lane-line { stroke: var(--line); stroke-width: 1; }
+.eff-lane-sep { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }
+.eff-lane-label { fill: var(--muted); font-size: var(--type-11); }
+.eff-span { fill: var(--eff-k-bead); opacity: 0.45; }
+.eff-span-open { opacity: 0.2; }
+.eff-hit { fill: transparent; }
+.eff-node { cursor: pointer; outline: none; }
+.eff-node:hover .eff-hit { fill: var(--text); opacity: 0.1; }
+.eff-node:focus-visible .eff-hit, .eff-node-on .eff-hit { fill: var(--accent); opacity: 0.3; }
+/* What a clicked dot holds: in the flow under the graph, and absent until one is clicked. */
+.eff-pick {
+  margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); font-size: 13px; color: var(--prose);
+}
+.eff-pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--muted); font-size: var(--type-11); margin-bottom: 6px; }
+.eff-pick-head .eff-more { margin-top: 0; }
+.eff-pick ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.eff-pick li { display: grid; grid-template-columns: 14px 1fr; gap: 0 6px; min-width: 0; }
+.eff-pick li > * { min-width: 0; overflow-wrap: anywhere; }
+.eff-pick a { color: var(--text); }
+.eff-pick-sub { grid-column: 2; color: var(--muted); font-size: var(--type-11); }
+.eff-glyph { color: var(--muted); }
+.eff-pick-ask .eff-glyph, .eff-leg-ask .eff-glyph { color: var(--eff-k-ask); }
+.eff-pick-pr .eff-glyph, .eff-leg-pr .eff-glyph { color: var(--eff-k-pr); }
+.eff-pick-session .eff-glyph, .eff-leg-session .eff-glyph { color: var(--eff-k-session); }
+.eff-pick-bead .eff-glyph, .eff-leg-bead .eff-glyph { color: var(--eff-k-bead); }
+.eff-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 0 0; font-size: var(--type-11); color: var(--muted); }
+.eff-leg-line { display: inline-flex; align-items: center; gap: 4px; }
+.eff-sw { display: inline-block; width: 14px; height: 2px; border-radius: 999px; }
+.eff-sw-done { background: var(--accent); }
+.eff-sw-filed { background: var(--muted); }
+.eff-leg {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--prose);
+  font: inherit; font-size: var(--type-11); cursor: pointer;
+}
+.eff-leg[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
+.eff-more {
+  margin-top: 4px; padding: 0; border: 0; background: none; color: var(--accent);
+  font: inherit; font-size: var(--type-11); cursor: pointer;
+}
+.eff-links { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.eff-links a { color: var(--accent); }
 /* ------------------------------------------------------------------ Settings (bc-qzng7.1)
 
    The Settings screen: a grouped list where each row opens a page of its own, the way a
@@ -8786,7 +9235,7 @@ body.editing::after {
 }
 .settings-group h3 {
   margin: 0 0 6px 12px;
-  color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--muted); font-size: var(--type-11); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
 }
 .settings-group ul {
   list-style: none; margin: 0; padding: 0;
@@ -8849,7 +9298,7 @@ body.editing::after {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .cfg-badge {
-  flex: none; font-size: 11px; padding: 1px 6px; border-radius: 999px;
+  flex: none; font-size: var(--type-11); padding: 1px 6px; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted);
 }
 .cfg-badge.cfg-set { color: var(--accent); border-color: var(--accent); }
@@ -8879,6 +9328,9 @@ body.editing::after {
   color: var(--accent); text-decoration: none; font-size: 13px; white-space: nowrap;
   padding: 4px 6px;
 }
+/* On a phone the word goes and the chevron stays (aria-label still names it): the label
+   was the 80px that dropped the space picker onto a second row (bc-qzng7.12). */
+@media (max-width: 400px) { .settings-up-label { display: none; } .settings-up { font-size: 19px; } }
 
 /* A row's kind, at the head of its meta line (bc-qzng7.2). Inbox holds every kind in
    one list now that Questions and PRs are a filter rather than pills, so each row says
@@ -8887,7 +9339,7 @@ body.editing::after {
 .kind-tag {
   display: inline-flex; align-items: center;
   padding: 2px 6px; margin: 0; border: 0; border-radius: 6px;
-  font: 700 9px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 700 var(--type-9)/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.05em; text-transform: uppercase;
   color: var(--muted); background: color-mix(in srgb, var(--muted) 16%, transparent);
   cursor: pointer; -webkit-tap-highlight-color: transparent;
@@ -8919,8 +9371,78 @@ body.editing::after {
 }
 .work-health-line { flex: 1 1 auto; }
 .work-health-go { color: var(--accent); text-decoration: none; white-space: nowrap; }
-.work-health-trouble { flex: 1 0 100%; color: var(--warn); font-size: 11px; }
+/* The way back from Work's details panes (bc-u2ni7): Advocates/Mirror and Releases. */
+.pane-back {
+  align-self: flex-start; flex: none; background: none; border: 0; padding: 4px 0;
+  color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.pane-back:hover { text-decoration: underline; }
+/* bc-7brj4: every details pane carries the trail `Work › <this pane>`. */
+.pane-crumbs {
+  display: flex; align-items: baseline; gap: 6px; flex: none; align-self: flex-start;
+  font-size: 13px; white-space: nowrap;
+}
+[data-pane="efforts"] > .pane-crumbs { padding: 8px 16px 0; }
+.pane-crumb-sep { color: var(--muted); }
+.pane-crumb-here { color: var(--text); font-weight: 600; }
+.work-health-trouble { flex: 1 0 100%; color: var(--warn); font-size: var(--type-11); }
+/* bc-ip8t0.9: Work's first screen — three rows, what needs you, what is stuck, what is
+   running. The key is a fixed column so the three answers line up; a row that has
+   something in it is drawn in full colour, an empty one muted. */
+.work-now {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.work-now-k {
+  flex: none; width: 6.5em; white-space: nowrap;
+  font-size: var(--type-11); font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase;
+  color: var(--muted);
+}
+.work-now-v { flex: 1 1 auto; min-width: 0; color: var(--muted); }
+.work-now.on .work-now-v, .work-now.running .work-now-v { color: var(--text); }
+.work-now.stuck.on .work-now-k { color: var(--warn); }
+.work-now.needs.on .work-now-k { color: var(--accent); }
+.work-now-v .work-health-trouble { display: block; font-size: 13px; }
+.work-now-go {
+  flex: none; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--accent); text-decoration: none; white-space: nowrap;
+}
 .work-health.bad { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+/* bc-7brj4: what Work is for, once, muted — and the four doors as a labelled row of its
+   own under the counts rather than trailing the sentence. */
+.work-health-what { flex: 1 0 100%; margin: 0; color: var(--muted); font-size: var(--type-11); }
+.work-doors {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.work-doors .work-health-go {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.work-doors .work-health-go:hover { border-color: var(--accent); }
+/* A way out drawn inside an empty state, so the copy never has to point at the screen. */
+.empty-act {
+  display: block;
+  margin: 16px auto 0;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
 
 /* Each effort's pipeline: ready → in session → in review → merged → shipped. One line
    that scrolls sideways on a phone rather than wrapping into a paragraph. */
@@ -8930,7 +9452,7 @@ body.editing::after {
   gap: 4px;
   overflow-x: auto;
   padding: 6px 12px 2px;
-  font-size: 11px;
+  font-size: var(--type-11);
   white-space: nowrap;
   scrollbar-width: none;
 }
@@ -8963,6 +9485,9 @@ body.editing::after {
    fixed`, so the scroller above it ends where it starts and nothing has to reserve space.
    `.card.open` (z 40) and the drawer (70) are fixed layers above it, which is what keeps an
    open question's answer buttons clear of the bar. */
+/* The rail's tool row (bc-4fa14) exists only on the rail; the tab bar has ＋ and Find as
+   pills of its own, and its filters stay above the list. */
+body > .viewbar .railtools { display: none; }
 @media (max-width: 1099px) {
   body > .viewbar {
     order: 99;
@@ -8983,7 +9508,7 @@ body.editing::after {
     border: 0;
     border-radius: 10px;
     background: none;
-    font-size: 11px;
+    font-size: var(--type-11);
   }
   body > .viewbar .viewpill-icon { font-size: 19px; }
   body > .viewbar .viewpill[aria-current="page"] {
@@ -9001,7 +9526,14 @@ body.editing::after {
     border-radius: 999px;
     background: var(--warn);
     color: var(--bg);
-    font-size: 9px;
+    font-size: var(--type-9);
+    line-height: 16px;
+  }
+  /* And Work's ⚠ (bc-ip8t0.9) rides the same corner, so the tab does not grow a row. */
+  body > .viewbar .viewpill-warn {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 8px);
     line-height: 16px;
   }
   /* The bar has ＋ now, so the floating one goes; its panels stay, and open above the bar. */
@@ -9012,13 +9544,13 @@ body.editing::after {
 }
 
 @media (min-width: 1100px) {
-  body:has(> .viewbar) { padding-left: 208px; }
+  body:has(> .viewbar) { padding-left: 232px; }
   body > .viewbar {
     position: fixed;
     top: 0;
     bottom: 0;
     left: 0;
-    width: 208px;
+    width: 232px;
     flex-direction: column;
     gap: 4px;
     padding: 16px 12px;
@@ -9038,12 +9570,93 @@ body.editing::after {
     color: var(--accent);
   }
   body > .viewbar .viewpill-count { margin-left: auto; }
-  body > .viewbar .viewpill-find { margin-top: auto; }
+  body > .viewbar .viewpill-warn { margin-left: auto; }
+  /* The rail's tool row above Inbox (bc-4fa14) carries ＋ and Find, so their pills go —
+     Find used to sit at the foot of the rail. The phone's tab bar keeps both pills and
+     draws no tool row (see `.railtools` below the media queries). */
+  body > .viewbar .viewpill-plus,
+  body > .viewbar .viewpill-find { display: none; }
+  body > .viewbar .railtools {
+    display: flex;
+    gap: 6px;
+    padding: 0 2px 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  body > .viewbar .railtool {
+    position: relative;
+    flex: none;
+    display: flex; align-items: center; justify-content: center;
+    width: 38px; height: 32px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 16px; line-height: 1;
+    cursor: pointer;
+  }
+  body > .viewbar .railtool:hover { color: var(--text); }
+  body > .viewbar .railtool:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  body > .viewbar .railtool.on { border-color: var(--accent); color: var(--accent); }
+  body > .viewbar .railtool-count {
+    position: absolute; top: -6px; right: -6px;
+    min-width: 16px; padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent); color: var(--bg);
+    font-size: var(--type-9); font-weight: 700; line-height: 16px;
+  }
+  body > .viewbar .railtool-count[hidden] { display: none; }
+  /* The view's filter row, folded into the rail's Filters button (bc-4fa14). Folded away
+     until it is pressed, then unfolded as a panel beside the rail, level with the button —
+     the same nodes, so every pill keeps its own panel, which hangs off this box exactly as
+     it hung off the row. `[hidden]` still wins: a view with nothing to filter shows
+     nothing, open or not. */
+  body:has(> .viewbar) .filters { display: none; }
+  body.rail-filters:has(> .viewbar) .filters:not([hidden]) {
+    display: flex;
+    position: fixed;
+    top: 64px;
+    left: 244px;
+    z-index: 30;
+    max-width: min(560px, calc(100vw - 268px));
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.38);
+  }
+  /* The top bar is the head of the rail on a desk (bc-79nks): the pulse, the mark's menu,
+     the space picker and its ⚙ sit above Inbox rather than in a row of their own across
+     the top of the page, so the page starts at the top of the window. Fixed over the
+     rail's first 64px, which the rail leaves empty by padding down past it — the rail's
+     own background shows through, so the two read as one column. Same nodes as the
+     phone's bar (accountbar.js and spacebar.js wire them wherever they are); only where
+     they are drawn changes. The picker is the shrinkable part of the row, so a long space
+     name is ellipsised to fit the rail's width rather than wrapping. */
+  body:has(> .viewbar) > .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 231px;
+    height: 64px;
+    z-index: 20;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 0 12px;
+    background: none;
+    backdrop-filter: none;
+    border-bottom: 0;
+  }
+  body:has(> .viewbar) > .topbar .spacebar { gap: 6px; }
+  body:has(> .viewbar) > .topbar .dot { flex: none; }
+  body:has(> .topbar) > .viewbar { padding-top: 72px; }
   /* The rail has New, so the floating ＋ goes here too; its panels open beside the rail. */
   body:has(> .viewbar .viewpill-plus) .compose-wrap .compose { display: none; }
   body:has(> .viewbar) .compose-wrap {
     right: auto;
-    left: 220px;
+    left: 244px;
     bottom: calc(env(safe-area-inset-bottom) + 14px);
     align-items: flex-start;
   }
@@ -9052,6 +9665,16 @@ body.editing::after {
   .drawer-backdrop { display: none; }
   .drawer { box-shadow: none; }
   html.drawer-docked body { padding-right: min(46vw, 640px); }
+  /* An open card, and the epic / advocate / plan sheets, fill the inbox panel rather than
+     the whole tab (bc-l4r0d): they start where the rail ends, so the rail stays on screen
+     and in reach, and they stop where a docked drawer begins. They are still fixed layers
+     at their own z-index — only the left (and right) edge moves. */
+  body:has(> .viewbar) .card.open,
+  body:has(> .viewbar) .p0-full,
+  body:has(> .viewbar) .pv-sheet { left: 232px; }
+  html.drawer-docked body:has(> .viewbar) .card.open,
+  html.drawer-docked body:has(> .viewbar) .p0-full,
+  html.drawer-docked body:has(> .viewbar) .pv-sheet { right: min(46vw, 640px); }
   /* A grid cell is narrower than a phone; the strip wraps there rather than clipping. */
   .work-strip { flex-wrap: wrap; row-gap: 4px; overflow-x: visible; }
 }
@@ -9092,7 +9715,7 @@ body.editing::after {
   background: none;
   color: var(--muted);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--type-11);
   padding: 2px 6px;
   cursor: pointer;
 }
@@ -9100,7 +9723,7 @@ body.editing::after {
 .find-head {
   padding: 10px 16px 4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-11);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -9111,5 +9734,251 @@ body.editing::after {
 .find-icon { width: 22px; text-align: center; flex: none; }
 .find-text { display: flex; flex-direction: column; min-width: 0; }
 .find-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.find-sub { color: var(--muted); font-size: 11px; }
+.find-sub { color: var(--muted); font-size: var(--type-11); }
 .find-empty { padding: 18px 16px; color: var(--muted); font-size: 13px; }
+
+/* ---- The plan view (bc-ar647.2) — public/planview.js. A sheet over whatever opened it,
+   above the advocate sheet (z-index 41), so its back button returns there. Phone first:
+   a stage's lanes stack, and only a wide screen sets them side by side. */
+.pv-sheet {
+  position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text); padding-top: env(safe-area-inset-top);
+}
+.pv-sheet[hidden] { display: none; }
+.pv-top {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.pv-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-close, .pv-refresh {
+  min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: none; color: var(--text); font: inherit; cursor: pointer;
+}
+.pv-body { flex: 1; overflow-y: auto; padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); }
+.pv-head { margin-bottom: 12px; }
+.pv-totals { margin: 0 0 6px; font-size: 13px; }
+.pv-why, .pv-prose { margin: 4px 0 0; color: var(--prose); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pv-label { margin: 10px 0 4px; font-size: var(--type-11); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.pv-muted, .pv-none { color: var(--muted); }
+.pv-none { margin: 4px 0; font-size: 13px; }
+.pv-err { color: var(--danger); }
+.pv-tag {
+  display: inline-block; margin: 0; padding: 2px 8px; border-radius: 999px; font-size: var(--type-11);
+  border: 1px solid var(--line); color: var(--muted);
+}
+.pv-tag.pv-ok { border-color: var(--accent); color: var(--accent); }
+.pv-tag.pv-wait { border-color: var(--warn); color: var(--warn); }
+.pv-diff ul { margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
+.pv-diff li { overflow-wrap: anywhere; }
+.pv-add { color: var(--accent); }
+.pv-del { color: var(--danger); }
+.pv-stage { margin-top: 14px; }
+.pv-lanes { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 760px) {
+  .pv-lanes { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+}
+.pv-group {
+  min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface);
+}
+.pv-group.pv-at-merged { opacity: 0.75; }
+.pv-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.pv-group-name { font-weight: 600; overflow-wrap: anywhere; }
+.pv-group-n { color: var(--muted); font-size: var(--type-11); }
+.pv-after { margin: 4px 0 0; font-size: var(--type-11); color: var(--muted); }
+.pv-strip { display: flex; gap: 2px; margin: 8px 0 4px; padding: 0; list-style: none; }
+.pv-step {
+  flex: 1; min-width: 0; padding: 3px 2px; text-align: center; font-size: var(--type-11);
+  background: var(--surface-2); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pv-step:first-child { border-radius: 6px 0 0 6px; }
+.pv-step:last-child { border-radius: 0 6px 6px 0; }
+.pv-step.is-past { background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); color: var(--text); }
+.pv-step.is-now { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.pv-beads, .pv-prs { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.pv-bead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 2px 0; }
+.pv-bead-st { color: var(--muted); font-size: var(--type-11); }
+.pv-bead-title { flex-basis: 100%; color: var(--prose); overflow-wrap: anywhere; }
+.pv-repo { font-family: ui-monospace, monospace; font-size: var(--type-11); }
+.pv-prs a { color: var(--accent); }
+.pv-files { margin: 0; font-family: ui-monospace, monospace; font-size: var(--type-11); overflow-wrap: anywhere; }
+.pv-prompt { margin-top: 8px; }
+.pv-prompt summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; gap: 6px; }
+.pv-prompt pre {
+  margin: 4px 0 0; padding: 8px; border-radius: 6px; background: var(--surface-2);
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--type-11); max-height: 50vh; overflow-y: auto;
+}
+.eff-plan, .p0-adv-planview {
+  min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
+  background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.p0-adv-planview { margin-top: 8px; }
+.eff-tag.eff-plan-wait { border-color: var(--warn); color: var(--warn); }
+/* The plan view's controls (bc-ar647.4). */
+.pv-ctl-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.pv-ctl { margin-top: 8px; }
+.pv-ctl summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-size: 13px; color: var(--muted); }
+.pv-ctl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }
+.pv-ctl-col { flex-direction: column; align-items: stretch; }
+.pv-btn {
+  min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
+  background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.pv-btn-go { border-color: var(--accent); color: var(--accent); }
+.pv-btn:disabled { opacity: 0.5; cursor: default; }
+.pv-input {
+  min-height: 32px; min-width: 0; max-width: 100%; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px;
+}
+textarea.pv-input { width: 100%; resize: vertical; }
+.pv-status { margin: 6px 0 0; font-size: 13px; }
+.pv-asks ul { margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
+.pv-asks li { overflow-wrap: anywhere; }
+
+/* ------------------------------------------------------------------ the inbox sweep
+   bc-ip8t0.8, public/inboxsweep.js. A section of the inner rail: every question older than
+   the age picked in its head, grouped by the answers they offer, each group with one bar
+   for the cards ticked in it. Compact rows rather than cards — the sweep is for ending
+   many at once, and a full card per row is the screen it replaces. */
+.sweep-head {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 2px 0 4px 12px; border-left: 3px solid var(--accent);
+}
+.sweep-head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sweep-head-n { font-size: 16px; font-weight: 700; }
+.sweep-ages { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.sweep-age {
+  min-height: 40px; min-width: 48px; padding: 4px 12px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface-2); color: var(--text);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sweep-age.on { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+.sweep-hint { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+
+.sweep-group {
+  display: flex; flex-direction: column; gap: 8px;
+  margin-top: 10px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+}
+.sweep-group.shape { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.sweep-group-row { display: flex; align-items: center; gap: 8px; }
+.sweep-group-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 13px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.sweep-group-n { font-size: var(--type-11); font-weight: 650; color: var(--accent); white-space: nowrap; }
+.sweep-group-bulk { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.sweep-group-picked { font-size: 13px; font-weight: 600; }
+
+.sweep-row {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 0 10px 12px; border-bottom: 1px solid var(--line);
+}
+.sweep-row.on { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.sweep-row-top { display: flex; align-items: flex-start; gap: 8px; }
+.sweep-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.sweep-row-title {
+  color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.sweep-row-meta { font-size: var(--type-11); color: var(--muted); overflow-wrap: anywhere; }
+.sweep-flag { color: var(--warn); font-weight: 650; }
+.sweep-row-failed { font-size: var(--type-11); color: var(--danger); overflow-wrap: anywhere; }
+
+.sweep-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.sweep-acts .board-btn, .sweep-panel .board-btn { flex: 0 0 auto; max-width: 100%; white-space: normal; }
+.sweep-acts .board-btn.primary { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+
+.sweep-panel {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 8px 10px; border-radius: 10px; background: var(--surface-2);
+}
+.sweep-panel-label { flex: 1 1 100%; font-size: var(--type-11); font-weight: 650; color: var(--muted); }
+.sweep-date, .sweep-why-box {
+  min-height: 40px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 16px;
+}
+.sweep-why { display: flex; gap: 6px; flex: 1 1 100%; }
+.sweep-why-box { flex: 1 1 auto; min-width: 0; }
+
+/*
+  ## Tap targets on a phone (bc-ip8t0.20)
+
+  Below 720px, everything a finger is meant to press is at least 40px in its smaller
+  dimension. Three layers, in this order, and the order is the design:
+
+  1. **The net.** Every button, select, summary and text-like input gets a 40px floor both
+     ways. `:where()` keeps it at zero specificity, so a control whose own rule asks for
+     more (`--tap`, 48px) keeps it — the net only ever lifts what is below it.
+  2. **Rules that asked for less.** A component rule with its own `min-height: 34px` beats
+     a zero-specificity net, so each of those is restated here at its own selector. Same
+     specificity, later in the sheet: these win on order and on nothing else, which is why
+     this block has to stay at the end of the file.
+  3. **Controls that sit inside a line of text** — a kind tag at the head of a meta line,
+     a bead id pill, the × on a filter pill. Growing their box would grow every line they
+     sit in, so the box stays and the target grows instead: an empty `::after`, centred,
+     at least 40px each way. A tap a few pixels off the tag still lands on it.
+
+  Links that act as controls are the fourth kind and the reason there is a list at all: an
+  `<a>` is inline, no net can reach it without changing how it lays out, so each one that
+  is a control is named.
+
+  Not here, deliberately: the rail's tools (≥1100px only), and a menu row's own glyph
+  button, where the 48px row is the target and forwards the tap (`.accountmenu-item`).
+*/
+@media (max-width: 719px) {
+  :where(button, select, summary, [role="button"],
+         input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="file"], [type="color"])) {
+    min-height: 40px;
+    min-width: 40px;
+  }
+
+  .filter-summary, .filter-note, .filter-text, .chip, .stale-retry,
+  .accountform-pick, .addspace-root-pick, .address-btn, .prop-more, .freeform .dismiss,
+  .top-btn, .label-mic .mic, .adv-btn, .adv-limit .adv-apply, .win-btn, .arc-link,
+  .work-graph, .kids-toggle, .scope-btn,
+  .proposed-link.filed, .proposed-link.revised, .proposed-link[disabled],
+  .queued-text, .revision .secondary, .epic-sum,
+  .mon-card.epic-card .adv-btn, .mon-card.epic-card .work-graph, .mon-body .mon-sum,
+  .space-hours input[type="time"], .space-channel input[type="text"],
+  .space-repo-set .adv-btn, .space-repo-base input.repo-base,
+  .adopt-pick, .adopt-btn, .owner-btn, .p0-row, .p0-hap-row,
+  .editbar-done, .app-update-row button, .editlist-close, .dk-order .secondary, .dk-fold,
+  .eff-take, .eff-shape-btn, .eff-leg, .pv-prompt summary, .eff-plan, .p0-adv-planview,
+  .pv-ctl summary, .pv-btn, .pv-input {
+    min-height: 40px;
+  }
+  .adv-limit .adv-step, .space-day, .editbar-count, .editlist-drop {
+    min-width: 40px; min-height: 40px;
+  }
+
+  /* Links that are controls. */
+  .settings-up, .settings-back, .work-now-go, .work-health-go, .eff-toggle {
+    display: inline-flex; align-items: center;
+    min-height: 40px; min-width: 40px;
+  }
+  .settings-up { justify-content: center; }
+
+  /* A 40px crumb in a baseline-aligned row drops its word below the others (`Work`
+     sat 10px under `› Mirror`); every crumb is one line, so centre them instead. */
+  .pane-crumbs { align-items: center; }
+
+  /* One-line sub rows of pills and facts. At 13px the last of them went under the
+     ellipsis — the P1 on a mirror row, "7 files ✓" on a pull request — so on a phone the
+     row wraps instead of cutting. */
+  .board-row .work-sub, .mir-row .work-sub { flex-wrap: wrap; row-gap: 4px; }
+  .mir-row .work-sub { display: flex; align-items: center; }
+  .board-lamps { row-gap: 4px; }
+
+  /* Inside a line of text: the target grows, the box does not. */
+  .kind-tag, .pill-x, button.pill, a.pill, .skill-meta a, .skill-open {
+    position: relative;
+    min-height: 0; min-width: 0;
+  }
+  .kind-tag::after, .pill-x::after, button.pill::after, a.pill::after, .skill-meta a::after, .skill-open::after {
+    content: '';
+    position: absolute; left: 50%; top: 50%;
+    width: max(100%, 40px); height: max(100%, 40px);
+    transform: translate(-50%, -50%);
+  }
+}

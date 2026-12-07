@@ -17,7 +17,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildZoom, clampBox, gridLines, parseBox, recipeShapes, resolvePanel, toolsAvailable } from '../lib/zoom.js';
+import {
+  buildZoom,
+  clampBox,
+  defaultCacheDir,
+  gridLines,
+  mediaCacheEnvName,
+  parseBox,
+  recipeShapes,
+  repoNameOf,
+  resolvePanel,
+  toolsAvailable,
+} from '../lib/zoom.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -52,6 +63,31 @@ const onlyTreeSidecar = put(root, 'graphic-novel/Teaser_01/panels/P50w_f1.png.md
 put(root, 'graphic-novel/Teaser_01/panels/P24.png');
 put(root, 'graphic-novel/Teaser_03/panels/P24.png');
 const opts = { cwd: root, root, cacheDir: cache };
+
+// bc-lca3m.24: the cache is the repo's own (`~/.cache/<repo>-media`, `$<REPO>_MEDIA_CACHE`),
+// named after the MAIN checkout so a linked worktree shares it — never one repo's for all.
+{
+  const acme = path.join(tmp, 'acme-studio');
+  const wt = path.join(tmp, 'acme-studio-wt-7');
+  fs.mkdirSync(acme, { recursive: true });
+  const git = (cwd, ...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
+  git(acme, 'init', '-q');
+  git(acme, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  git(acme, 'worktree', 'add', '-q', wt);
+  check('the repo name is the main checkout\'s, from the checkout and from a linked worktree', () => {
+    assert.equal(repoNameOf(acme), 'acme-studio');
+    assert.equal(repoNameOf(wt), 'acme-studio');
+  });
+  check('the env var name is the repo name, upper-cased, non-alphanumerics to _', () => {
+    assert.equal(mediaCacheEnvName('acme-studio'), 'ACME_STUDIO_MEDIA_CACHE');
+    assert.equal(mediaCacheEnvName('a.b'), 'A_B_MEDIA_CACHE');
+  });
+  check('the default cache is ~/.cache/<repo>-media, and $<REPO>_MEDIA_CACHE overrides it', () => {
+    assert.equal(defaultCacheDir({}, wt), path.join(os.homedir(), '.cache', 'acme-studio-media'));
+    assert.equal(defaultCacheDir({ ACME_STUDIO_MEDIA_CACHE: '/x/y' }, wt), '/x/y');
+    assert.equal(defaultCacheDir({ OTHER_MEDIA_CACHE: '/x/y' }, wt), path.join(os.homedir(), '.cache', 'acme-studio-media'));
+  });
+}
 
 check('a bare id resolves in the worktree', () => {
   const r = resolvePanel('P01', opts);
@@ -169,7 +205,7 @@ if (!avail.sips || !avail.pil) {
   const run = spawnSync(BIN, ['P50w_f1', '1400,1120,1420,1130', '--grid', '10', '--scale', '4', '--out', outPng, '--json'], {
     cwd: path.join(tmp, 'real'),
     encoding: 'utf8',
-    env: { ...process.env, DELMAR_MEDIA_CACHE: path.join(tmp, 'nowhere') },
+    env: { ...process.env, REAL_MEDIA_CACHE: path.join(tmp, 'nowhere') },
   });
   check('b7e-zoom exits 0 and reports the plate size, source and clamped box', () => {
     assert.equal(run.status, 0, run.stderr);

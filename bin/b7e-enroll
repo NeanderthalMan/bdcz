@@ -103,10 +103,22 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { candidateNames, deriveName, loadContext, problemsFor, repoRoot } from '../lib/enroll.js';
+import {
+  candidateNames,
+  deriveName,
+  isPluginName,
+  loadContext,
+  pluginCandidateNames,
+  pluginProblemsFor,
+  problemsFor,
+  repoRoot,
+} from '../lib/enroll.js';
+import { pluginTools } from '../lib/plugintools.js';
 import { GRANTS } from '../lib/grants.js';
 
 export * from '../lib/enroll.js';
@@ -123,6 +135,7 @@ function main() {
         'b7e-enroll               every command in bin/ against every registry, right now',
         'b7e-enroll <name>        just that command',
         'b7e-enroll <bin/file.js> the command a new bin/ file would be named, checked the same way',
+        'b7e-enroll <ns>-<tool>   a tool this checkout declares in .beadcause/tools.json: its @grant, a suite, a docs ###',
         '',
         'b7e-register <name>      applies the three of these seven a tool can write',
       ].join('\n')
@@ -130,18 +143,52 @@ function main() {
     process.exit(0);
   }
 
+  // A checkout that declares tools of its own (.beadcause/tools.json, bc-irzp7.2) is judged
+  // against ITS repo: the tool's grant line, a suite in its checks.json and a section in its
+  // declared docs. None of beadcause's registries applies there, so a name in the declared
+  // namespace never reaches loadContext — which would read a package.json this repo may not
+  // even have.
+  const declared = pluginTools(ROOT, { root: ROOT });
+  const findings = [];
+  const core = [];
+  // A manifest that is present but wrong declares nothing, and is said once here rather
+  // than under every name. Its messages already begin `.beadcause/tools.json`. (With a
+  // sound manifest, the remaining problems are per-tool headers, and each is reported by
+  // pluginProblemsFor under the one tool it belongs to.)
+  const brokenManifest = declared.declared && !declared.bin;
+  if (brokenManifest) findings.push(...declared.problems);
+  const wanted = argv.length ? argv.map(deriveName) : null;
+  let judgedPlugin = 0;
+  for (const name of wanted || pluginCandidateNames(ROOT)) {
+    if (!wanted || isPluginName(name, ROOT)) {
+      judgedPlugin += 1;
+      for (const p of pluginProblemsFor(name, ROOT)) findings.push(`${name}: ${p}`);
+    } else core.push(name);
+  }
+
   // The real classification map, so check 7 asserts this checkout's own wiring. See
   // loadContext in lib/enroll.js for why it is passed in rather than imported there.
-  const ctx = loadContext(ROOT, GRANTS);
-  const names = argv.length ? argv.map(deriveName) : candidateNames(ROOT, ctx.pkg);
-
-  let findings = [];
-  for (const name of names) {
-    for (const p of problemsFor(name, ctx)) findings.push(`${name}: ${p}`);
+  const hasCore = fs.existsSync(path.join(ROOT, 'package.json')) && fs.existsSync(path.join(ROOT, 'bin'));
+  if (core.length || (!wanted && !declared.bin && hasCore)) {
+    if (!hasCore) {
+      const why = brokenManifest
+        ? 'cannot be judged until .beadcause/tools.json (above) is fixed — until then this checkout declares no tools'
+        : 'not a tool this checkout declares, and it is not a beadcause checkout';
+      for (const name of core) findings.push(`${name}: ${why}`);
+    } else {
+      const ctx = loadContext(ROOT, GRANTS);
+      for (const name of wanted ? core : candidateNames(ROOT, ctx.pkg)) {
+        for (const p of problemsFor(name, ctx)) findings.push(`${name}: ${p}`);
+      }
+    }
   }
 
   if (!findings.length) {
-    console.log('nothing owed — every registry agrees with what bin/ actually serves');
+    console.log(
+      judgedPlugin && !core.length
+        ? `nothing owed — each ${declared.namespace}-* tool has its @grant, a suite in .beadcause/checks.json and a ### section in ${path.relative(ROOT, declared.docs)}`
+        : 'nothing owed — every registry agrees with what bin/ actually serves'
+    );
     process.exit(0);
   }
   for (const f of findings) console.log(f);

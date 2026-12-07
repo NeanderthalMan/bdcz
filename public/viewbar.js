@@ -38,9 +38,9 @@
 
   Past those nine there is one pill per view a repo declares about itself, and those are
   the only pills here that come and go: a repo view is drawn only while the space picker
-  is **on the repo that declared it** (bc-7j5yz). sorrel's `Screws` is a through-screw
-  calculation for one rib of one building, and it sat on the row above northwind's work,
-  delmar's, and every screen in between. `visible` and `pickedOn` below have the
+  is **on the repo that declared it** (bc-7j5yz). One web-app repo's `Screws` is a through-screw
+  calculation for one rib of one building, and it sat on the row above initech's work,
+  a content repo's, and every screen in between. `visible` and `pickedOn` below have the
   argument, including why the test is the picked *workspace* and not the wider
   "would a bead from that repo be on the list". The row is shorter for it on nearly every
   screen, which the paragraph above is glad of.
@@ -258,11 +258,15 @@
     // `session` narrowing, so `?kind=session` still lights it), and Advocates and
     // Releases, whose panes are Work's details now rather than places on the row.
     //
-    // `views` lights it on those two panes, and `back` is what keeps it a control there:
+    // Efforts (bc-kaxkj), one card per effort that opens into its graph, is a third
+    // details pane: it was going to be its own pill and the landing page, and Adam's
+    // answer on #320 was "Work holds the Effort cards". Its link is on the health line.
+    //
+    // `views` lights it on those panes, and `back` is what keeps it a control there:
     // the lit pill is normally a dead `<span>`, but on a details pane the lit pill is the
     // way back to the board, so it stays a button. No count: one badge in the app, on
     // Inbox, so a number always means "waiting on you".
-    { id: 'epics', kind: 'epics', icon: '🛠️', label: 'Work', views: ['advocates', 'releases'], kinds: ['session'], back: true },
+    { id: 'epics', kind: 'epics', icon: '🛠️', label: 'Work', views: ['advocates', 'releases', 'efforts'], kinds: ['session'], back: true },
     // Every bead, one pill (bc-yjekg.3). It was two — `Ledger`, the record of every bead
     // the space has had (the `history` pane), and `All Beads`, Home narrowed to the live
     // ones (the `bead` kind) — and the two answered one question from two ends. They are
@@ -284,9 +288,9 @@
     // There was a Config pill here, last in the ⋯ menu, and it is gone (bc-qzng7.1). The
     // space's settings are one page of the Settings screen now, which is the same pane
     // (`#config`) grown into a grouped list: this space, its advocate, its repos,
-    // notifications, this machine, reference. You reach it by tapping the space name —
-    // the picker's ⚙ Settings row (public/spacebar.js) — on every page that has the
-    // picker, which is more doors than this pill ever was and none of them behind ⋯.
+    // notifications, this machine, reference. You reach it from the ⚙ beside the space
+    // name (public/spacebar.js, bc-qzng7.13) on every page that has the picker, which is
+    // more doors than this pill ever was and none of them behind ⋯.
     // Its three addresses are still in public/hashroute.js's `VIEWS`, so `/config` and
     // `/settings` still land on it.
   ];
@@ -591,55 +595,72 @@
   const shown = Object.fromEntries(PILLS.filter((p) => p.count).map((p) => [p.id, '0']));
 
   /**
-   * Is the space picker on *this repo itself*?
+   * A warning mark, by pill id — the text is the mark's tooltip, empty for none
+   * (bc-ip8t0.9).
    *
-   * The picker's own `{space, workspace}`, read rather than re-derived — `workspace` is
+   * Not a second badge: the one number in the app is still Inbox's, and a number always
+   * means "waiting on you". This is a ⚠ on Work when a repo is capped, has a dead worker
+   * or has given up on a bead — the things the advocate console showed only once you
+   * opened it. public/app.js pushes it off the advocate snapshot every poll carries.
+   */
+  const warned = {};
+  const warnHtml = (id) =>
+    warned[id]
+      ? `<span class="viewpill-warn" role="img" aria-label="Needs a look" title="${esc(warned[id])}">⚠</span>`
+      : '';
+
+  /**
+   * Is the space picker on *this repo itself*? (bc-7j5yz, made strict by bc-s67l2's
+   * follow-up.)
+   *
+   * The picker's own `{space, workspace}`, read rather than re-derived: `workspace` is
    * `'all'` until you pick one particular repo out of a space, which is exactly the
    * distinction this needs. See public/spacebar.js.
    *
-   * **Not `space.matches()`, which this was first written as.** That is the client half of
-   * `matchesFilter` — "would a bead from this repo be on the list" — and it says yes for
-   * every repo in the selected space. sorrel lives in `Personal` beside beadcause,
-   * delmar, ehden, safehold and presto-adapter, so `matches` would have gone on drawing
-   * `Screws` on every screen anybody actually uses, and the bug would have read as fixed
-   * in a test and unfixed on the phone. A repo view is about **one checkout**, not about
-   * the company of checkouts its beads are filed with, so the pill wants the narrower
-   * question and this is it.
+   * **Not `space.matches()`.** That says yes for every repo in the selected space, so
+   * a repo's Studio would be drawn under `Personal` and `Everything`, the two selections
+   * anybody actually uses. A repo view is about one checkout, so it asks the narrow question.
    *
-   * Two absences answer **yes**, and neither is a guess. A pill with no workspace is one of
-   * the nine this app declares about itself, which no picker can be about; and a page with
-   * no picker at all (spacebar.js loads *after* this file, and nine of the ten pages that
-   * draw this row are documents of their own) has nothing selected to be outside of. A row
-   * that showed nothing until the picker answered would blink every pill it has.
+   * **And no leniency.** This used to answer yes on a page with no picker, and the row also
+   * kept the pill of the pane on screen whatever the picker said. Adam ruled both out
+   * (2026-11-29): Studio is available when that repo is selected and nowhere else. So a page
+   * with no picker draws no repo pill, a picker that has not loaded yet draws none until it
+   * does (its `load` notify redraws the row), and `evict` below takes you off a repo view
+   * the picker is not on.
    */
-  const pickedOn = (workspace) => {
-    if (!workspace) return true;
-    const picked = window.beadcause?.space?.filter?.workspace;
-    return picked === undefined ? true : picked === workspace;
-  };
+  const pickedOn = (workspace) =>
+    !!workspace && window.beadcause?.space?.filter?.workspace === workspace;
+
+  /** Which pills the row draws at all: every app pill, and a repo view only while picked. */
+  const visible = (p) => !p.repo || pickedOn(p.workspace);
 
   /**
-   * Which pills the row draws at all (bc-7j5yz).
-   *
-   * Every pill, except a **repo** view while the picker is not on that repo. The nine
-   * above are the app and are drawn always; a repo view is a screen about one checkout,
-   * and sorrel's `Screws` — a through-screw calculation for one rib of one building — is
-   * a pill that means nothing at all unless sorrel is the thing you have picked out. So
-   * the rule is the narrow one: `Screws` appears when the picker says `sorrel`, and not
-   * under `Everything` and not under `Personal`, which are the two selections it spent
-   * its life on. `pickedOn` above has the argument against the wider reading.
-   *
-   * **Its address is untouched.** `/v/<ws>/<id>` still serves, `#<ws>.<id>` still shows,
-   * the pane is still adopted and public/viewhost.js still hosts it — a home-screen
-   * shortcut to a repo view keeps working with any space selected, which is the whole
-   * reason it is worth having one. What the picker moves is the row, not the grammar.
-   *
-   * And the pane you are **on** keeps its pill however the picker moves. The alternative
-   * is a row with nothing current over a screen you are plainly looking at, which is the
-   * same failure `viewOfPath` exists to stop, arrived at from the other direction — and
-   * it is one tap to a pill that is drawn, at which point the one you left goes.
+   * Whether a visible pill sits on the row or behind ⋯ (bc-s67l2). A repo pill is only ever
+   * drawn while its repo is picked, and then it is the thing the selection is about, so it
+   * goes on the row. The operations stay in the menu.
    */
-  const visible = (p) => !p.repo || p.id === here() || pickedOn(p.workspace);
+  const onRow = (p) => !p.more || !!p.repo;
+
+  /**
+   * Leave a repo view the picker is not on, for Home.
+   *
+   * The other half of "nowhere else": hiding the pill is not enough while a direct link,
+   * a home-screen shortcut or the back button can still land on the pane. Only once the
+   * picker has loaded (`known`), so a link opened cold is not bounced off on the picker's
+   * boot-time `Everything` before the stored filter arrives. A picker without `known` is
+   * taken as loaded. Only on the shell, where Home is a pane to go to. Deferred, because
+   * this runs inside `draw()`, which a pane switch itself calls.
+   */
+  function evict() {
+    const space = window.beadcause?.space;
+    if (!space || space.known === false) return;
+    const on = here();
+    const pill = PILLS.find((p) => p.repo && p.id === on);
+    if (!pill || pickedOn(pill.workspace) || !panes?.has(route.HOME)) return;
+    Promise.resolve().then(() => {
+      if (here() === on && !pickedOn(pill.workspace)) panes.go(route.HOME);
+    });
+  }
 
   /**
    * Redraw when the picker moves.
@@ -732,16 +753,18 @@
           `<span class="accountmenu-glyph" aria-hidden="true">${p.icon}</span>` +
           `<span class="accountmenu-label">${esc(p.label)}</span>` +
           badge +
+          warnHtml(p.id) +
           `</${tag}>`;
       }
       return `<${tag} class="viewpill" data-pill="${esc(p.id)}" ${attrs}>` +
         `<span class="viewpill-icon" aria-hidden="true">${p.icon}</span>` +
         `<span class="viewpill-label">${esc(p.label)}</span>` +
         badge +
+        warnHtml(p.id) +
         `</${tag}>`;
     };
-    const row = PILLS.filter((p) => visible(p) && !p.more);
-    const tucked = PILLS.filter((p) => visible(p) && p.more);
+    const row = PILLS.filter((p) => visible(p) && onRow(p));
+    const tucked = PILLS.filter((p) => visible(p) && !onRow(p));
     /* The ⋯ pill, last. Lit — the accent fill and `aria-current` — when the view on
        screen is one of the pills behind it, so the row still says where you are when
        where you are is not on it. Always a button, because it always opens the menu:
@@ -764,14 +787,24 @@
     const find =
       '<button type="button" class="viewpill viewpill-act viewpill-find" data-act="find" aria-label="Find (⌘K)">' +
       '<span class="viewpill-icon" aria-hidden="true">🔎</span><span class="viewpill-label">Find</span></button>';
+    /* Chat, right of ＋ (bc-fbok8). Chats stopped being a pill when bc-qzng7.3 folded them
+       under the Work board, and nothing on the row said so — they were there only for
+       someone who knew to scroll past every effort. An action rather than a place, so it
+       is never lit: what it opens is Work, and Work's pill lights for that. Drawn whether
+       or not ＋ is, so the way to your chats does not vanish on the views with no create. */
+    const chat =
+      '<button type="button" class="viewpill viewpill-act viewpill-chat" data-act="chats" aria-label="Your chats — on Work, under the board">' +
+      '<span class="viewpill-icon" aria-hidden="true">💬</span><span class="viewpill-label">Chat</span></button>';
     const drawn = row.map((p) => one(p, false));
     const at = row.findIndex((p) => p.id === 'epics');
-    if (plus) drawn.splice(at === -1 ? drawn.length : at + 1, 0, plus);
-    nav.innerHTML = drawn.join('') + more + find;
+    drawn.splice(at === -1 ? drawn.length : at + 1, 0, ...(plus ? [plus, chat] : [chat]));
+    nav.innerHTML = toolsHtml() + drawn.join('') + more + find;
+    paintTools();
     /* Two groups: what this app does (the advocates, the releases, the space's settings)
        and the views a repo declared about itself, which `add` flags as `repo`. */
     const ops = tucked.filter((p) => !p.repo);
     const tools = tucked.filter((p) => p.repo);
+    evict();
     menu.innerHTML =
       (ops.length ? `<div class="viewmenu-head">Operations</div>${ops.map((p) => one(p, true)).join('')}` : '') +
       (tools.length ? `<div class="viewmenu-head">Repo tools</div>${tools.map((p) => one(p, true)).join('')}` : '');
@@ -801,7 +834,7 @@
      rebound on each. A button with no filter file behind it does nothing rather than
      throwing — the same fallback every other caller of this API takes. */
   nav.addEventListener('click', (e) => {
-    const btn = e.target.closest?.('button.viewpill');
+    const btn = e.target.closest?.('button.viewpill, button.railtool');
     if (!btn) return;
     e.preventDefault();
     if (btn.dataset.more) {
@@ -818,19 +851,144 @@
     return Boolean(wrap && !wrap.hidden && document.getElementById?.('compose'));
   }
 
-  /** Find, loaded on first use so a page that never opens it pays only for this line. */
+  /* ------------------------------------------------- the rail's tool row (bc-4fa14)
+
+     On a wide screen the rail opens with a small row of icon buttons above Inbox:
+     ＋ New, 🔎 Find and Filters. ＋ and Find are the same actions as the `New` and `Find`
+     pills, which the stylesheet hides on the rail (Find used to sit at the bottom of it)
+     and keeps on the phone's tab bar, where this row is not drawn — so each action has
+     exactly one control on any one screen.
+
+     **Filters is the view's own filter row, not a copy of it.** Each pane that can be
+     narrowed draws a `nav.filters` above its list (public/filtermenu.js mounts the pills
+     into it; the inbox's also holds the scope switch). On the rail that row is folded
+     away, and Filters unfolds it as a panel beside the rail — the same nodes, so every
+     pill keeps its own state, panel and handlers, and what it offers follows the view on
+     screen because it *is* that view's row. A view with nothing to filter has no row
+     showing, and then the button is not drawn at all. */
+
+  /** The filter row of the view on screen: a `.filters` that is not hidden, in no hidden pane. */
+  function filterHost() {
+    for (const el of document.querySelectorAll?.('.filters') || []) {
+      if (!el.hidden && !el.closest?.('[hidden]')) return el;
+    }
+    return null;
+  }
+
+  /**
+   * How many of that row's pills are narrowing right now — the number on the button.
+   *
+   * Only the pills on show: a group the view cannot use keeps its pill in the DOM,
+   * `hidden`, and the inbox's PR-status default narrows with nothing chosen — so a bare
+   * count of `.on` read 2 on an inbox whose two visible pills were both at rest.
+   */
+  function narrowings(host) {
+    if (!host) return 0;
+    return [...(host.querySelectorAll?.('.filter-summary.on') || [])].filter((el) => !el.hidden && !el.closest?.('[hidden]')).length;
+  }
+
+  /* Function declarations, not `const`s, in this block: `draw()` first runs above it, at
+     load, and a `const` read before its line is a ReferenceError that takes the rail with it. */
+  function toolsHtml() {
+    const FUNNEL =
+      '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' +
+      '<path d="M2 3h12l-4.6 5.4V13l-2.8 1.5V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+    const tool = (act, label, glyph, extra = '') =>
+      `<button type="button" class="railtool" data-act="${act}" aria-label="${esc(label)}" title="${esc(label)}"${extra}>${glyph}</button>`;
+    return (
+      '<div class="railtools" role="group" aria-label="Tools">' +
+      (canCompose() ? tool('compose', 'New', '<span aria-hidden="true">＋</span>') : '') +
+      tool('find', 'Find (⌘K)', '<span aria-hidden="true">🔎</span>') +
+      (filterHost()
+        ? tool('filters', 'Filters', `${FUNNEL}<span class="railtool-count" hidden></span>`, ' aria-haspopup="true" aria-expanded="false"')
+        : '') +
+      '</div>'
+    );
+  }
+
+  /** Is the filter panel unfolded? A class on the body, so the stylesheet decides what that looks like. */
+  function filtersOpen() {
+    return Boolean(document.body?.classList?.contains?.('rail-filters'));
+  }
+
+  /* Every class call optional all the way down: the suites run this file against stub
+     documents whose `classList` is a bare object, and a rail that cannot fold a panel
+     must not take the pane switch that called it down with it. */
+  function setFilters(open) {
+    document.body?.classList?.toggle?.('rail-filters', Boolean(open));
+    paintTools();
+  }
+
+  /** The Filters button's state, without redrawing the row: lit while open, a count while narrowed. */
+  function paintTools() {
+    const btn = nav.querySelector?.('.railtool[data-act="filters"]');
+    if (!btn) return;
+    const n = narrowings(filterHost());
+    btn.setAttribute('aria-expanded', String(filtersOpen()));
+    btn.classList?.toggle?.('on', filtersOpen() || n > 0);
+    const badge = btn.querySelector?.('.railtool-count');
+    if (badge) {
+      badge.hidden = !n;
+      badge.textContent = n ? String(n) : '';
+    }
+    btn.title = n ? `Filters — ${n} narrowing this view` : 'Filters';
+  }
+
+  /**
+   * Find, loaded on first use so a page that never opens it pays only for this line.
+   * public/pages.js first when this page has not loaded it already (only index.html
+   * does): find.js reads its list of places from there as it loads (bc-ip8t0.10).
+   */
   function openFind() {
     if (window.beadcause?.find) return window.beadcause.find.open();
-    const tag = document.createElement('script');
-    tag.src = '/find.js';
-    tag.onload = () => window.beadcause?.find?.open();
-    document.head.appendChild(tag);
+    const load = (src, then) => {
+      const tag = document.createElement('script');
+      tag.src = src;
+      tag.onload = then;
+      tag.onerror = then;
+      document.head.appendChild(tag);
+    };
+    const find = () => load('/find.js', () => window.beadcause?.find?.open());
+    if (window.beadcause?.pages) find();
+    else load('/pages.js', find);
+  }
+
+  /**
+   * Chat (bc-fbok8): Work, scrolled to its Chats heading.
+   *
+   * `set` rather than `pick`, because `pick` toggles — a tap while already on Work would
+   * drop you on Home. The heading is drawn by the repaint the switch causes, so it is
+   * looked for over a few frames rather than once; none means no open chats, and Work is
+   * still the right place to have landed. Off the shell, the address does it:
+   * `?kind=session` lands on Work (see `set` in public/inboxfilter.js).
+   */
+  function chatsGo() {
+    const filter = window.beadcause?.inboxFilter;
+    if (!homeIsHere() || !filter?.set) {
+      location.href = '/?kind=session';
+      return;
+    }
+    if (!onHome()) panes?.go(route.HOME);
+    filter.set(['epics']);
+    /* A picked Stage chip swaps the board — and the Chats under it — for one stage's pull
+       requests, so the heading this seeks is never drawn and the tap went dead (bc-j0lki).
+       The board is where the chats are, so back to it. */
+    filter.setStage?.('');
+    let tries = 0;
+    const seek = () => {
+      const head = document.querySelector('.work-chats');
+      if (head) return head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (++tries < 30) requestAnimationFrame(seek);
+    };
+    requestAnimationFrame(seek);
   }
 
   /** What a tapped pill asks for, on the row or in the menu. */
   function act(btn) {
     if (btn.dataset.act === 'compose') return document.getElementById('compose')?.click();
     if (btn.dataset.act === 'find') return openFind();
+    if (btn.dataset.act === 'chats') return chatsGo();
+    if (btn.dataset.act === 'filters') return setFilters(!filtersOpen());
     /* The pane first and the narrowing second, and the order is the point: a kind pill
        tapped from another pane carries both, and picking the kind before Home is the pane
        on screen would narrow a list nobody is looking at and then paint over it. */
@@ -901,9 +1059,41 @@
      polled, and a no-op on the nine pages that have no panes to move. */
   panes?.onShow(() => {
     setMenu(false);
+    // A different view is a different filter row; the one that was unfolded is not it.
+    setFilters(false);
     draw();
     reveal();
   });
+
+  /* The filter panel folds away on a tap outside it and on Escape — the menu's own trade,
+     on the document rather than a backdrop. A tap inside the row is a pill being used,
+     and its own panels hang inside the row, so neither closes it. */
+  document.addEventListener?.('click', (e) => {
+    if (!filtersOpen() || frozen()) return;
+    if (e.target.closest?.('.filters, .railtool[data-act="filters"]')) return;
+    setFilters(false);
+  });
+  addEventListener?.('keydown', (e) => {
+    if (e.key === 'Escape' && filtersOpen()) setFilters(false);
+  });
+
+  /* The button follows the row. A row that empties (`hidden`, when its view can use no
+     filter) takes the button with it, and a pill that starts or stops narrowing moves the
+     count — both are the row's own attributes changing, so they are watched, not polled. */
+  if (typeof MutationObserver === 'function') {
+    let had = Boolean(filterHost());
+    const watch = new MutationObserver(() => {
+      const has = Boolean(filterHost());
+      if (has !== had) {
+        had = has;
+        if (!has) document.body?.classList?.remove?.('rail-filters');
+        draw();
+      } else paintTools();
+    });
+    for (const el of document.querySelectorAll?.('.filters') || []) {
+      watch.observe(el, { attributes: true, attributeFilter: ['hidden', 'class'], subtree: true });
+    }
+  }
 
   /* ＋ follows the page's own create: public/app.js shows and hides `.compose-wrap` as the
      view changes, and the bar's ＋ has to come and go with it. */
@@ -932,7 +1122,7 @@
    * The nine above are what this app is, and they are argued for one at a time in the
    * block comments beside them — position included, because position is the argument. A
    * repo view has no such argument available to it here: this file cannot know whether
-   * loremia's studio board is read more often than the ledger. So every one of them goes
+   * acme's studio board is read more often than the ledger. So every one of them goes
    * to the **end of the list** — since bc-yjekg.1 the ⋯ menu, under "Repo tools" after Config — in the order `/api/views` answered — which is
    * the order of the configured workspaces, so it is stable across restarts.
    *
@@ -1048,6 +1238,22 @@
      * a digit's worth of width is not a navigation, and scrolling the row under a thumb
      * because a poll landed would be a worse bug than the pixels it corrects.
      */
+    /**
+     * Put a ⚠ on one pill, or take it off with an empty `text` — see `warned`. In place,
+     * like `counts`, for the same reason: it rides a poll.
+     */
+    warn(id, text) {
+      const next = String(text || '');
+      if (!PILLS.some((p) => p.id === id) || (warned[id] || '') === next) return;
+      if (next) warned[id] = next;
+      else delete warned[id];
+      for (const host of [nav, menu]) {
+        const pill = host?.querySelector?.(`[data-pill="${id}"]`);
+        if (!pill) continue;
+        pill.querySelector('.viewpill-warn')?.remove();
+        if (next) pill.insertAdjacentHTML('beforeend', warnHtml(id));
+      }
+    },
     counts(map) {
       if (!homeIsHere() || !map || typeof map !== 'object') return;
       for (const p of PILLS) {

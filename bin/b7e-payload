@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+/**
+ * `b7e-payload` — which `/api/*` routes a page fetches, and an eyeball payload for them
+ * built by the server's own functions, so a UI session stops deriving both by hand.
+ *
+ *     b7e-payload /settings?p=space --out p.json
+ *     b7e-eyeball /settings?p=space --payload p.json --dir <wt>
+ *
+ *     b7e-payload /skills --dir <wt> --space Personal --out s.json
+ *     b7e-payload /skills --live beadcause --out s.json   copy the running daemon's answers
+ *     b7e-payload /skills --json                          the list as one object, nothing written
+ *
+ * bc-ip8t0.80, filed by the session audit against four sessions (bc-ip8t0.26, .56, .9, .8)
+ * that each worked out a page's API state by hand, four ways: grepping `public/*.js` for
+ * fetch calls and shooting `/config` into ".space-card matched nothing" before finding the
+ * card on `/settings?p=space` needing *both* `/api/space` and `/api/spaces`; hand-writing an
+ * `/api/skills` body and re-reading `public/skills.js` when the outcomes did not draw;
+ * giving up on "a dozen live routes" for a hand-written HTML fixture; and `--mount` with a
+ * wrong import path. lib/payload.js does the work; its header says how routes are found
+ * and what each status means. This is the argv around it.
+ *
+ * Prints one line per route — `built`, `live`, `empty-{}` or `unknown`, the route, and
+ * the first place a script names it — and, with `--out`, writes the payload JSON: one
+ * top-level `"/api/…"` key per GET route, which is exactly what `b7e-eyeball --payload`
+ * serves. Builders import lib/ from `--dir` (default: this checkout), so a worktree's
+ * changed `spaceDetail` is the one whose shape you see. The config is the daemon's own
+ * (`~/.config/beadcause`), read, never written.
+ *
+ * Exit codes: `0` listed (and written). `2` bad usage. `4` the page resolves to no file
+ * under `public/`.
+ *
+ * Reads public/ and lib/server.js source, the daemon's config and state, and — for
+ * `/api/skills` — one `bd list` per workspace; `--live` adds GETs against the daemon. It
+ * writes only the `--out` file.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pageRoutes, buildPayload, chooseSpace } from '../lib/payload.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+const USAGE = `usage: b7e-payload <page> [--dir <worktree>] [--space <name>] [--live <workspace>] [--out <file.json>] [--json]
+  <page>               a page path as a browser asks for it: /skills, /settings?p=space, /#config
+  --dir <worktree>     the tree whose public/ is scanned and whose lib/ builds (default: this checkout)
+  --space <name>       the space the payload is about (default: the picker's saved one, else the
+                       space holding --dir's repo, else the first configured)
+  --live <workspace>   copy GET responses from the daemon serving that workspace, with its token;
+                       a route it cannot answer falls back to the builder
+  --out <file.json>    write the payload for b7e-eyeball --payload
+  --json               the machine-readable form instead of the printed report
+  -h, --help           this text`;
+
+function fail(msg, code) {
+  console.error(`b7e-payload: ${msg}`);
+  process.exit(code);
+}
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const opts = { dir: path.resolve(HERE, '..'), space: '', live: '', out: '', json: false };
+const pages = [];
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  const value = () => {
+    const v = argv[++i];
+    if (v === undefined || v.startsWith('--')) fail(`${a} needs a value\n${USAGE}`, 2);
+    return v;
+  };
+  if (a === '--dir') opts.dir = path.resolve(value());
+  else if (a === '--space') opts.space = value();
+  else if (a === '--live') opts.live = value();
+  else if (a === '--out') opts.out = path.resolve(value());
+  else if (a === '--json') opts.json = true;
+  else if (a.startsWith('--')) fail(`unknown flag ${a}\n${USAGE}`, 2);
+  else pages.push(a);
+}
+if (pages.length !== 1) fail(`one page, please\n${USAGE}`, 2);
+if (!fs.existsSync(path.join(opts.dir, 'public'))) fail(`${opts.dir} has no public/ — is --dir a checkout?`, 2);
+
+const found = pageRoutes(opts.dir, pages[0]);
+if (!found.html) fail(`${pages[0]} serves public/${found.file}, which is not in ${opts.dir}`, 4);
+
+// The daemon's config and state, through the same lib/config.js the daemon loads. Taken
+// from --dir so a tree whose config reader changed is read its own way; a tree without
+// one (a fabricated fixture) builds against nothing and says so per route.
+const lib = (name) => import(pathToFileURL(path.join(opts.dir, 'lib', name)).href);
+let cfg = {};
+let state = {};
+try {
+  const config = await lib('config.js');
+  cfg = config.loadConfig();
+  state = config.loadState();
+} catch (err) {
+  console.error(`b7e-payload: no daemon config read (${String(err?.message || err).split('\n')[0]}); builders run against nothing`);
+}
+
+const repo = path.basename(opts.dir.replace(/-wt-?[^/]*$/, ''));
+const space = chooseSpace(cfg, state, { space: opts.space, workspace: repo });
+let live = null;
+if (opts.live) {
+  const { daemonFor } = await lib('remotews.js');
+  live = daemonFor(cfg, opts.live);
+}
+const bd = async () => {
+  const { Bd } = await lib('bd.js');
+  return new Bd({ bin: cfg.bdBin, actor: cfg.actor, sharedServer: cfg.sharedServer, me: cfg.me, accounts: cfg.accounts, approval: cfg.approval, incidents: cfg.incidents });
+};
+
+const { routes, payload } = await buildPayload(opts.dir, found, { cfg, state, space, bd, live });
+if (opts.out) fs.writeFileSync(opts.out, `${JSON.stringify(payload, null, 2)}\n`);
+
+if (opts.json) {
+  const { page, file, view, scripts, missing } = found;
+  console.log(JSON.stringify({ page, file, view, space, scripts, missing, routes, out: opts.out || null }, null, 2));
+  process.exit(0);
+}
+
+console.log(`${pages[0]} → public/${found.file}${found.view ? ` (view ${found.view})` : ''} · ${found.scripts.length} sources · space ${space || '(none)'}`);
+for (const m of found.missing) console.log(`  missing script  public/${m}`);
+const width = Math.max(...routes.map((r) => r.route.length), 10);
+for (const r of routes) {
+  const why = r.note ? `  — ${r.note}` : '';
+  console.log(`  ${r.status.padEnd(8)}  ${r.route.padEnd(width)}  ${r.from[0]}${r.from.length > 1 ? ` +${r.from.length - 1}` : ''}${why}`);
+}
+const count = (s) => routes.filter((r) => r.status === s).length;
+console.log(
+  `${routes.length} routes: ${count('built')} built, ${count('live')} live, ${count('empty-{}')} empty-{}, ${count('unknown')} unknown` +
+    (opts.out ? ` · wrote ${Object.keys(payload).length} keys to ${opts.out}` : ' · nothing written (no --out)')
+);
+process.exit(0);

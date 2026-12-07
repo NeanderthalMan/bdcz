@@ -140,6 +140,19 @@ for (const [i, id] of ['settle', 'build', 'park'].entries()) {
   }, `pushQuestion action ${i} (${id}) carries option: '${id}' alongside response`);
 }
 
+console.log('\na pr-delivery card of this app opens DemoMode (bc-sj8k.5)\n');
+
+check(() => assert.equal(questionBody.click, `${ntfyCfg.baseUrl}/#${encodeURIComponent(q.key)}`), 'an ordinary question still opens its card');
+const demoBody = await published(() => notify.pushQuestion(ntfyCfg, { ...q, demo: '/demo?open=42' }));
+check(() => assert.equal(demoBody.click, `${ntfyCfg.baseUrl}/demo?open=42`), 'a question carrying q.demo opens DemoMode on that pull request');
+check(() => assert.equal(demoBody.actions.length, 3), 'and keeps its answer buttons — only the tap moved');
+const minimalCfg = { ...ntfyCfg, ntfy: { ...ntfyCfg.ntfy, minimalWorkspaces: ['demo'] } };
+const minimalBody = await published(() => notify.pushQuestion(minimalCfg, { ...q, demo: '/demo?open=42' }));
+check(
+  () => assert.equal(minimalBody.click, `${ntfyCfg.baseUrl}/#${encodeURIComponent(q.key)}`),
+  'a minimal workspace keeps the card link — a PR number in the URL says what is waiting'
+);
+
 const foundationQ = { ...q, foundation: true, amendment: { agent: 'worker', scope: 'Change the model tier' } };
 const foundationBody = await published(() => notify.pushFoundationRequest(ntfyCfg, foundationQ));
 check(() => assert.equal(foundationBody.actions.length, 3), 'pushFoundationRequest builds one action per option too');

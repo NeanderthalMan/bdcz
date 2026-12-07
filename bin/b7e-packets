@@ -3,12 +3,12 @@
  * `b7e-packets` — every artefact other beads left under .claude/packets/ for a panel:
  * its shape, its alpha, and where its bytes actually are.
  *
- *     b7e-packets -w delmar P22
- *     b7e-packets -w delmar P22 --beads dv-52r.54,dv-py91r
- *     b7e-packets -w delmar P22 --fetch /tmp/p22
- *     b7e-packets -w delmar P22 --json --no-alpha
+ *     b7e-packets -w acme P22
+ *     b7e-packets -w acme P22 --beads ac-52r.54,ac-py91r
+ *     b7e-packets -w acme P22 --fetch /tmp/p22
+ *     b7e-packets -w acme P22 --json --no-alpha
  *
- * bc-xl7n.178: three delmar sessions (dv-52r.63, .64, .65) each rebuilt the list of
+ * bc-xl7n.178: three sessions in one content repo (dv-52r.63, .64, .65) each rebuilt the list of
  * usable plates by hand — `ls` over hand-named dirs, a PIL probe the worktree guard
  * refused, `cat bg.png.md` to learn the background was a vault sidecar, an `rclone` and a
  * sha256 typed from memory. `lib/packets.js` does the real work; this is argv and printing.
@@ -27,6 +27,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { defaultRepoRoot, fetchSidecars, formatRow, scanPackets } from '../lib/packets.js';
 

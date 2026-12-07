@@ -3,12 +3,12 @@
  * `b7e-visible` — is this path tracked, ignored, or a tracked-but-unmaterialised LFS
  * pointer, and what follows from that (bc-dgx7.141).
  *
- *     b7e-visible webseries/episodes/x/script.txt reference/maps/c1_02.png
+ *     b7e-visible media/renders/x/script.txt reference/maps/c1_02.png
  *     b7e-visible --dir <root> some/path
  *     b7e-visible --changed                  # what's dirty right now, before you deliver
  *     b7e-visible --json some/path
  *
- * Six delmar sessions (dv-2uu.20, dv-2uu.21, dv-5eu.40, dv-5i2.122, dv-5i2.93,
+ * Six sessions in one content repo (dv-2uu.20, dv-2uu.21, dv-5eu.40, dv-5i2.122, dv-5i2.93,
  * dv-5eu.39) each worked out by hand, in four different spellings, whether a path was
  * tracked by git — because that single fact decides three things at once: whether
  * `EnterWorktree` gives you a copy of it, whether the worktree-guard hook lets
@@ -21,6 +21,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { changedPaths, classifyPath, repoRoot, toRepoRel, usesWorktreeWorkflow } from '../lib/visible.js';
 

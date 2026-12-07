@@ -54,3 +54,10 @@ Like `b7e-def`, `b7e-owes` and `b7e-affected` this is read-only by construction 
 slug function now lives — the two used to keep separate copies of GitHub's heading-slug
 rule, which is exactly the kind of drift a repo this size cannot afford between a checker
 and the tool that is supposed to get the answer right the first time.
+
+**A space's declared `docs` join the set (`bc-irzp7.2`).** Run from a checkout whose
+`.beadcause/tools.json` declares `docs` (a markdown file, or a directory of them), those files
+are searched after the specification, under their own repo-relative paths — the same
+declaration `b7e-which` reads for its anchors. `--dir <root>` does the same for the tree it
+names. `lib/docset.js`'s `docFiles` is unchanged, so beadcause's own anchor and ownership checks
+never see a space's prose.

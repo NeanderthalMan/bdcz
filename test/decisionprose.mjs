@@ -43,6 +43,7 @@
  *      who has to fix it.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -261,6 +262,55 @@ check(() => {
   assert.equal(docs[1].ref, undefined, 'a ref with whitespace is dropped');
   assert.equal(docs[2].ref, undefined, 'a bare path carries no ref');
 }, 'a docs entry may carry a ref, and only a plausible one');
+
+/* ------------------------------- any key, any parser (bc-8hf00, dv-5eu.255) */
+
+check(() => {
+  const r = parseDecision(
+    block(
+      [
+        "question: P48's guest coat — Entry 292 says no patches. What does P48 become?",
+        'options:',
+        '  - label: Keep P48 as it is (whole wrap, rope belt)',
+        '    recommended: true',
+        '    closes: false',
+        '    description: It already meets Entry 292. The worker records "P48 coat stands, Entry 292" and delivers.',
+        '  - label: Edit P48 to the anchor coat WITHOUT patches',
+        '    closes: false',
+        '    description: One crop-edit round: whole hide coat, teal wools at the neck, thong closure, no rope belt.',
+      ].join('\n'),
+    ),
+  );
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(r.decision.options.length, 2);
+}, 'dv-5eu.255: a colon in a `description:` no longer drops the whole block');
+
+const { quoteColonScalars, parseBeadYaml } = await import(path.join(ROOT, 'lib', 'yamlforgive.js'));
+
+check(() => {
+  const doc = parseBeadYaml(['summary: Shipped: the parser now forgives colons', 'anykey_at.all: trails a colon:'].join('\n'));
+  assert.equal(doc.summary, 'Shipped: the parser now forgives colons');
+  assert.equal(doc['anykey_at.all'], 'trails a colon:');
+}, 'parseBeadYaml double-quotes a colon-bearing value under any key name');
+
+check(() => {
+  const src = ['note: |', '  step one: keep me', '  step "two": me too', 'why: broken: here'].join('\n');
+  const out = quoteColonScalars(src);
+  assert.equal(out.split('\n').slice(0, 3).join('\n'), src.split('\n').slice(0, 3).join('\n'));
+  assert.deepEqual(parseBeadYaml(src), { note: 'step one: keep me\nstep "two": me too\n', why: 'broken: here' });
+}, 'a block scalar body is never rewritten, even when the retry runs for a line after it');
+
+check(() => {
+  assert.throws(() => parseBeadYaml('a: 1\n  b: ragged\n c: worse'), (err) => /line/.test(err.message));
+}, 'a document broken some other way still throws');
+
+check(() => {
+  // every other bead-block parser goes through the same retry
+  for (const mod of ['delivery', 'proposal', 'amendment', 'draft', 'curator', 'sessionaudit', 'samejob', 'mergebead', 'reviewanswer']) {
+    const src = fs.readFileSync(path.join(ROOT, 'lib', `${mod}.js`), 'utf8');
+    assert.match(src, /parseBeadYaml\(/, `lib/${mod}.js should parse bead YAML with parseBeadYaml`);
+  }
+}, 'every bead-block parser uses parseBeadYaml');
 
 console.log(failures ? `\n${failures}/${ran} failed\n` : `\n${ran}/${ran} passed\n`);
 process.exit(failures ? 1 : 0);

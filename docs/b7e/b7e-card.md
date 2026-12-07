@@ -43,7 +43,7 @@ that would silently drop one of those (`bc-1kwl`'s failure exactly) is flagged b
 happens rather than found after.
 
 **Markers, not just the block.** Any `<!-- beadcause:... -->` HTML comment anywhere in
-the field(s) being read — `beadcause:waiting`/`/beadcause:waiting` (`lib/epicadvocate.js`)
+the field(s) being read — `beadcause:waiting`/`/beadcause:waiting` (`lib/effortadvocate.js`)
 and `beadcause:inmain <branch>` (`lib/inmain.js`) both being the acceptance case here —
 is listed, without needing to import either module's own constants: a generic marker
 scan outlives any one family of them, and this tool has no business knowing every

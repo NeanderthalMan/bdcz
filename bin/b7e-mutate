@@ -24,6 +24,7 @@
  * or errored (its `--from` matched nothing, its file could not be read, or the restore did
  * not take).
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';

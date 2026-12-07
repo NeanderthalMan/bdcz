@@ -36,7 +36,9 @@
  *    recovers on its own while the staleness banner says so. That is bc-y8wf. A
  *    poll that has been failing for half a minute with nothing answering in between is
  *    still filed, because that one never came back. The span and not the count: one blip
- *    fails every mount on the page at once, standbys included.
+ *    fails every mount on the page at once, standbys included. `/api/questions`, the
+ *    inbox's timed poll whenever the log cannot be followed, is held to the same rule
+ *    (bc-zgs8g).
  *
  * The last two checks are static reads of the pages, because the wiring is not something
  * a stub can see: that every page loads the file at all, and that each of the four copied
@@ -220,7 +222,7 @@ await check('a rejection of something that is not an Error still says what it wa
 
 await check('a failed fetch arrives at the endpoint, named by its path', async () => {
   const app = load({ respond: () => Promise.reject(err('Failed to fetch')) });
-  await app.window.fetch('/api/questions?scope=human&t=' + TOKEN).then(
+  await app.window.fetch('/api/bead?workspace=beadcause&id=bc-4f2&t=' + TOKEN).then(
     () => assert.fail('the wrapper swallowed the rejection'),
     () => {}
   );
@@ -229,8 +231,8 @@ await check('a failed fetch arrives at the endpoint, named by its path', async (
   assert.equal(r.body.kind, 'fetch');
   // The path, never the query: `?id=bc-4f2` would file a bead per bead you opened, and
   // the query is also the one place the token rides.
-  assert.equal(r.body.message, 'GET /api/questions failed — Failed to fetch');
-  assert.equal(r.body.source, '/api/questions');
+  assert.equal(r.body.message, 'GET /api/bead failed — Failed to fetch');
+  assert.equal(r.body.source, '/api/bead');
 });
 
 await check('a 500 is reported and the response still reaches the caller', async () => {
@@ -284,7 +286,7 @@ await check('a fetch abandoned by a navigation is not reported', async () => {
   // An ordinary path on purpose. `/api/poll` would be silent here whether or not the
   // shutter worked, because the parked rule below swallows a first failure of it — and a
   // check that passes for a reason other than the one it names is no check at all.
-  await app.window.fetch('/api/questions').catch(() => {});
+  await app.window.fetch('/api/bead').catch(() => {});
   assert.deepEqual(app.reports(), [], 'a tab tap filed a bead');
   // And nothing else gets through either, for as long as the page is leaving.
   app.fire('error', { message: 'boom on the way out' });
@@ -619,10 +621,122 @@ await check('the two long polls keep separate clocks', async () => {
   assert.deepEqual(app.reports(), [], "the inbox poll's failure started the chat poll's clock");
 });
 
+/** The inbox's timed poll, `/api/questions`, down or up at will, with the clock in the suite's hands. */
+const questionsPolling = () => {
+  const state = { down: true, now: 0 };
+  const app = load({
+    now: () => state.now,
+    respond: (input) => {
+      if (!String(input).startsWith('/api/questions')) return Promise.resolve({ status: 200, ok: true });
+      return state.down ? Promise.reject(err('Failed to fetch')) : Promise.resolve({ status: 200, ok: true });
+    },
+  });
+  return {
+    app,
+    state,
+    tick: () => app.window.fetch('/api/questions?scope=human').catch(() => {}),
+    at: (ms) => {
+      state.now = ms;
+    },
+  };
+};
+
+await check("one failure of the inbox's questions poll is a blip, and files nothing", async () => {
+  const { app, tick } = questionsPolling();
+  await tick();
+  assert.deepEqual(app.reports(), [], 'bc-zgs8g: one dropped /api/questions tick filed a P0');
+});
+
+await check("the questions poll's next tick, 25 seconds on, is still the same blip", async () => {
+  // `POLL_MS.human` in public/app.js. A blip that outlives one tick but not two is
+  // still a blip — half a minute is the line, not the second failure.
+  const { app, tick, at } = questionsPolling();
+  await tick();
+  at(25 * 1000);
+  await tick();
+  assert.deepEqual(app.reports(), [], 'two ticks inside half a minute filed a bead');
+});
+
+await check('a questions poll that is really down still files, on the slower scopes too', async () => {
+  // `POLL_MS.both` and `.agent` are a minute — inside `FORGET_MS`, so the second tick of
+  // a real outage counts as the same stretch rather than starting the clock again.
+  const { app, tick, at } = questionsPolling();
+  await tick();
+  at(60 * 1000);
+  await tick();
+  const [r] = app.reports();
+  assert.ok(r, 'an inbox that cannot reach the daemon for a minute must still file');
+  assert.equal(r.body.message, 'GET /api/questions failed — Failed to fetch');
+  assert.equal(r.body.source, '/api/questions');
+});
+
+await check('a questions poll that answered in between starts the clock again', async () => {
+  const { app, state, tick, at } = questionsPolling();
+  await tick();
+  at(25 * 1000);
+  state.down = false;
+  await tick();
+  state.down = true;
+  at(50 * 1000);
+  await tick();
+  assert.deepEqual(app.reports(), [], 'two blips with an answer between them were read as one outage');
+});
+
+await check("the endorse queue's /api/unendorsed: one failure is a blip, a sustained one files (bc-xl7n.261)", async () => {
+  const state = { now: 0 };
+  const app = load({
+    now: () => state.now,
+    respond: (input) => (String(input).startsWith('/api/unendorsed') ? Promise.reject(err('Failed to fetch')) : Promise.resolve({ status: 200, ok: true })),
+  });
+  const tick = () => app.window.fetch('/api/unendorsed').catch(() => {});
+  await tick();
+  assert.deepEqual(app.reports(), [], 'one dropped /api/unendorsed load filed a P0');
+  state.now = 30 * 1000;
+  await tick();
+  const [r] = app.reports();
+  assert.ok(r, 'an endorse queue failing for SUSTAINED_MS must still file');
+  assert.equal(r.body.source, '/api/unendorsed');
+});
+
+await check("the releases view's /api/deploys: one failure is a blip, a sustained one files (bc-vadsf)", async () => {
+  const state = { now: 0 };
+  const app = load({
+    now: () => state.now,
+    respond: (input) => (String(input).startsWith('/api/deploys') ? Promise.reject(err('Failed to fetch')) : Promise.resolve({ status: 200, ok: true })),
+  });
+  const tick = () => app.window.fetch('/api/deploys?limit=20').catch(() => {});
+  await tick();
+  assert.deepEqual(app.reports(), [], 'one dropped /api/deploys tick filed a P0');
+  state.now = 30 * 1000;
+  await tick();
+  const [r] = app.reports();
+  assert.ok(r, 'a deploy strip failing for SUSTAINED_MS must still file');
+  assert.equal(r.body.message, 'GET /api/deploys failed — Failed to fetch');
+  assert.equal(r.body.source, '/api/deploys');
+});
+
+await check("the presence heartbeat's /api/presence: one failure is a blip, a sustained one files (bc-yznhr)", async () => {
+  const state = { now: 0 };
+  const app = load({
+    now: () => state.now,
+    respond: (input) => (String(input).startsWith('/api/presence') ? Promise.reject(err('Failed to fetch')) : Promise.resolve({ status: 200, ok: true })),
+  });
+  const tick = () => app.window.fetch('/api/presence', { method: 'POST', body: '{}' }).catch(() => {});
+  await tick();
+  assert.deepEqual(app.reports(), [], 'one dropped presence heartbeat filed a P0');
+  // The next heartbeat, 45 seconds on.
+  state.now = 45 * 1000;
+  await tick();
+  const [r] = app.reports();
+  assert.ok(r, 'a presence route failing for SUSTAINED_MS must still file');
+  assert.equal(r.body.message, 'POST /api/presence failed — Failed to fetch');
+  assert.equal(r.body.source, '/api/presence');
+});
+
 await check('an ordinary path still files the first time it fails', async () => {
   const app = load({ respond: (input) => (String(input) === '/api/error' ? Promise.resolve({ status: 200, ok: true }) : Promise.reject(err('Failed to fetch'))) });
-  await app.window.fetch('/api/questions').catch(() => {});
-  assert.equal(app.reports().length, 1, 'the parked rule widened past the poll');
+  await app.window.fetch('/api/bead').catch(() => {});
+  assert.equal(app.reports().length, 1, 'the parked rule widened past the polls');
 });
 
 await check('the same error twice in a row is reported once', () => {
@@ -645,7 +759,7 @@ await check('a loop that throws every frame is capped', () => {
 
 await check('a toast repeating a fetch failure is not a second bead', async () => {
   const app = load({ respond: (input) => (input === '/api/error' ? Promise.resolve({ status: 200, ok: true }) : Promise.reject(err('Failed to fetch'))) });
-  await app.window.fetch('/api/questions').catch(() => {});
+  await app.window.fetch('/api/bead').catch(() => {});
   assert.equal(app.reports().length, 1);
   // What `api()` does next: throws, and the caller toasts the error's own message.
   app.report.toast('Failed to fetch');
@@ -807,6 +921,32 @@ await check('a refusal is still red', () => {
     const src = fs.readFileSync(PUBLIC(file), 'utf8');
     assert.match(src, /classList\.toggle\('bad', Boolean\(bad\)\)/, `${file} does not coerce bad`);
   }
+});
+
+/* ------------------------------------------- the Android shell's resume call */
+
+await check('the shell\'s resume call does not throw on a page without app.js — bc-3kcmf', () => {
+  // MainActivity.onResume runs this exact line on whatever page is showing. This file
+  // creates `window.beadcause` everywhere, so on /login the old guard passed and the call
+  // threw — inside evaluateJavascript, where it surfaced as a bare "Script error.".
+  const { ctx } = load({ pathname: '/login' });
+  assert.doesNotThrow(() => vm.runInContext('window.beadcause && window.beadcause.refresh();', ctx));
+});
+
+await check('and app.js\'s real refresh still replaces the default', () => {
+  const { ctx, window } = load();
+  let ran = 0;
+  window.beadcause.refresh = () => { ran += 1; };
+  vm.runInContext('window.beadcause && window.beadcause.refresh();', ctx);
+  assert.equal(ran, 1);
+});
+
+await check('the shell itself checks refresh before calling it', () => {
+  // The page-side default only covers pages that load report.js; the shell's own guard
+  // is what covers the rest, and it is what an updated APK relies on.
+  const kt = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/n12n/beadcause/MainActivity.kt'), 'utf8');
+  assert.doesNotMatch(kt, /"window\.beadcause && window\.beadcause\.refresh\(\);"/, 'the unguarded resume call is back');
+  assert.match(kt, /typeof window\.beadcause\.refresh === 'function'/);
 });
 
 /* ------------------------------------------------------------------------ done */

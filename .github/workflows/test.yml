@@ -282,7 +282,15 @@ jobs:
     # attempts on checks that never ran. Pull requests are back on the Mac. To return them
     # to hosted once billing is sorted, put `&& github.event_name != 'pull_request'` back
     # here and in the `--jobs` line below.
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-latest' }}
+    #
+    # **Pull requests go to any free runner, Mac or Linux (2026-11-24).** The two Mac runners
+    # were the whole pool; with the Mac at load 53 a PR run took 45-75 minutes and the merge
+    # queue, which merges one PR per base per CI cycle, drained about one an hour. Studio
+    # (Linux, 20 cores) now runs a third runner, labelled `beadcause-ci` like the Mac pair
+    # — `.claude/setup-linux-runner.sh`. The whole roster passes on Linux (platform-specific
+    # suites skip themselves). `push: main` and dispatches stay on the Mac labels, so the
+    # whole roster still runs on macOS once per merge.
+    runs-on: ${{ !github.event.repository.private && 'macos-latest' || github.event_name == 'pull_request' && fromJSON('["self-hosted","beadcause-ci"]') || fromJSON('["self-hosted","macOS","ARM64"]') }}
     # About 20 minutes for the full roster on a loaded Mac at `--jobs 6`, and less for a
     # narrowed PR. 45 rather than the 20 a hosted runner needed: the job shares the machine
     # with local gates and the live daemon, and #105's own first run lost a shard to the
@@ -414,12 +422,19 @@ jobs:
           # scripts/test — package.json, this workflow — matches nothing, which empties
           # the list, which runs everything. That is the conservative direction and it is
           # the intended one.
-          node bin/b7e-affected $(cat changed.txt) > affected.txt || true
+          if node bin/b7e-affected $(cat changed.txt) > affected.txt; then PLACED=1; else PLACED=0; fi
           echo "affected suites: $(wc -l < affected.txt)"; cat affected.txt
+          # Every file placed and still no suite is a diff no suite can execute: today that
+          # is android/ alone (lib/affected.js, OUT_OF_REACH_DIRS, bc-w75jm). An empty
+          # affected.txt would read as "the whole roster" below, so say "nothing" instead.
+          if [ "$PLACED" = 1 ] && [ ! -s affected.txt ]; then
+            echo "every changed file is out of the suite's reach — nothing to run"; touch nothing-to-run
+          fi
 
       - name: Run the suite, no-bail
         if: steps.decide.outputs.code == 'true'
         run: |
+          if [ -f nothing-to-run ]; then echo "no suite can test this change — nothing to run"; exit 0; fi
           FROM=""
           [ -f affected.txt ] && FROM="--from affected.txt"
           node bin/b7e-shard --index 0 --total ${{ env.SHARD_TOTAL }} $FROM > slice.txt
@@ -453,80 +468,5 @@ jobs:
           chmod 644 "$LOG" 2>/dev/null || true
           exit $STATUS
 
-  # The same suite on Linux (bc-obucr.7), beside the Mac one rather than instead of it.
-  #
-  # bc-obucr made the daemon run on a Linux server: tmux for agent windows, systemd for
-  # the service, no osascript. Nothing proved the suite agreed until this job, and a
-  # Linux-only break would otherwise be found by whoever next deploys there.
-  #
-  # **Not the `test` check, on purpose.** The required check is named `test` and stays
-  # exactly what it was; this one is `test-linux`, a separate check. It runs on `push: main`
-  # and on demand, not on `pull_request` or `merge_group`: it uses hosted minutes (1x on
-  # Linux, not the 10x of macOS), and when the bill fails every hosted job is refused
-  # unstarted (bc-hkval, bc-uy247) — which on a pull request would read as a red check that
-  # came in with the branch and cost the merge queue its attempts. On `main` a red
-  # `test-linux` is a signal about the tree and blocks nobody. Add `pull_request` to the
-  # `if:` once billing has been quiet for a while.
-  #
-  # Always the whole roster: there is no narrowing here, because a push to `main` is the
-  # event that runs everything on the Mac too.
-  #
-  # **Packages.** The suites exercise tools the daemon shells out to by absolute path or
-  # name, and a stock runner lacks some: tmux (the tmux backend), zsh (`/bin/zsh` is where
-  # dispatch and the console spawn claude), expect (test/canonline's tty harness is
-  # skipped here, but other suites use it), lsof (stale git lock detection). jq is there.
-  #
-  # **Platform-skips, each with its reason, live in the suites themselves** and print
-  # `skipped: <why>`; nothing is listed in this file. `test/browse.mjs` is left out as it
-  # is on the Mac job (bc-i6d5d): it drives headless Chrome, which is not what this job is
-  # for.
-  #
-  # **Off on the private repository while GitHub billing is failing (bc-xl7n.222,
-  # bc-xl7n.226).** There is no Linux self-hosted runner, so this job can only run on hosted
-  # minutes, and from the day it was added every one was refused unstarted (bc-r7pv2). That
-  # refusal is a failed check on `main`, and lib/redbase.js holds the whole merge queue on
-  # any failed check on `main` — so a job that never ran froze every merge until a local
-  # gate stood in (bc-w5ndx, 2026-11-08). bc-xl7n.226 first turned it off everywhere with
-  # `if: false`; this narrows that to the private repo. Skipped by `if:`, it still reports,
-  # as `skipped`, which reads as passing. The public snapshot (bdcz) pays nothing for hosted
-  # minutes and keeps running it. For a Linux answer here meanwhile: `bin/b7e-linux --all`
-  # runs it in Docker on this Mac. To turn it back on, delete the
-  # `!github.event.repository.private &&` below.
-  test-linux:
-    name: test-linux
-    if: ${{ !github.event.repository.private && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # test/landedcheck.mjs reads this repo's own history.
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install what the suites shell out to
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq tmux zsh expect lsof jq
-
-      - name: Give the runner a git identity
-        run: |
-          git config --global user.name "beadcause ci"
-          git config --global user.email "ci@beadcause.invalid"
-
-      # See the Mac job: an empty workspace is all the router suites' daemon scan needs.
-      - name: Give the runner a beads workspace to serve
-        run: mkdir -p "$HOME/beads/ci/.beads"
-
-      - run: npm ci
-
-      - name: Run the suite, no-bail
-        run: |
-          node bin/b7e-shard --index 0 --total 1 > slice.txt
-          grep -vx 'test/browse.mjs' slice.txt > slice.kept || true
-          ONLY_ARGS=$(sed 's/^/--only=/' slice.kept | tr '\n' ' ')
-          node bin/b7e-gate --jobs 4 $ONLY_ARGS
+  # The Linux run is not here: it lives in linux.yml and runs only on a manual dispatch,
+  # so it never adds a check to a pull request or to `main` (bc-obucr.13).

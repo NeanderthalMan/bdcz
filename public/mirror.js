@@ -488,7 +488,6 @@
       return `<article class="card mir-card">
         <h2>${esc(t.workspace || 'the graph')}</h2>
         <p class="subtitle">Nothing is selected on it. Tap a bead on the phone and its full text lands here.</p>
-        <div class="mir-links"><a href="/graph?ws=${encodeURIComponent(t.workspace || '')}" target="_blank" rel="noopener">Open the graph →</a></div>
       </article>`;
     }
     return `<article class="card mir-card">
@@ -1127,7 +1126,7 @@
     });
   }
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     // The chip still works and the pane still swaps — montabs.js does both. What an
     // unpaired device does not do is go and ask, which is why nothing subscribes here.
     pane.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';

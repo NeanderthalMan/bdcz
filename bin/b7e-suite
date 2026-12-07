@@ -37,6 +37,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { REPO_ROOT, acquireLock, discoverSuites, runGate, summaryLine } from '../lib/gate.js';
 import { resolveNames } from '../lib/suite.js';

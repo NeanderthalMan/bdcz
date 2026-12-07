@@ -36,7 +36,7 @@
  * the comment, the label, or the handback.
  *
  * **`--out [file]` (bc-dgx7.79) is default mode's own document, back out as the literal
- * YAML `bin/plan.js` accepts.** Found by a session audit against three *loremia* planning
+ * YAML `bin/plan.js` accepts.** Found by a session audit against three *acme* planning
  * sessions each rebuilding this by hand to revise an existing plan: `bd comments --json`
  * plus a hand-rolled fence-strip to pull the stored JSON block, then retyping group
  * prompts out of it rather than editing a file. `lib/plan.js` already has the read —
@@ -86,8 +86,10 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import YAML from 'yaml';
+import { parseBeadYaml } from '../lib/yamlforgive.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import {
@@ -340,7 +342,7 @@ if (checkMode) {
   }
   let spec;
   try {
-    spec = YAML.parse(raw);
+    spec = parseBeadYaml(raw);
   } catch (err) {
     fail(`that is not valid YAML — ${err.message.split('\n')[0]}`, 3);
   }

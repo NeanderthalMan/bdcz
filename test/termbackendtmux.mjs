@@ -28,6 +28,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { scratchTmux, sweepDeadSockets } from './helpers/tmux.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -40,7 +41,8 @@ process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 // The private server. Set before import too, so nothing in this process can ever address
 // the default one. Short, because a socket path has a ~100-byte limit.
-const SOCKET = `bct${process.pid}`;
+// test/helpers/tmux.mjs stops it on exit and removes its socket file (bc-m6srf).
+const SOCKET = scratchTmux('bct').name;
 process.env.BEADCAUSE_TMUX_SOCKET = SOCKET;
 delete process.env.TMUX;
 // The C locale, always — it is what a launchd/systemd daemon and the test gate run under,
@@ -49,7 +51,7 @@ delete process.env.TMUX;
 for (const k of Object.keys(process.env)) if (k === 'LANG' || k.startsWith('LC_')) delete process.env[k];
 
 const { BACKENDS, OPTIONAL, missingMethods, can, backendName, terminal } = await import(LIB('termbackend.js'));
-const { tmuxBackend, socketArgs, sessionName, isAbsence, tmuxBlocked, parseOpened, parseDescribed, tmuxSocket } =
+const { tmuxBackend, socketArgs, sessionName, isAbsence, tmuxBlocked, parseOpened, parseDescribed, tmuxSocket, underSystemd, scopedArgv } =
   await import(LIB('termbackend-tmux.js'));
 const { ALLOW_LAUNCH, NO_LAUNCH } = await import(LIB('launchguard.js'));
 const { namesBead } = await import(LIB('reap.js')).catch(() => ({}));
@@ -153,6 +155,27 @@ await check('what `open` and `describe` print is read back, and junk is nothing'
   assert.equal(parseDescribed(''), null);
 });
 
+await check('a scope only when this process is the systemd unit — manager systemd AND an INVOCATION_ID', () => {
+  // bc-obucr.18: a tmux server forked by beadcause.service dies with every restart.
+  assert.equal(underSystemd({ BEADCAUSE_SERVICE_MANAGER: 'systemd', INVOCATION_ID: 'abc123' }), true);
+  assert.equal(underSystemd({ BEADCAUSE_SERVICE_MANAGER: 'systemd' }), false, 'a shell on Linux is not the unit');
+  assert.equal(underSystemd({ BEADCAUSE_SERVICE_MANAGER: 'systemd', INVOCATION_ID: '  ' }), false);
+  assert.equal(underSystemd({ BEADCAUSE_SERVICE_MANAGER: 'launchd', INVOCATION_ID: 'abc123' }), false);
+});
+
+await check('the scope argv: a transient user scope, collected, then the same tmux -u <socket> argv', () => {
+  assert.deepEqual(scopedArgv(['new-session', '-d'], 'bcx'), [
+    '--user', '--scope', '--quiet', '--collect', '--', 'tmux', '-u', '-L', 'bcx', 'new-session', '-d',
+  ]);
+  assert.deepEqual(scopedArgv(['ls'], null), ['--user', '--scope', '--quiet', '--collect', '--', 'tmux', '-u', 'ls']);
+});
+
+await check('systemd-run is a literal execFile the supplier sweep can see, and says why it is not egress', async () => {
+  const { commandsIn, NOT_EGRESS } = await import(LIB('suppliers.js'));
+  assert.ok(commandsIn(read('lib/termbackend-tmux.js')).includes('systemd-run'));
+  assert.ok(NOT_EGRESS.some((x) => x.what === 'systemd-run' && x.kind === 'command'));
+});
+
 await check('a tty tmux is not showing gets its own sentence', () => {
   assert.match(tmuxBackend.notHosting('/dev/pts/9'), /\/dev\/pts\/9.*not a pane on beadcause's tmux server/);
 });
@@ -212,6 +235,74 @@ if (!tmuxPath) {
       assert.equal(b.err, null, b.stderr);
       assert.equal(raw('list-windows', '-t', '=bc-zz-race', '-F', '#{window_id}').trim().split('\n').length, 2);
       raw('kill-session', '-t', '=bc-zz-race');
+    });
+
+    // bc-obucr.18 — under systemd, new-session goes through `systemd-run --user --scope`.
+    // A stub systemd-run first on PATH logs its argv and execs what follows `--`, so the
+    // window really opens on the private server; a second stub fails like a host with no
+    // user bus, and the open must still succeed through plain tmux.
+    const underUnit = async (stub, fn) => {
+      const bin = path.join(tmp, `bin-${stub}`);
+      fs.mkdirSync(bin, { recursive: true });
+      const log = path.join(bin, 'argv.log');
+      const body =
+        stub === 'ok'
+          ? `printf '%s\\n' "$@" > '${log}'\nwhile [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n`
+          : `printf '%s\\n' "$@" > '${log}'\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n`;
+      fs.writeFileSync(path.join(bin, 'systemd-run'), `#!/bin/sh\n${body}`, { mode: 0o755 });
+      const saved = { PATH: process.env.PATH, M: process.env.BEADCAUSE_SERVICE_MANAGER, I: process.env.INVOCATION_ID };
+      process.env.PATH = `${bin}${path.delimiter}${saved.PATH}`;
+      process.env.BEADCAUSE_SERVICE_MANAGER = 'systemd';
+      process.env.INVOCATION_ID = 'zz-invocation';
+      try {
+        return await fn(() => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : null));
+      } finally {
+        process.env.PATH = saved.PATH;
+        for (const [k, v] of [['BEADCAUSE_SERVICE_MANAGER', saved.M], ['INVOCATION_ID', saved.I]]) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    };
+
+    await check('under systemd, the session-starting open goes through a transient scope', async () => {
+      await underUnit('ok', async (argv) => {
+        const r = await tmuxBackend.open({ cfg: {}, command: 'sleep 600', tabTitle: 'zz-scope', workspace: 'zz-scope' });
+        assert.equal(r.err, null, r.stderr);
+        assert.match(r.term, /^%\d+$/, 'the -P -F answer did not come back through systemd-run');
+        const got = argv();
+        assert.ok(got, 'systemd-run was never called');
+        assert.deepEqual(got.slice(0, 9), ['--user', '--scope', '--quiet', '--collect', '--', 'tmux', '-u', '-L', SOCKET]);
+        assert.equal(got[9], 'new-session');
+        assert.match(raw('list-sessions', '-F', '#{session_name}'), /^bc-zz-scope$/m);
+        // A second window in an existing session cannot start a server, so it stays plain.
+        fs.rmSync(path.join(tmp, 'bin-ok', 'argv.log'));
+        const two = await tmuxBackend.open({ cfg: {}, command: 'sleep 600', tabTitle: 'zz-scope-2', workspace: 'zz-scope' });
+        assert.equal(two.err, null, two.stderr);
+        assert.equal(argv(), null, 'new-window went through systemd-run');
+      });
+      raw('kill-session', '-t', '=bc-zz-scope');
+    });
+
+    await check('a systemd-run that fails (no user bus) falls back to plain tmux, and the window still opens', async () => {
+      await underUnit('fail', async (argv) => {
+        const r = await tmuxBackend.open({ cfg: {}, command: 'sleep 600', tabTitle: 'zz-fallback', workspace: 'zz-fallback' });
+        assert.equal(r.err, null, r.stderr);
+        assert.ok(argv(), 'systemd-run was never tried');
+        assert.match(raw('list-sessions', '-F', '#{session_name}'), /^bc-zz-fallback$/m);
+      });
+      raw('kill-session', '-t', '=bc-zz-fallback');
+    });
+
+    await check('outside a unit (no INVOCATION_ID) systemd-run is never touched', async () => {
+      await underUnit('ok', async (argv) => {
+        delete process.env.INVOCATION_ID;
+        fs.rmSync(path.join(tmp, 'bin-ok', 'argv.log'), { force: true });
+        const r = await tmuxBackend.open({ cfg: {}, command: 'sleep 600', tabTitle: 'zz-plain', workspace: 'zz-plain' });
+        assert.equal(r.err, null, r.stderr);
+        assert.equal(argv(), null);
+      });
+      raw('kill-session', '-t', '=bc-zz-plain');
     });
 
     await check('alive says yes, and ttys includes its terminal', async () => {
@@ -294,6 +385,29 @@ if (!tmuxPath) {
   });
 
   delete process.env[ALLOW_LAUNCH];
+
+  await check('a dead scratch socket is swept, a live one is left (bc-m6srf)', () => {
+    // A short dir of our own: a socket path has a ~100-byte limit, and macOS's TMPDIR is long.
+    const dir = fs.mkdtempSync('/tmp/bcsw-');
+    try {
+      const at = (n) => path.join(dir, n);
+      const tm = (n, ...a) => execFileSync('tmux', ['-S', at(n), ...a], { stdio: 'ignore' });
+      tm('bct1', 'new-session', '-d', 'sleep 60'); // live
+      tm('bct2', 'new-session', '-d', 'sleep 60');
+      tm('bct2', 'kill-server'); // dead — and tmux leaves the file, which is the bug
+      fs.writeFileSync(at('bctnot'), ''); // not a scratch name: never touched
+      assert.ok(fs.existsSync(at('bct2')), 'tmux removed its own socket — the sweep has nothing to do');
+      assert.deepEqual(sweepDeadSockets({ dir }), ['bct2']);
+      assert.ok(fs.existsSync(at('bct1')), 'a live server lost its socket');
+      assert.ok(fs.existsSync(at('bctnot')), 'the sweep reached past its own names');
+      tm('bct1', 'kill-server');
+    } finally {
+      try {
+        execFileSync('tmux', ['-S', path.join(dir, 'bct1'), 'kill-server'], { stdio: 'ignore' });
+      } catch {}
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }
 
 await cleanupTmp(tmp);

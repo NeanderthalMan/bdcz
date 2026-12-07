@@ -75,6 +75,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { buildFixture } from '../lib/fixture.js';
 

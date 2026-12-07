@@ -38,9 +38,10 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { repoRoot, fullIndex, queryTokens, search } from '../lib/which.js';
+import { repoRoot, fullIndex, pluginIndex, FALLBACK_ROOT, queryTokens, search } from '../lib/which.js';
 
 const USAGE = `usage: b7e-which [<word or phrase>] [--json] [--dir <root>]
 
@@ -53,7 +54,10 @@ why not) and its documentation section, and ranks them against what you ask.
   (no argument)       the whole index, every command, sorted by name
 
   --json             one JSON object per line instead of the printed report
-  --dir <root>        another tree's bin/ and specification`;
+  --dir <root>        another tree's bin/ and specification
+
+A checkout that declares tools of its own in .beadcause/tools.json has them indexed
+beside the b7e-* commands, with their docs sections read from its own declared docs.`;
 
 const argv = process.argv.slice(2);
 if (argv.includes('--help') || argv.includes('-h')) {
@@ -87,15 +91,21 @@ if (positional.length > 1) {
 }
 
 const ROOT = path.resolve(dirGiven || repoRoot());
-if (!fs.existsSync(path.join(ROOT, 'bin')) || !fs.existsSync(path.join(ROOT, 'package.json'))) {
-  console.error(`b7e-which: ${ROOT} does not look like this repo's checkout — no bin/ or package.json there`);
+const isCore = (root) => fs.existsSync(path.join(root, 'bin')) && fs.existsSync(path.join(root, 'package.json'));
+// bc-irzp7: a checkout that is not beadcause's may still carry tools of its own
+// (`.beadcause/tools.json`). From one, the core commands come from this file's own
+// checkout and the space's own tools are indexed beside them.
+const plugins = pluginIndex(ROOT);
+const CORE = isCore(ROOT) ? ROOT : dirGiven && !plugins.length ? null : FALLBACK_ROOT;
+if (!CORE) {
+  console.error(`b7e-which: ${ROOT} does not look like this repo's checkout — no bin/ or package.json there, and no .beadcause/tools.json`);
   process.exit(2);
 }
 
 const query = positional[0];
 let entries;
 try {
-  entries = fullIndex(ROOT);
+  entries = [...fullIndex(CORE), ...plugins];
 } catch (err) {
   console.error(`b7e-which: ${err.message}`);
   process.exit(2);
@@ -118,15 +128,21 @@ if (JSON_MODE) {
   const dim = (s) => `\x1b[2m${s}\x1b[0m`;
   const bold = (s) => `\x1b[1m${s}\x1b[0m`;
 
-  if (query == null) console.log(bold(`${results.length} b7e-* commands`));
+  if (query == null) console.log(bold(`${results.length} ${plugins.length ? 'commands, this space\'s own included' : 'b7e-* commands'}`));
   else console.log(bold(`${results.length} match${results.length === 1 ? '' : 'es'} for "${query}"`));
   console.log('');
 
   for (const r of results) {
-    console.log(bold(r.name) + (r.score ? dim(`  (score ${r.score})`) : ''));
+    console.log(bold(r.name) + (r.plugin ? dim(`  (this space's own, ${r.file})`) : '') + (r.score ? dim(`  (score ${r.score})`) : ''));
     console.log(`  ${r.question || dim('(no docblock question to read)')}`);
     for (const u of r.usage) console.log(dim(`    ${u}`));
-    const allow = r.allowlist.granted
+    const allow = r.plugin
+      ? r.allowlist.granted
+        ? 'granted to dispatch in this checkout (@grant)'
+        : r.allowlist.decided
+          ? 'NOT granted (@grant excluded)'
+          : 'NOT granted (no @grant line)'
+      : r.allowlist.granted
       ? 'on DEFAULT_TOOL_LIST'
       : r.allowlist.decided
         ? 'NOT on DEFAULT_TOOL_LIST (decided, with a comment)'

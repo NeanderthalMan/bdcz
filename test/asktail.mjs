@@ -189,7 +189,9 @@ fs.writeFileSync(
 
 /** `bin/ask.js`, run the way the brief tells a worker to run it: body on stdin. */
 const ask = (args, input) => {
-  const res = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'ask.js'), '-w', 'demo', '-t', 'Gross or net?', ...args], {
+  // `--parent`: every question is filed under an effort (bc-or3e3), and this suite is
+  // about the body, not the home — test/questionhomereal.mjs is about that.
+  const res = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'ask.js'), '-w', 'demo', '-t', 'Gross or net?', '--parent', 'zz-effort', ...args], {
     input,
     encoding: 'utf8',
     env: { ...process.env, HOME: tmp, BEADCAUSE_CONFIG_DIR: process.env.BEADCAUSE_CONFIG_DIR },

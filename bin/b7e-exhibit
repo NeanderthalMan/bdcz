@@ -4,12 +4,12 @@
  * path checked the way the phone will read it — or audit what a card already links, and
  * write nothing.
  *
- *     b7e-exhibit -w delmar -b dv-abc --doc <home>/code/delmar/ai-context/audits/X.md
- *     b7e-exhibit -w delmar -b dv-abc --doc /abs/X.md --label "the audit behind this card"
- *     b7e-exhibit -w delmar -b dv-abc --image /abs/palette.png --link "PR #268"=https://github.com/…
- *     b7e-exhibit -w delmar -b dv-abc --check              one card's exhibits, writes nothing
- *     b7e-exhibit -w delmar --check                        every open card in the workspace
- *     b7e-exhibit -w delmar -b dv-abc --doc /abs/X.md --dry-run --json
+ *     b7e-exhibit -w acme -b ac-abc --doc <home>/code/acme/ai-context/audits/X.md
+ *     b7e-exhibit -w acme -b ac-abc --doc /abs/X.md --label "the audit behind this card"
+ *     b7e-exhibit -w acme -b ac-abc --image /abs/palette.png --link "PR #268"=https://github.com/…
+ *     b7e-exhibit -w acme -b ac-abc --check              one card's exhibits, writes nothing
+ *     b7e-exhibit -w acme --check                        every open card in the workspace
+ *     b7e-exhibit -w acme -b ac-abc --doc /abs/X.md --dry-run --json
  *
  * `bc-dgx7.166`, from a session audit of four sessions — `dv-gr6.131`, `dv-gr6.36`,
  * `dv-gr6.13`, `dv-5eu.70` — that each linked an exhibit on a card by hand, four different
@@ -68,6 +68,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';

@@ -176,6 +176,18 @@ exit 0
 `;
 
 /**
+ * `swiftc`, for the menu bar icon (bc-rme1a): logs its argv and writes the `-o` file, so
+ * no case here really compiles — a real build is seconds per run, and Linux CI has no
+ * swiftc at all. BEADCAUSE_TEST_SWIFTC_FAIL makes it fail the way a broken source would.
+ */
+const SWIFTC_SHIM = `#!/bin/bash
+printf '%s\\n' "$*" >> "$BEADCAUSE_TEST_LOGDIR/swiftc.log"
+[ -n "\${BEADCAUSE_TEST_SWIFTC_FAIL:-}" ] && { echo "error: nope" >&2; exit 1; }
+while [ $# -gt 0 ]; do [ "$1" = -o ] && { : > "$2"; chmod +x "$2"; }; shift; done
+exit 0
+`;
+
+/**
  * `brew`, present only in a run that asks for it. It logs its argv and makes what it was
  * asked to install actually appear — a shim on PATH, an app bundle in the fake
  * Applications folder, the Tailscale binary where BEADCAUSE_TAILSCALE points — so the
@@ -212,7 +224,7 @@ bin="$(dirname "$0")"
 for p in "$@"; do
   case "$p" in
     nodejs) printf '#!/bin/bash\\nexec "$BEADCAUSE_TEST_REAL_NODE" "$@"\\n' > "$bin/node"; chmod +x "$bin/node" ;;
-    gh|jq|tmux|git|curl|expect|npm) printf '#!/bin/bash\\nexit 0\\n' > "$bin/$p"; chmod +x "$bin/$p" ;;
+    gh|jq|tmux|git|curl|expect|npm|zsh) printf '#!/bin/bash\\nexit 0\\n' > "$bin/$p"; chmod +x "$bin/$p" ;;
   esac
 done
 exit 0
@@ -235,26 +247,32 @@ const APT = { 'apt-get': APT_GET_SHIM, 'apt-cache': APT_CACHE_SHIM, sudo: SUDO_S
  * removes it with null — which is how a dependency is made missing. `apps` is what the
  * fake Applications folder holds.
  */
-// A system PATH with no tmux on it. A host with a real /usr/bin/tmux (every Linux CI runner)
-// cannot pose "tmux is not installed" by leaving a shim out, so this is a directory of
-// symlinks to everything in /usr/bin and /bin except tmux. Built once, on first use.
-let TMUXLESS = null;
-function tmuxlessSystem() {
-  if (TMUXLESS) return TMUXLESS;
-  const dir = path.join(tmp, 'system-without-tmux');
+// A system PATH with some commands taken off it. A shim left out (`shims: { gh: null }`)
+// only poses "gh is not installed" on a host that has no gh of its own: the PATH below
+// falls through to /usr/bin, and a Linux box with a real /usr/bin/gh, /usr/bin/node or
+// /usr/bin/tmux (the gate host since the Linux switchover, and every CI runner) answers
+// for it — so "install what is missing" saw nothing missing. So this is a directory of
+// symlinks to everything in /usr/bin and /bin except the named commands. One per set of
+// names, built on first use.
+const SYSTEM_WITHOUT = new Map();
+function systemWithout(names) {
+  const key = [...names].sort().join(',');
+  if (SYSTEM_WITHOUT.has(key)) return SYSTEM_WITHOUT.get(key);
+  const dir = path.join(tmp, `system-without-${SYSTEM_WITHOUT.size}`);
   fs.mkdirSync(dir, { recursive: true });
   for (const src of ['/usr/bin', '/bin']) {
-    let names = [];
-    try { names = fs.readdirSync(src); } catch { continue; }
-    for (const n of names) {
-      if (n === 'tmux') continue;
+    let entries = [];
+    try { entries = fs.readdirSync(src); } catch { continue; }
+    for (const n of entries) {
+      if (names.has(n)) continue;
       try { fs.symlinkSync(path.join(src, n), path.join(dir, n)); } catch { /* first one wins */ }
     }
   }
-  return (TMUXLESS = dir);
+  SYSTEM_WITHOUT.set(key, dir);
+  return dir;
 }
 
-function run(name, { args = [], env = {}, previousPlist = null, previousUnit = null, brew = false, shims = {}, apps = ['iTerm.app'], claudeSettings = null, hideTmux = false } = {}) {
+function run(name, { args = [], env = {}, previousPlist = null, previousUnit = null, brew = false, shims = {}, apps = ['iTerm.app'], claudeSettings = null, hideTmux = false, homeFiles = {} } = {}) {
   const dir = path.join(tmp, name);
   const home = path.join(dir, 'home');
   const bin = path.join(dir, 'bin');
@@ -274,6 +292,9 @@ function run(name, { args = [], env = {}, previousPlist = null, previousUnit = n
     gh: NOOP_SHIM,
     claude: NOOP_SHIM,
     tailscale: NOOP_SHIM,
+    // The zsh every agent launch runs, by the path BEADCAUSE_ZSH names (bc-obucr.9).
+    zsh: NOOP_SHIM,
+    swiftc: SWIFTC_SHIM,
     ...(brew ? { brew: BREW_SHIM } : {}),
     ...shims,
   };
@@ -292,11 +313,18 @@ function run(name, { args = [], env = {}, previousPlist = null, previousUnit = n
     fs.writeFileSync(unit, previousUnit);
   }
 
+  for (const [rel, text] of Object.entries(homeFiles)) fs.writeFileSync(path.join(home, rel), text);
+
   const claudeSettingsPath = path.join(home, '.claude', 'settings.json');
   if (claudeSettings !== null) {
     fs.mkdirSync(path.dirname(claudeSettingsPath), { recursive: true });
     fs.writeFileSync(claudeSettingsPath, claudeSettings);
   }
+
+  // A shim removed with null is a command this case says is not installed, so the host's
+  // own copy must not answer for it either; hideTmux is the same for a tmux no shim named.
+  const hidden = new Set(Object.entries(bodies).filter(([, b]) => b === null).map(([f]) => f));
+  if (hideTmux) hidden.add('tmux');
 
   let status;
   // spawnSync rather than execFileSync, for one reason: `execFileSync` hands back stdout
@@ -314,7 +342,7 @@ function run(name, { args = [], env = {}, previousPlist = null, previousUnit = n
       // the decision under test reads, and this suite runs in both.
       HOME: home,
       TMPDIR: dir,
-      PATH: hideTmux ? `${bin}:${tmuxlessSystem()}` : `${bin}:/usr/bin:/bin`,
+      PATH: hidden.size ? `${bin}:${systemWithout(hidden)}` : `${bin}:/usr/bin:/bin`,
       BEADCAUSE_TEST_LOGDIR: logs,
       BEADCAUSE_TEST_LOADED: path.join(ROOT, 'bin', 'router.js'),
       BEADCAUSE_TEST_REAL_NODE: process.execPath,
@@ -324,6 +352,8 @@ function run(name, { args = [], env = {}, previousPlist = null, previousUnit = n
       BEADCAUSE_BREW_SEARCH: '',
       BEADCAUSE_APP_DIRS: appsDir,
       BEADCAUSE_TAILSCALE: path.join(bin, 'tailscale'),
+      // In place of /bin/zsh, which every Mac has: the shim above, or nothing when a case removes it.
+      BEADCAUSE_ZSH: path.join(bin, 'zsh'),
       // The launchd path is the default under test, so pin it: off a Mac the installer
       // would otherwise pick systemd from `uname`. A case that wants systemd passes it.
       BEADCAUSE_SERVICE_MANAGER: 'launchd',
@@ -341,6 +371,8 @@ function run(name, { args = [], env = {}, previousPlist = null, previousUnit = n
     rejectedText: fs.existsSync(`${plist}.rejected`) ? fs.readFileSync(`${plist}.rejected`, 'utf8') : null,
     node: read('node.log'),
     launchctl: read('launchctl.log').trim().split('\n').filter(Boolean),
+    swiftc: read('swiftc.log').trim().split('\n').filter(Boolean),
+    home,
     systemctl: read('systemctl.log').trim().split('\n').filter(Boolean),
     loginctl: read('loginctl.log').trim().split('\n').filter(Boolean),
     unit,
@@ -519,6 +551,21 @@ console.log('\nthe phone');
 }
 
 {
+  // bc-obucr.10: Tailscale's Linux package puts the CLI at /usr/bin/tailscale, which the
+  // installer used to miss. BEADCAUSE_TAILSCALE_ROOT stands in for / so the real
+  // /usr/bin is never touched.
+  const base = { BEADCAUSE_SERVICE_MANAGER: 'systemd', BEADCAUSE_TAILSCALE: '' };
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-tsroot-'));
+  const missing = run('phone-ts-missing', { args: ['--phone', '-n'], env: { ...base, BEADCAUSE_TAILSCALE_ROOT: root }, shims: { tailscale: null } });
+  check('Linux --phone with no tailscale anywhere still warns', /Tailscale not found/.test(missing.out), missing.out);
+  fs.mkdirSync(path.join(root, 'usr', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'usr', 'bin', 'tailscale'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
+  const found = run('phone-ts-usrbin', { args: ['--phone', '-n'], env: { ...base, BEADCAUSE_TAILSCALE_ROOT: root }, shims: { tailscale: null } });
+  check('a tailscale at /usr/bin/tailscale counts as installed', !/Tailscale not found/.test(found.out), found.out);
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+{
   const r = run('phone-noip', { args: ['--phone', '-n'] });
   check('--phone before Tailscale is signed in says to sign in and re-run', /sign in, then re-run with --phone/.test(r.out), r.out);
   check('and still finishes', r.status === 0, `exit ${r.status}\n${r.out}`);
@@ -592,6 +639,42 @@ console.log('\nloading the service');
   check('the plist names bin/router.js in this checkout', r.plistText?.includes(`${ROOT}/bin/router.js`), String(r.plistText).slice(0, 200));
   check('nothing was rejected', r.rejectedText === null);
   check('and the whole thing exits 0', r.status === 0, `exit ${r.status}\n${r.out}`);
+}
+
+console.log('\nthe menu bar icon');
+
+{
+  const r = run('tray', { args: ['-n'] });
+  const plist = path.join(r.home, 'Library', 'LaunchAgents', `${LABEL}.tray.plist`);
+  const text = fs.existsSync(plist) ? fs.readFileSync(plist, 'utf8') : '';
+  const exe = path.join(r.home, 'Library', 'Application Support', 'beadcause', 'Beadcause.app', 'Contents', 'MacOS', 'beadcause-tray');
+  check('it compiles macos/BeadcauseTray.swift', r.swiftc.some((l) => l.includes(`${ROOT}/macos/BeadcauseTray.swift`)), r.swiftc.join('\n'));
+  check('into an app bundle in Application Support', fs.existsSync(exe), r.out);
+  check('which is LSUIElement, so it has no Dock icon', /LSUIElement<\/key>\s*<true\/>/.test(fs.readFileSync(path.join(exe, '..', '..', 'Info.plist'), 'utf8')));
+  check('the tray agent runs scripts/tray.sh run, which keeps the build current', text.includes(`<string>${ROOT}/scripts/tray.sh</string>`) && text.includes('<string>run</string>'), text.slice(0, 600));
+  check('Quit stays quit: KeepAlive only on an unsuccessful exit', /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>/.test(text), text);
+  check('it knows the checkout and node, for Start / Stop / Restart', text.includes(`<string>${ROOT}</string>`) && text.includes('BEADCAUSE_NODE'), text);
+  check('and it is loaded', r.launchctl.some((l) => l.startsWith(`bootstrap gui/${UID} `) && l.endsWith(`${LABEL}.tray.plist`)), r.launchctl.join('\n'));
+  check('the install still exits 0', r.status === 0, `exit ${r.status}\n${r.out}`);
+}
+
+{
+  const r = run('tray-fails', { args: ['-n'], env: { BEADCAUSE_TEST_SWIFTC_FAIL: '1' } });
+  check('a compile that fails is a warning, not a failed install', r.status === 0 && /did not compile/.test(r.out), `exit ${r.status}\n${r.out}`);
+  check('and loads no tray agent', !r.launchctl.some((l) => l.includes(`${LABEL}.tray.plist`)), r.launchctl.join('\n'));
+}
+
+{
+  const r = run('tray-noswiftc', { args: ['-n'], shims: { swiftc: null } });
+  check('no swiftc: says how to get it and carries on', r.status === 0 && /xcode-select --install/.test(r.out), `exit ${r.status}\n${r.out}`);
+}
+
+{
+  const old = '<plist><dict><key>Label</key><string>old tray</string></dict></plist>';
+  const r = run('tray-off', { args: ['-n', '--no-tray'], homeFiles: { [`Library/LaunchAgents/${LABEL}.tray.plist`]: old } });
+  check('--no-tray builds nothing', r.swiftc.length === 0, r.swiftc.join('\n'));
+  check('and takes away the icon a previous run installed', !fs.existsSync(path.join(r.home, 'Library', 'LaunchAgents', `${LABEL}.tray.plist`))
+    && r.launchctl.includes(`bootout gui/${UID}/${LABEL}.tray`), r.launchctl.join('\n'));
 }
 
 {
@@ -731,6 +814,30 @@ console.log('apt');
   const r = run('apt-off', { args: ['-n', '--no-deps'], env: SYSTEMD, shims: { ...APT, tmux: null, gh: null }, hideTmux: true });
   check('--no-deps never runs apt', r.apt.length === 0 && r.sudo.length === 0, r.apt.join('\n'));
   check('but still names what is missing', /tmux not found/.test(r.out), r.out);
+}
+
+// zsh (bc-obucr.9): every launch is /bin/zsh -lic, and a stock Ubuntu server has no zsh.
+{
+  const r = run('apt-zsh', { args: ['-n'], env: SYSTEMD, shims: { ...APT, zsh: null } });
+  check('apt installs zsh when it is missing', r.apt.includes('install -y zsh'), r.apt.join('\n'));
+  check('and a fresh home gets a one-comment .zshrc', /^# Created by beadcause/.test(fs.readFileSync(path.join(r.home, '.zshrc'), 'utf8')), r.out);
+  check('and the run finishes', r.status === 0, `exit ${r.status}\n${r.out}`);
+}
+
+{
+  const r = run('apt-zsh-nosudo', { args: ['-n'], env: { ...SYSTEMD, BEADCAUSE_TEST_NO_SUDO: '1' }, shims: { ...APT, zsh: null } });
+  check('without sudo a missing zsh says sessions cannot start', r.status === 0 && /every agent session is started through it/.test(r.out) && /sudo apt-get install -y zsh/.test(r.out), `exit ${r.status}\n${r.out}`);
+  check('and writes no .zshrc for a zsh that is not there', !fs.existsSync(path.join(r.home, '.zshrc')), r.out);
+}
+
+{
+  const r = run('apt-zsh-configured', { args: ['-n'], env: SYSTEMD, shims: APT, homeFiles: { '.zprofile': 'export X=1\n' } });
+  check('a home with any zsh startup file is left alone', !fs.existsSync(path.join(r.home, '.zshrc')) && !r.apt.includes('install -y zsh'), r.out);
+}
+
+{
+  const r = run('launchd-zsh', { args: ['-n'] });
+  check('the Mac path never writes a .zshrc', !fs.existsSync(path.join(r.home, '.zshrc')), r.out);
 }
 
 {

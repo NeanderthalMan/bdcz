@@ -491,7 +491,7 @@ try {
     armedOpen.draft === DRAFT ? 'the draft survived' : `the box now says "${String(armedOpen.draft).slice(0, 40)}"`
   );
   // Shut it the way a thumb would: a tap somewhere that is not the panel.
-  await evalJs(s, `document.querySelector('.card-foot .q').click()`);
+  await evalJs(s, `document.querySelector('.card.open .card-head .q').click()`);
   await sleep(250);
   await shoot(s, 'armed');
   const armedShut = await evalJs(s, BOX);

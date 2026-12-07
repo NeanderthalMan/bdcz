@@ -438,15 +438,18 @@ await check('the pane names the repo and prints the error', () => {
   assert.match(pane, /t\.error/, 'and says what went wrong');
 });
 
-await check('the picker draws no count at all, so there is no zero left to qualify', () => {
-  // This used to assert the opposite half — that `tail(n, unknown)` marked a count taken
-  // over a sweep with a hole in it. bc-ka5y.1 removed every number the picker drew, and
-  // with them the ⚠: a control that says only *where you are* cannot report a total it
-  // could not read. The banner above the list is still the place a failed sweep is said
-  // out loud, which is what the checks above this one hold.
-  assert.doesNotMatch(BAR, /data\.trouble/, 'the picker adopts trouble again');
-  assert.doesNotMatch(BAR, /const tail = /, 'the `· N` tail is back on the dropdown rows');
-  assert.doesNotMatch(BAR, /⚠/, 'the picker draws a ⚠ again, over a number it no longer has');
+await check('the picker qualifies a count taken over a sweep with a hole in it', () => {
+  // bc-ka5y.1 removed every number the picker drew, and with them the ⚠ that marked a
+  // total it could not fully read. bc-ce19i put an `(N)` back, counted by the inbox from
+  // its own rows — so a repo whose sweep failed has none, and an unqualified `(0)` there
+  // would say "nothing waiting" about a repo nobody could read. It says `(N?)` instead,
+  // on the repo and on every total that includes it. The banner above the list is still
+  // where a failed sweep is said out loud, which is what the checks above this one hold.
+  assert.doesNotMatch(BAR, /data\.trouble/, 'the picker adopts trouble through adopt() again');
+  assert.match(BAR, /state\.counts\.unknown/, 'the picker no longer reads which repos failed');
+  assert.match(BAR, /unsure \? '\?' : ''/, 'a count over a failed sweep is no longer marked');
+  assert.doesNotMatch(BAR, /⚠/, 'the picker draws a ⚠ again');
+  assert.match(APP, /state\.trouble \|\| \[\]\)\.map\(\(t\) => t\?\.workspace\)/, 'the inbox does not hand the picker its failed repos');
 });
 
 await check('what the pane draws has a rule, in both themes', () => {

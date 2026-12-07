@@ -397,6 +397,9 @@ try {
     // Long enough for this page's own request to have come back and been kept, and for
     // the background warm behind it to have finished filling everything else.
     await sleep(WARMED_MS);
+    // What the first visit left on the disk for the board (bc-1kwl.17): the monitor sweeps
+    // /api/prs for its Ship strip, and that sweep is kept or thrown away.
+    const prsHeld = await evalJs(`localStorage.getItem('beadcause.warm:/api/prs') !== null`);
 
     /* And now the close. Everything session-scoped goes; the disk does not. The
        in-memory half goes with the document on the navigation.
@@ -429,7 +432,7 @@ try {
     // Let the reopen settle the same way, so the background warm has had its turn before
     // anything is read off the counter.
     await sleep(WARMED_MS);
-    reopens.push({ view, before, after: { ...counts } });
+    reopens.push({ view, before, after: { ...counts }, prsHeld });
   }
 
   /* 4-6. what each reopen went and asked for behind the paint.
@@ -468,6 +471,11 @@ try {
     'the monitor reopens on one board sweep — the Ship strip it draws, not a second copy of what it holds',
     spentBy('/monitor', 'prs') === 1 && spentBy('/monitor', 'unendorsed') === 0,
     `${spentBy('/monitor', 'prs')} /api/prs, ${spentBy('/monitor', 'unendorsed')} /api/unendorsed`
+  );
+  check(
+    'a visit to the monitor leaves /api/prs held, so the board arrives on the sweep the Ship strip already paid for',
+    reopens.find((x) => x.view.url === '/monitor').prsHeld === true,
+    `held after the monitor's first visit: ${reopens.find((x) => x.view.url === '/monitor').prsHeld}`
   );
   check(
     'and the board itself reopens on the one sweep it has always run behind its own first frame',

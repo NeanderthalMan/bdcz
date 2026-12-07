@@ -15,12 +15,14 @@
  *
  * public/report.js files a sev2 P0 for any status `>= 500`, so the route answers 200
  * with an empty graph and a sentence in `unavailable` instead, and public/graph.js
- * draws that sentence rather than "Nothing open here".
+ * draws that sentence rather than "Nothing to draw" (it said "Nothing open here" while
+ * the graph could still be a whole workspace).
  *
- * Driven over real HTTP against `createApp`, for both forms of the route: `?id=` (a
- * direct `bd graph --html <id>`, which is the one that timed out) and the whole
- * workspace (through lib/graph.js's cached `workspaceGraph`, cold here). A `bd` that
- * failed for any other reason must still not become a 200.
+ * Driven over real HTTP against `createApp`, for a cold read and a `refresh=1` read of
+ * the route. Since bc-1kwl.40 both go through lib/graph.js's cached `workspaceGraph` —
+ * the per-bead form used to be its own `bd graph --html <id>`, which is the one that
+ * timed out above — so a sweep that times out has to land on the same 200 either way.
+ * A `bd` that failed for any other reason must still not become a 200.
  *
  * No tracker, and nothing here opens a window.
  */
@@ -110,7 +112,7 @@ app.bd.listStatus = async () => [];
 
 for (const [label, pathname] of [
   ['one bead', '/api/graph?workspace=demo&id=bc-demo1'],
-  ['the whole workspace', '/api/graph?workspace=demo&refresh=1'],
+  ['one bead, asked to refresh', '/api/graph?workspace=demo&id=bc-demo1&refresh=1'],
 ]) {
   console.log(`\n${label}, against a tracker that did not answer\n`);
   app.bd.graphHtml = async () => {
@@ -157,7 +159,7 @@ check(
     const empty = page.indexOf('if (!data.nodes.length)');
     assert.ok(u > 0 && empty > u, 'draw() does not check `unavailable` before the empty-graph branch');
   },
-  'draw() paints `unavailable` before it can say "Nothing open here"'
+  'draw() paints `unavailable` before it can say "Nothing to draw"'
 );
 
 for (const s of servers) s.close();

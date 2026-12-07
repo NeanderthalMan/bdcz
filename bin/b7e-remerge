@@ -3,9 +3,9 @@
  * `b7e-remerge` — re-queue a stale merge card: is its conflict gone, where is the branch,
  * and what is the delivery call.
  *
- *     b7e-remerge -w loremia lm-5i2.200
- *     b7e-remerge -w loremia lm-5i2.200 --merge --worktree /abs/path/to/worktree
- *     b7e-remerge -w loremia lm-5i2.200 --json
+ *     b7e-remerge -w acme lm-5i2.200
+ *     b7e-remerge -w acme lm-5i2.200 --merge --worktree /abs/path/to/worktree
+ *     b7e-remerge -w acme lm-5i2.200 --json
  *
  * bc-dgx7.191: four sessions opened on a stalled `Merge #N — …` card and each rebuilt this
  * by hand. See lib/remerge.js for the rule; the branch facts are lib/prbranch.js's.
@@ -20,6 +20,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';

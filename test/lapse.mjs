@@ -67,6 +67,8 @@ const {
   touchedAt,
   lapsable,
   onlyHeld,
+  ownedHold,
+  isControlReview,
   supersedeLapsable,
   askedAt,
   lapseReason,
@@ -128,6 +130,13 @@ if (args[0] === 'close') {
   if (w.refuse && w.refuse[args[1]]) die('Error: cannot close ' + args[1] + ': ' + w.refuse[args[1]]);
   issue.status = 'closed';
   issue.close_reason = flag('--reason') || '';
+  save();
+  process.exit(0);
+}
+if (args[0] === 'label' && args[1] === 'remove') {
+  const issue = w.issues[args[2]];
+  if (!issue) die('Error: no issue found matching "' + args[2] + '"');
+  issue.labels = (issue.labels || []).filter((l) => l !== args[3]);
   save();
   process.exit(0);
 }
@@ -200,6 +209,10 @@ const reset = () => {
           'zz-container': held('zz-container', 40, { labels: [UNENDORSED, 'container'] }),
           'zz-asked': held('zz-asked', 40, { labels: [UNENDORSED, 'human'] }),
           'zz-working': held('zz-working', 40, { status: 'in_progress' }),
+          // Held *and* owned — the shape of the eight cl- beads that lapsed on 2026-11-19
+          // with live JIRA tickets. An owner is an endorsement: endorsed, never lapsed.
+          'zz-owned': held('zz-owned', 40, { labels: [UNENDORSED, 'owner:carol@example.com'] }),
+          'zz-owned-ship': held('zz-owned-ship', 40, { labels: [UNENDORSED, 'ship', 'owner:carol@example.com'] }),
           // Open in bd's eyes and unclosable in bd's eyes: the gate has to be asked
           // before a word is written, or this bead collects one identical comment per
           // sweep for ever, since the candidate set is rebuilt from scratch every time.
@@ -425,7 +438,8 @@ await check('a second sweep after a capped one takes the next slice', async () =
 
 await check('a threshold nothing has reached closes nothing and says nothing', async () => {
   reset();
-  const result = await sweep({ days: 3650, supersedeDays: 3650 });
+  // endorseOwned off: an owned hold is endorsed whatever the clock says, and that has its own check.
+  const result = await sweep({ days: 3650, supersedeDays: 3650, endorseOwned: false });
   assert.equal(result.ok, true);
   assert.equal(result.lapsed.length, 0);
   assert.equal(describeLapsed(result), '');
@@ -518,11 +532,59 @@ await check('the sweep is actually called from the tick, not merely defined', ()
   assert.match(ADVOCATE_SRC, /if \(o\.lapseBacklog === false \|\| OBSERVING\) return;/, 'an observer never closes another tracker’s beads');
 });
 
+await check('a dated control review never lapses (bc-xl7n.240)', () => {
+  const base = { id: 'x', status: 'open', labels: [UNENDORSED], updated_at: daysAgo(90) };
+  assert.equal(lapsable(base, { now: NOW }), true, 'control: an ordinary 90-day hold lapses');
+  const byTitle = { ...base, title: 'Access review due 2026-11-13 — read the register' };
+  const byLabel = { ...base, labels: [UNENDORSED, 'control-review'] };
+  for (const r of [byTitle, byLabel]) {
+    assert.equal(isControlReview(r), true);
+    assert.equal(onlyHeld(r), false);
+    assert.equal(lapsable(r, { now: NOW }), false);
+  }
+  assert.equal(isControlReview({ ...base, title: 'Review the lapse sweep' }), false);
+});
+
 await check('lastLapseAt survives a restart — the cap is meaningless if the clock resets', () => {
   // Both halves of the whitelist, asserted on the source: persist() and record() are
   // hand-listed, and a field in one and not the other dies silently at the next boot.
   assert.match(ADVOCATE_SRC, /lastLapseAt: prev\.lastLapseAt \|\| null/, 'record() restores it');
   assert.match(ADVOCATE_SRC, /lastLapseAt: a\.lastLapseAt,/, 'persist() writes it');
+});
+
+await check('an owned hold is endorsed by the sweep, never lapsed (2026-11-19)', async () => {
+  reset();
+  const owned = beadOf('zz-owned');
+  assert.equal(onlyHeld(owned), false, 'an owned hold is not a lapse candidate');
+  assert.equal(lapsable(owned, { now: NOW }), false);
+  assert.equal(ownedHold(owned), true);
+  assert.equal(ownedHold(beadOf('zz-owned-ship')), false, 'a ship bead’s marker is doing another job');
+  assert.equal(ownedHold(beadOf('zz-old1')), false, 'an unowned hold is the lapse’s business');
+  const result = await sweep({ max: 1000 });
+  assert.deepEqual(result.endorsed.map((e) => e.id), ['zz-owned']);
+  assert.equal(statusOf('zz-owned'), 'open', 'not closed');
+  assert.ok(!beadOf('zz-owned').labels.includes(UNENDORSED), 'the hold is off');
+  assert.ok(beadOf('zz-owned').labels.includes('owner:carol@example.com'), 'the owner stays');
+  assert.ok(beadOf('zz-owned-ship').labels.includes(UNENDORSED), 'the ship bead keeps its marker');
+  assert.ok(!result.lapsed.some((l) => l.id === 'zz-owned'));
+  assert.match(describeLapsed(result), /^endorsed 1 owned hold — zz-owned; lapsed /);
+});
+
+await check('endorseOwned: false leaves an owned hold alone, and still never lapses it', async () => {
+  reset();
+  const result = await sweep({ max: 1000, endorseOwned: false });
+  assert.deepEqual(result.endorsed, []);
+  assert.equal(statusOf('zz-owned'), 'open');
+  assert.ok(beadOf('zz-owned').labels.includes(UNENDORSED));
+});
+
+await check('the owner doors endorse through the route, and Bd.create stamps no held bead', () => {
+  const SERVER = fs.readFileSync(LIB('server.js'), 'utf8');
+  assert.match(SERVER, /async function endorseOwned\(ws, issue\) \{\n\s+if \(!isUnendorsed\(issue\)\) return false;\n\s+const out = await applyVerdict\(bd, ws, \{ verdict: 'endorse'/);
+  assert.match(SERVER, /const endorsed = owners\.length \? await endorseOwned\(ws, issue\) : false;/, '/api/bead/owner');
+  assert.match(SERVER, /\n\s+await endorseOwned\(ws, issue\);\n\s+\}\n\s+row\.owned = true;/, 'the add dialog’s own');
+  const BD = fs.readFileSync(LIB('bd.js'), 'utf8');
+  assert.match(BD, /const ownable = \(isP0\(\{ priority \}\) \|\| isEpic\(\{ type \}\)\) && !labels\.includes\(UNENDORSED\);/);
 });
 
 reset();

@@ -6,7 +6,7 @@
  *     node test/wholejob.mjs
  *
  * bc-jvt0.4. A childless epic had two rules pointed at it that gave opposite answers. The
- * Epic Advocate's brief said *"planning it is the whole job this time"* — decompose it,
+ * Effort Advocate's brief said *"planning it is the whole job this time"* — decompose it,
  * whatever it says — and `heldByChildren` in lib/advocate.js deliberately left a leaf epic
  * workable, so the queue dispatched it as an ordinary ready bead on the first tick it saw
  * it. Whichever got there first decided, and on every tick that is the queue: the one agent
@@ -17,7 +17,7 @@
  * epic that is one job has none — but "has anybody decided yet". Three suites hold the
  * three halves of that, and this is the document half:
  *
- *   - **the brief** — test/epicadvocate.mjs, one case per answer.
+ *   - **the brief** — test/effortadvocate.mjs, one case per answer.
  *   - **the hold** — test/epicqueue.mjs, `heldByChildren` check 4.
  *   - **the document and its door** — here: what `validateWhole` refuses, what a comment
  *     carries, and what `bin/plan.js` actually writes when it takes the second answer.

@@ -219,7 +219,7 @@
        * request to the merge queue, which merges it a minute or two later once its gates
        * pass — so a button still saying *Merge* would be a button that looks broken for
        * as long as the queue's cached read takes to notice. That lag is what made Adam
-       * press it three times on loremia #55.
+       * press it three times on acme #55.
        */
       buttons.push(
         `<button class="board-btn merge${armed ? ' armed' : ''}" data-act="merge" data-key="${esc(p.key)}">${
@@ -339,14 +339,14 @@
   const inSpace = (r) => window.beadcause?.space?.matches?.(r.workspace) ?? true;
 
   /* How a card, a row and a deploy record all say *which repo* — `beadcause`, or
-     `northwind/atrium-service`. Every one of them carries `key` since bc-l853.6, and the
+     `globex/atrium-service`. Every one of them carries `key` since bc-l853.6, and the
      fallback is not defensive padding: this page is served to a phone that may have the
      previous bundle cached, and a board keyed on `undefined` would collapse forty cards
      into one. See `repoKey` in lib/repos.js.
 
-     `whereOf` is the readable half — `northwind · atrium-service`, the workspace alone
+     `whereOf` is the readable half — `globex · atrium-service`, the workspace alone
      where it is the one repo it has always been (`whereLanded`). A hint that said
-     "Ship deploys northwind" over a card about one service would name the wrong thing. */
+     "Ship deploys globex" over a card about one service would name the wrong thing. */
   const keyOf = (x) => x?.key || x?.repoKey || x?.workspace || '';
   const whereOf = (x) => (x?.repoName ? `${x.workspace} · ${x.repoName}` : x?.workspace || keyOf(x));
 
@@ -387,7 +387,7 @@
   function releaseHtml(c) {
     const r = c.release;
     if (!r?.count) return '';
-    /* The repo's key and never its workspace: a Northwind workspace draws one card per
+    /* The repo's key and never its workspace: a Globex workspace draws one card per
        approved repo, and two of them arming the same button would be one tap shipping the
        wrong service. For every workspace that is one repo the two strings are identical. */
     const armed = isArmed(keyOf(c), 'release');
@@ -992,7 +992,7 @@
     load();
   }
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
   } else {
     /* Nothing is asked for until the PRs chip is up, and asking again when you come back

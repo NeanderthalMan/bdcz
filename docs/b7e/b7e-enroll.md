@@ -78,3 +78,14 @@ Exit code is a linter's: `0` when nothing is owed, `1` when something is. Read-o
 construction in the same sense `b7e-def`/`b7e-owes`/`b7e-affected` are — it only ever
 calls `fs.readdirSync`/`readFileSync`/`statSync` over the files above and prints what
 it found — which is what put `Bash(b7e-enroll:*)` on `DEFAULT_TOOL_LIST` beside them.
+
+**A bead-space's own tools (`bc-irzp7.2`).** Run from a checkout whose `.beadcause/tools.json`
+declares a namespace, `b7e-enroll <ns>-<tool>` — or with no argument, every tool in the
+declared `dir` — judges the tool against *that* repo and never reads beadcause's registries.
+It owes four things: its own executable file in the declared `dir`, a `@grant` line in its
+header (the same declaration `b7e-*` tools carry), a suite under the space's
+`.beadcause/checks.json` (some file the checks expand to must name the tool), and a `### `
+section naming it, backtick-quoted, in the manifest's declared `docs`. It owes no
+`package.json` bin entry, no `docs/b7e/<name>.md` and nothing under `test/`. Names outside the
+declared namespace are not judged against the space, and a manifest with problems is reported.
+`test/plugintoolsenroll.mjs` drives all of it over a made-up namespace.

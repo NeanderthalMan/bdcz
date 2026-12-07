@@ -231,7 +231,7 @@ await check('PRs is still reachable, and the board’s three paths still light a
   // the board is Work's Stage filter, with its three paths lighting Work through `views`.
   const row = read('public/viewbar.js');
   assert.match(row, /id: 'home',[^\n]*kinds: \['question', 'pr'\]/, 'nothing on the row is lit under the PRs narrowing');
-  assert.match(row, /id: 'epics',[^\n]*views: \['advocates', 'releases'\]/, 'the board’s paths light no pill');
+  assert.match(row, /id: 'epics',[^\n]*views: \['advocates', 'releases'/, 'the board’s paths light no pill');
   assert.match(read('public/inboxfilter.js'), /const STAGES = \[/, 'Work has no Stage filter to list the pull requests');
   assert.match(
     read('public/hashroute.js'),

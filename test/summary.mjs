@@ -229,8 +229,12 @@ try {
   });
 
   await check('adds no bd call to the poll', () => {
-    const before = calls();
-    assert.equal(before.length, WS.length, `the sweep is one call per workspace, got ${before.length}`);
+    // `bd export` is the ancestry index (lib/bd.js), warmed in the background and cached
+    // whenever the first request reaches it. It is not the poll's sweep, and whether it
+    // has fired by the time this reads the log is a race — under load it lands here,
+    // when idle it lands later. What the poll must not do is add anything else.
+    const before = calls().filter((c) => c.args[0] !== 'export');
+    assert.equal(before.length, WS.length, `the sweep is one call per workspace, got ${before.length}: ${JSON.stringify(before.map((c) => c.args.slice(0, 2)))}`);
     assert.ok(
       before.every((c) => c.args[0] === 'human' && c.args[1] === 'list'),
       `only the human sweep should have run, got ${JSON.stringify(before.map((c) => c.args.slice(0, 2)))}`

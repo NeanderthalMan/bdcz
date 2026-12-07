@@ -49,6 +49,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { REPO_ROOT, toRepoRel, counterprove, exitCodeFor, reportLines } from '../lib/counterproof.js';
 

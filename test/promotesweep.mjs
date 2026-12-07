@@ -385,6 +385,28 @@ await check(`${MAX_RUNS} recorded runs and none closed it: it is a person's now,
   assert.ok(untouched(r.bd, MAX_RUNS));
 });
 
+const refusedComment = (at) => ({
+  text: `Promotion run.\n${RUN_OPEN}\n${JSON.stringify({ bead: 'p-1', epic: 'x-1', at: new Date(at).toISOString(), repos: [{ repo: 'alpha', verified: false, state: 'failed', image: '', at: new Date(at).toISOString(), detail: 'nothing was run', untouched: true }] })}\n${RUN_CLOSE}`,
+});
+
+await check('runs refused before anything deployed do not spend the budget, but still wait the cooldown (bc-xl7n.295)', async () => {
+  const refused = Array.from({ length: MAX_RUNS + 2 }, (_, i) => refusedComment(T0 - (10 + i) * 3600_000));
+  assert.ok(runsOf(refused).every((x) => x.untouched));
+  const r = rig({ bd: fakeBd({ comments: refused }) });
+  assert.ok((await runOnce(r)).started, `${MAX_RUNS + 2} refusals are not ${MAX_RUNS} failed deploys`);
+
+  const recent = rig({ bd: fakeBd({ comments: [refusedComment(T0 - 5 * 60_000)] }) });
+  const out = await runOnce(recent);
+  assert.equal(out.started, null);
+  assert.match(out.skipped[0].why, /last run 5 minutes ago/);
+
+  // Real failures still count — the refusals beside them do not dilute the budget the other way.
+  const mixed = [...Array.from({ length: MAX_RUNS }, (_, i) => runComment(T0 - (10 + i) * 3600_000)), refusedComment(T0 - 2 * 3600_000)];
+  const m = await runOnce(rig({ bd: fakeBd({ comments: mixed }) }));
+  assert.equal(m.started, null);
+  assert.match(m.skipped[0].why, new RegExp(`${MAX_RUNS} runs are recorded`));
+});
+
 await check('a run that could not be recorded still costs a cooldown — the sweep\'s own memory covers what the tracker lost', async () => {
   const failing = fakeDriver({ test: async () => ({ state: FAILED, checks: [{ name: 'health', state: FAILED }] }) });
   const bd = fakeBd();

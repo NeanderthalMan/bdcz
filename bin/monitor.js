@@ -522,7 +522,7 @@ function advocateRows(now) {
       else if (a.quiet) left.add((state = `🔇 quiet${ready} — watching`), C.yellow);
       else if (a.surveying) left.add((state = '🔍 surveying for work to propose'), C.magenta);
       // Coders against `limit`, planners counted beside it rather than into it — an
-      // EpicAdvocate comes out of `maxEpicAdvocates` and would otherwise make this line
+      // EffortAdvocate comes out of `maxEffortAdvocates` and would otherwise make this line
       // read `2/1 sessions`, which is a frame claiming the daemon broke its own cap.
       else if (coders.length)
         left.add(

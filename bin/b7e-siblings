@@ -4,7 +4,7 @@
  *
  *     b7e-siblings lib/server.js public/app.js   # paths, taken as given
  *     b7e-siblings --bead bc-bmry.11              # the files that bead declares
- *     b7e-siblings --bead bc-bmry.11 -w sorrel     # a workspace this checkout is not in
+ *     b7e-siblings --bead bc-bmry.11 -w acme     # a workspace this checkout is not in
  *     b7e-siblings --json lib/server.js            # one object per row, for a caller
  *     b7e-siblings --dir <root> ...                # another tree — this is how it is tested
  *
@@ -39,6 +39,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';

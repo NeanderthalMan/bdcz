@@ -34,7 +34,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installLogStamp, uninstallLogStamp, isDaemonEntry, stampLines, stampOf } from '../lib/logstamp.js';
 
@@ -295,6 +296,47 @@ const recorder = () => {
     if (first === "import '../lib/logstamp.js';") ok(`${rel} imports lib/logstamp.js before anything else`);
     else bad(`${rel} imports lib/logstamp.js before anything else`, `first import is ${JSON.stringify(first)}`);
   }
+}
+
+{
+  // bc-xl7n.301: a closed stdout pipe must not kill the daemon. The reader is gone before
+  // the first log and a second console call lands two ticks after the first, which is what
+  // strips Node's one-shot noop 'error' listener. Two logs with no tick between do not hit it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logstamp-epipe-'));
+  const run = (guarded) => {
+    const file = path.join(dir, guarded ? 'on.mjs' : 'off.mjs');
+    fs.writeFileSync(
+      file,
+      `import fs from 'node:fs';
+${guarded ? `import { installStdioGuard } from ${JSON.stringify(path.join(ROOT, 'lib/logstamp.js'))};\ninstallStdioGuard();` : ''}
+process.on('uncaughtException', (e) => { fs.writeSync(2, 'UNCAUGHT ' + e.message + '\\n'); process.exit(3); });
+setTimeout(() => {
+  console.log('a');
+  process.nextTick(() => process.nextTick(() => console.log('b')));
+  setTimeout(() => { fs.writeSync(2, 'SURVIVED\\n'); process.exit(0); }, 300);
+}, 300);
+`,
+    );
+    const child = spawn(process.execPath, [file], { stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.destroy(); // the reader exits before the first log
+    let err = '';
+    child.stderr.on('data', (d) => (err += d));
+    return new Promise((resolve) => child.on('close', (code) => resolve({ code, err })));
+  };
+  const on = await run(true);
+  const off = await run(false);
+  if (on.code === 0 && /SURVIVED/.test(on.err) && !/UNCAUGHT/.test(on.err)) ok('with the stdio guard a closed stdout pipe is survived');
+  else bad('with the stdio guard a closed stdout pipe is survived', JSON.stringify(on));
+  if (off.code === 3 && /UNCAUGHT write EPIPE/.test(off.err)) ok('without the guard the same script dies on an uncaught write EPIPE');
+  else bad('without the guard the same script dies on an uncaught write EPIPE', JSON.stringify(off));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+{
+  // The wiring: the daemon entries install the guard through their own import of this module.
+  const src = fs.readFileSync(path.join(ROOT, 'lib/logstamp.js'), 'utf8');
+  if (/if \(isDaemonEntry\(\)\) \{\s*installStdioGuard\(\);/.test(src)) ok('a daemon entry installs the stdio guard on import');
+  else bad('a daemon entry installs the stdio guard on import', 'no installStdioGuard() under isDaemonEntry()');
 }
 
 console.log(failures ? `\n\x1b[31m${failures} of ${ran} failed\x1b[0m\n` : `\n\x1b[32mall ${ran} checks passed\x1b[0m\n`);

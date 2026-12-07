@@ -92,6 +92,7 @@ const outcome = async (p) => {
 function loadWorker(opts = {}) {
   const listeners = new Map();
   const posted = [];
+  const waits = [];
   const clients =
     opts.clients === undefined
       ? [{ id: 'w1', focused: true, postMessage: (m) => posted.push(m) }]
@@ -134,7 +135,13 @@ function loadWorker(opts = {}) {
       return { redirected: true, status: status || 302, headers: { location: String(url) } };
     },
   };
-  const ctx = vm.createContext({ self: self_, caches, fetch: fetchStub, URL, URLSearchParams, console, Response: Response_ });
+  const ctx = vm.createContext({
+    self: self_, caches, fetch: fetchStub, URL, URLSearchParams, console, Response: Response_,
+    /* A worker has `setTimeout`; install waits 2.5s before its one retry of `addAll`
+       (bc-xl7n.271). Run at once here and record the delay asked for, so a case can wait
+       on the retry without waiting out the pause. */
+    setTimeout: (fn, ms) => { waits.push(ms); return setImmediate(fn); },
+  });
   vm.runInContext(SW_SOURCE, ctx, { filename: 'sw.js' });
 
   const fire = (type, event) => {
@@ -237,6 +244,21 @@ await check('a shell that will not cache is relayed to the page, and the install
   assert.match(msg.message, /^service worker — install/);
   assert.match(msg.message, /Request failed/);
   assert.match(msg.stack, /sw\.js:262/, 'the stack is what gives the report a source at all');
+});
+
+await check('a failing shell is retried once, after a pause, before it is reported', async () => {
+  let calls = 0;
+  const sw = loadWorker({ addAll: () => (++calls === 1 ? Promise.reject(new Error('Request failed')) : Promise.resolve()) });
+  const out = await outcome(sw.lifecycle('install'));
+  await settle();
+  assert.ok(!out.error, `a retry that worked still failed the install: ${out.error?.message}`);
+  assert.equal(calls, 2, 'addAll was not retried exactly once');
+  assert.equal(sw.posted.length, 0, 'a recovered install was reported');
+  let always = 0;
+  const bad = loadWorker({ addAll: () => { always++; return Promise.reject(new Error('Request failed')); } });
+  const out2 = await outcome(bad.lifecycle('install'));
+  assert.ok(out2.error, 'two failures must still fail the install');
+  assert.equal(always, 2, 'a failing shell was tried other than twice');
 });
 
 await check('a healthy install relays nothing and still skips waiting', async () => {

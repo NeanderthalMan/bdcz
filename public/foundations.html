@@ -19,11 +19,12 @@
       <!-- This page is a row of the Settings screen (bc-qzng7.1), and this is the way
            back to the page of Settings that holds it. /settings hops to the shell's
            Settings pane; ?p= names the page. -->
-      <a class="settings-up" href="/settings?p=machine" aria-label="Back to Settings">‹ Settings</a>
+      <a class="settings-up" href="/settings?p=machine" aria-label="Back to Settings">‹<span class="settings-up-label"> Settings</span></a>
     </div>
     <div class="sheet-actions">
       <button id="ws-btn" class="icon-btn wide" hidden aria-label="Which repo this agent runs in"></button>
-      <a href="/" class="icon-btn" aria-label="Close">✕</a>
+      <!-- No ✕ here (bc-ip8t0.10): it went to the inbox, which is where the ‹ beside the
+           title already goes, and the pill row below is the way to anywhere else. -->
     </div>
   </header>
 
@@ -118,6 +119,7 @@
        other script, because it can only catch what loads after it — and it is purely
        additive, so a page that fails to load it behaves exactly as it did before. -->
   <script src="/report.js"></script>
+  <script src="/copyid.js" defer></script>
   <!-- The beads that go round the brand dot while this page is fetching. Loaded on
        every page that has a dot to put them on, and driven from report.js's own count of
        what is in flight rather than from anything this view says. See public/orbit.js. -->
@@ -136,6 +138,10 @@
   <script src="/accountbar.js"></script>
   <script src="/vendor/marked.js"></script>
   <script src="/vendor/purify.js"></script>
+  <!-- The pill row, so this page is not a dead end (bc-ip8t0.10). hashroute.js before
+       viewbar.js, which reads which view it is on out of it. -->
+  <script src="/hashroute.js"></script>
+  <script src="/viewbar.js"></script>
   <!-- Which repo's foundations these are. This screen has always been about exactly one
        workspace at a time — the 📁 button was its own private picker for it — so here
        the bar is not a filter, it is that choice, made once for the whole app. -->

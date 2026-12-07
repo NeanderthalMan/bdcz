@@ -43,9 +43,12 @@ function loadFind() {
   };
   ctx.window.beadcause = undefined;
   vm.createContext(ctx);
+  vm.runInContext(read('public/pages.js'), ctx);
   vm.runInContext(read('public/find.js').replace(/\bwindow\./g, 'window.'), ctx);
+  PLACES = ctx.window.beadcause.pages;
   return ctx.window.beadcause.find;
 }
+let PLACES = null;
 
 /** Where the server answers each page from — `serveStatic`'s rewrites, read out of lib/server.js. */
 const SERVER = read('lib/server.js');
@@ -93,9 +96,48 @@ check('the three destinations and Settings are the first places listed', () => {
   assert.ok(find.PAGES.some((p) => p.href === '/#config'), 'Settings is not in Find');
 });
 
-check('the bar loads Find on demand, and the service worker ships it', () => {
-  assert.match(read('public/viewbar.js'), /tag\.src = '\/find\.js'/, 'nothing loads find.js');
+check('the bar loads Find on demand, after its list of places, and the service worker ships both', () => {
+  const bar = read('public/viewbar.js');
+  assert.match(bar, /load\('\/find\.js'/, 'nothing loads find.js');
+  assert.match(bar, /load\('\/pages\.js'/, 'find.js is loaded without the list it reads its places from');
   assert.match(read('public/sw.js'), /'\/find\.js'/, 'find.js is not precached');
+  assert.match(read('public/sw.js'), /'\/pages\.js'/, 'pages.js is not precached');
+  assert.ok(read('public/index.html').includes('<script src="/pages.js"></script>'), 'the shell does not load pages.js for Settings');
+});
+
+/*
+ * bc-ip8t0.10: Find and Settings used to keep a list each, and the same page was "This
+ * machine" in one and "Admin" in the other. Both read public/pages.js now; this is what
+ * stops a Settings row going back to a name and icon of its own.
+ */
+check('Settings names no place by a label or icon of its own', () => {
+  const config = read('public/config.js');
+  const hrefs = new Set(find.PAGES.map((p) => p.href));
+  const own = [...config.matchAll(/\brow\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*'([^']*)'/g)]
+    .filter((m) => hrefs.has(m[1]))
+    .map((m) => `${m[1]} as "${m[2]}"`);
+  assert.deepEqual(own, [], `config.js draws a place itself instead of with placeRow: ${own.join(', ')}`);
+  for (const id of [...config.matchAll(/placeRow\('([^']+)'/g)].map((m) => m[1])) {
+    assert.ok(read('public/pages.js').includes(`  ${id}: {`), `placeRow('${id}') names no place in pages.js`);
+  }
+});
+
+check('every place has a label, an icon and an address, and no two share a label', () => {
+  const labels = find.PAGES.map((p) => p.label);
+  for (const p of find.PAGES) assert.ok(p.label && p.icon && p.href, `incomplete place: ${JSON.stringify(p)}`);
+  assert.equal(new Set(labels).size, labels.length, 'two places share a label');
+});
+
+check('the glossary is a place, and every word in it has a sentence', () => {
+  assert.ok(find.PAGES.some((p) => p.href === '/glossary'), 'the glossary is not in Find');
+  assert.ok(read('public/config.js').includes("placeRow('glossary'"), 'the glossary is not reachable from Settings');
+  const terms = JSON.parse(JSON.stringify(PLACES.TERMS));
+  assert.ok(terms.length >= 15, 'the glossary is nearly empty');
+  for (const t of terms) assert.ok(t.term && t.def && t.def.length > 20, `${t.term} has no real definition`);
+  for (const word of ['advocate', 'endorse', 'held', 'unendorsed', 'docket', 'foundations', 'ledger', 'mirror', 'observing', 'merge queue', 'gate', 'planner', 'reclaim', 'hot-swap', 'scope', 'effort']) {
+    assert.ok(PLACES.explain(word), `no glossary sentence for "${word}"`);
+  }
+  assert.equal(PLACES.explain('beadepic'), PLACES.explain('effort'), 'an old name for effort is not explained as effort');
 });
 
 console.log(`\n${failures ? `\x1b[31m${failures} of ${ran} failed\x1b[0m` : `\x1b[32mall good\x1b[0m (${ran})`}\n`);

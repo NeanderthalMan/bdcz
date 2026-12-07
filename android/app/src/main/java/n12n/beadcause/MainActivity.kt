@@ -41,6 +41,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_KEY = "key"
 
+        /** How soon a second trip to `/login` means the token itself was refused. */
+        private const val REPAIR_WINDOW_MS = 15_000L
+
         /**
          * Which page to open, for a notification that is not about a bead in the inbox.
          *
@@ -57,6 +60,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private var serverHost: String? = null
     private var loaded = false
+
+    /**
+     * Whether the banner on screen is the can't-reach one. It is cleared only by a fresh
+     * `load()`, so once the page reconnects on its own (Tailscale back, the page's poll
+     * picking up again) it stayed up with nothing to take it down. A tap now does: it
+     * hides any banner, and for this one it also reloads, because the WebView under a
+     * failed main-frame load is an error page that hiding the banner alone would expose.
+     */
+    private var bannerUnreachable = false
+
+    /** When the WebView was last sent back from `/login` with the token. See the client. */
+    private var lastRepair = 0L
     /** The microphone behind the answer box's mic button. See Dictation. */
     private lateinit var dictation: Dictation
 
@@ -83,6 +98,7 @@ class MainActivity : AppCompatActivity() {
                 // tells you a decision is waiting, which is most of the point.
                 binding.banner.text = getString(R.string.notifications_denied)
                 binding.banner.visibility = View.VISIBLE
+                bannerUnreachable = false
             }
         }
 
@@ -92,6 +108,14 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         Notifications.ensureChannels(this)
         configureWebView()
+        binding.banner.setOnClickListener {
+            binding.banner.visibility = View.GONE
+            if (bannerUnreachable) {
+                bannerUnreachable = false
+                binding.progress.visibility = View.VISIBLE
+                binding.webView.reload()
+            }
+        }
         dictation = Dictation(this, binding.webView) { microphonePermission.launch(Manifest.permission.RECORD_AUDIO) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -183,6 +207,22 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(this@MainActivity, DocActivity::class.java).setData(url))
                     true
                 }
+                // The login page, in an app that holds the token. The app never needs
+                // Google: a page load with `?t=` gets in (lib/server.js, the page gate).
+                // Letting the login page through is how Google sign-in kept taking two
+                // goes (bc-5pwv4): the WebView sets the flight cookie, the redirect to
+                // accounts.google.com is off-server so it opens in a Custom Tab, Google
+                // comes back to the callback in Chrome, which has no flight cookie, and
+                // the retry only works because by then it is all happening in Chrome.
+                // Whose session then sits in Chrome, not here, so it asked again next
+                // time. So go back to where the page was headed, with the token on.
+                // Once per [REPAIR_WINDOW_MS]: a token the server no longer takes lands
+                // here again straight away, and then the login page is the right answer.
+                isOurs && url.path == "/login" && System.currentTimeMillis() - lastRepair > REPAIR_WINDOW_MS -> {
+                    lastRepair = System.currentTimeMillis()
+                    load(null, url.getQueryParameter("next")?.substringBefore('?'))
+                    true
+                }
                 isOurs -> false
                 // Anything off the server is a link out of a brief. `Links` keeps
                 // web pages inside the app in a Custom Tab — signed in, and back
@@ -206,6 +246,7 @@ class MainActivity : AppCompatActivity() {
             // rather than surfacing a WebView error code.
             binding.banner.text = getString(R.string.cannot_reach_server, Prefs.baseUrl(this@MainActivity).orEmpty())
             binding.banner.visibility = View.VISIBLE
+            bannerUnreachable = true
         }
     }
 
@@ -431,6 +472,7 @@ class MainActivity : AppCompatActivity() {
         val conn = Prefs.connection(this) ?: return
         serverHost = Uri.parse(conn.baseUrl).host
         binding.banner.visibility = View.GONE
+        bannerUnreachable = false
         binding.progress.visibility = View.VISIBLE
         // The `?t=` is the same pairing URL shape the QR carries; `bootToken()` in
         // app.js stores it and strips it back out of the address bar.
@@ -470,7 +512,18 @@ class MainActivity : AppCompatActivity() {
         Notifications.clearUpdated(this)
         // Came back from the shade or from a doc; pull fresh questions. `refresh` is
         // exported by app.js for exactly this. It's a no-op if a card is mid-answer.
-        if (loaded) binding.webView.evaluateJavascript("window.beadcause && window.beadcause.refresh();", null)
+        //
+        // Guarded on `refresh` itself, not only on `window.beadcause`: public/report.js
+        // creates `window.beadcause` on every page, including /login, which has no app.js
+        // and so no `refresh`. The unguarded call threw a TypeError there on every resume,
+        // and an error in script handed to evaluateJavascript has no origin, so the page's
+        // reporter saw only "Script error." (bc-3kcmf).
+        if (loaded) {
+            binding.webView.evaluateJavascript(
+                "window.beadcause && typeof window.beadcause.refresh === 'function' && window.beadcause.refresh();",
+                null,
+            )
+        }
     }
 
     override fun onPause() {

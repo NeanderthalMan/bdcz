@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Re-entering the Epic Advocate: which epics are enrolled, what counts as movement, and the
+ * Re-entering the Effort Advocate: which epics are enrolled, what counts as movement, and the
  * three things that stop a window opening anyway.
  *
  *     npm test
  *     node test/reenter.mjs
  *
  * bc-goo.15 — the half of bc-rfnr.3 that was filed as delivered and was not. Until it,
- * `openEpicAdvocateSession` had exactly one caller (a button) while the agent's own brief
+ * `openEffortAdvocateSession` had exactly one caller (a button) while the agent's own brief
  * told it, every run, that it would be re-opened on child events. Three things are worth a
  * suite here and none of them is visible by reading one function:
  *
@@ -72,7 +72,7 @@ const {
   REENTER_DEFAULTS,
 } = await import(LIB('reenter.js'));
 const { pairKey, indexFrom } = await import(LIB('ancestry.js'));
-const { ADVOCATE_LABEL, WAITING_OPEN, WAITING_CLOSE, forgetAdvocateOpened } = await import(LIB('epicadvocate.js'));
+const { ADVOCATE_LABEL, WAITING_OPEN, WAITING_CLOSE, forgetAdvocateOpened } = await import(LIB('effortadvocate.js'));
 const { leaseLabel } = await import(LIB('lease.js'));
 const { createAdvocates } = await import(LIB('advocate.js'));
 
@@ -190,7 +190,7 @@ await check('the label enrols an epic whose advocate never wrote a sentence — 
 });
 
 await check('un-assigning takes both carriers off, and either one left keeps it enrolled', () => {
-  // The off switch, and the reason `epicAdvocatePrompt` now spells out both gestures: an
+  // The off switch, and the reason `effortAdvocatePrompt` now spells out both gestures: an
   // advocate that erased its sentence and left the label on would go on being re-opened,
   // which reads from the outside as an un-assign that did not work.
   const both = subtree({ p0: { labels: [OWNER, ADVOCATE_LABEL] } });
@@ -555,7 +555,7 @@ for (const order of ['blocks row first', 'relates-to row first']) {
 /* ---------------------------------------------------------- bc-xl7n.99: which card, by id
 
    `waitingOnMerge` only ever answered the boolean `reentryFor` needs. The id was sitting
-   right there in the same walk, unread — `epicAdvocatePrompt`'s child list wants to say
+   right there in the same walk, unread — `effortAdvocatePrompt`'s child list wants to say
    what a delivered child is waiting on, not only that it is. Same fixtures, same edge
    walk, so a divergence between the two would be a real bug rather than a new one. */
 
@@ -1064,7 +1064,7 @@ await check('the off switch is off', async () => {
   assert.deepEqual(r.opened, [], 'and beadcause is back to a button');
   assert.equal(r.calls.graph, 0, 'off costs nothing, not even the export');
   // The roster's read is not the sweep's and is not switched off with it: an advocate
-  // with `reenterAdvocates: false` still draws its EpicAdvocate card, and that read
+  // with `reenterAdvocates: false` still draws its EffortAdvocate card, and that read
   // costs whatever the cache already holds. See the note on the fake's `graph`.
   assert.equal(r.calls.cached, 1, 'and the roster is unaffected — it is a different feature');
 });
@@ -1073,7 +1073,7 @@ await check('a refused launch backs off for the cooldown and keeps the event', a
   const r = await tick({
     graph: subtree({ 'x-1.1': { status: 'closed' } }),
     advocated: { 'x-1': { ...SEEN, at: LONG_AGO } },
-    refuse: 'x-1 may not have an Epic Advocate — nobody owns it',
+    refuse: 'x-1 may not have an Effort Advocate — nobody owns it',
   });
   assert.deepEqual(r.opened, []);
   assert.deepEqual(r.state.advocated['x-1'].kids, SEEN.kids, 'the event survives a launch that threw');
@@ -1141,9 +1141,9 @@ await check('the window it just opened holds the same bead out of the queue', as
   );
 });
 
-await check('a repo at its worker limit still gets an Epic Advocate', async () => {
+await check('a repo at its worker limit still gets an Effort Advocate', async () => {
   // The property the static read below used to own, asserted by driving it instead. An
-  // Epic Advocate takes no worker slot and competes for none, so `reenter` runs above
+  // Effort Advocate takes no worker slot and competes for none, so `reenter` runs above
   // `if (free <= 0) return` — and a repo at its limit is the state where supervision is
   // worth the most, because every window it has is already busy. Every other tick case in
   // this file runs an advocate with a slot to spare, so that state was reached only by a
@@ -1152,8 +1152,21 @@ await check('a repo at its worker limit still gets an Epic Advocate', async () =
   // A child of the enrolled epic rather than a bead of its own: the queue row has to be
   // under a root or `withoutOrphans` takes it out before any of this is reached, and it
   // has to be a task or it is a *planner*, which `maxWorkers` does not ration.
+  //
+  // And it declares its files: it has an open sibling under an owned epic, so with no
+  // surface it would be held until one is declared (bc-ip8t0.25, lib/surfacehold.js) —
+  // true, and not what this case is about.
   const queued = [
-    { id: 'x-1.2', title: 'x-1.2', priority: 2, issue_type: 'task', status: 'open', created_at: LONG_AGO, labels: [] },
+    {
+      id: 'x-1.2',
+      title: 'x-1.2',
+      description: '```beadfiles\nlib/x.js\n```',
+      priority: 2,
+      issue_type: 'task',
+      status: 'open',
+      created_at: LONG_AGO,
+      labels: [],
+    },
   ];
   const args = {
     graph: subtree({ 'x-1.1': { status: 'closed' } }),
@@ -1192,12 +1205,12 @@ await check('the sweep is below the three lines that stop the tick', async () =>
   assert.ok(from > 0, 'tickOne has been renamed — re-point this check');
   const body = src.slice(from, src.indexOf('\n  }\n', from));
   const at = body.indexOf('await reenter(a)');
-  assert.ok(at > 0, 'nothing re-opens the Epic Advocate — this is bc-goo.15 regressing');
+  assert.ok(at > 0, 'nothing re-opens the Effort Advocate — this is bc-goo.15 regressing');
   assert.ok(body.indexOf('if (OBSERVING) return note(a,') < at, 'an observer instance must open no windows');
   assert.ok(body.indexOf('if (a.paused) return note(a,') < at, 'paused means open no more sessions');
   assert.ok(body.indexOf('if (a.quiet) {') < at, 'quiet hours mean it too');
   // The fourth thing this used to assert — that `reenter` is above the queue, because an
-  // Epic Advocate takes no worker slot — is the tick case above, and deliberately not here.
+  // Effort Advocate takes no worker slot — is the tick case above, and deliberately not here.
   // It was a string match on `const free = a.limit - a.workers.length`; `a.workers.length`
   // became `codersOf(a).length` on main, `indexOf` returned -1, `at < -1` was false, and
   // the suite went red saying "it has become queue work" while `reenter` sat exactly where
@@ -1213,8 +1226,57 @@ await check('the sweep is below the three lines that stop the tick', async () =>
 
 await check('the default for the injectable is the real door', async () => {
   const src = fs.readFileSync(LIB('advocate.js'), 'utf8');
-  assert.match(src, /openAdvocate = openEpicAdvocateSession/, 'the sweep is wired to a stub in production');
+  assert.match(src, /openAdvocate = openEffortAdvocateSession/, 'the sweep is wired to a stub in production');
   assert.match(src, /rememberAdvocateOpened\(`\$\{a\.name\}\/\$\{epic\.id\}`\)/, 'the card will offer a second window');
+});
+
+/* --------------------------------------- bc-ip8t0.33: held for undeclared files */
+
+const { undeclaredReason, undeclaredRoots } = await import(LIB('reenter.js'));
+
+await check('undeclaredReason names the waiting children of one subtree, and only those', () => {
+  const held = [
+    { id: 'x-1.1', kind: 'none', parent: 'x-1' },
+    { id: 'x-1.2', kind: 'none', parent: 'x-1' },
+    { id: 'x-1.3', kind: 'unknown', parent: 'x-1' }, // past the hold: worked alone, nothing to declare for
+    { id: 'y-1.1', kind: 'none', parent: 'y-1' }, // another root's
+  ];
+  const tree = ['x-1.1', 'x-1.2', 'x-1.3'].map((id) => ({ id }));
+  const r = undeclaredReason(held, tree);
+  assert.match(r, /^2 children are held with no declared files \(`x-1\.1`, `x-1\.2`\)/);
+  assert.equal(undeclaredReason(held, [{ id: 'x-1.3' }]), null, 'a child already worked alone is not waiting');
+  assert.equal(undeclaredReason([], tree), null);
+  assert.match(undeclaredReason([held[0]], tree), /^1 child is held/);
+});
+
+await check('undeclaredRoots walks every ancestor of a held child', () => {
+  const parents = new Map([['x-1.1', 'x-1.0'], ['x-1.0', 'x-1']]);
+  assert.deepEqual([...undeclaredRoots([{ id: 'x-1.1' }], parents)].sort(), ['x-1', 'x-1.0']);
+  assert.equal(undeclaredRoots(null, parents).size, 0);
+});
+
+await check('an owned epic nobody ever enrolled gets a declarer window when its children are held', async () => {
+  // Owned, no advocate label, no waiting-on block: `advocatedRoots` would never have walked it.
+  const idx = index(
+    [p0('x-1', { notes: '' }), bead('x-1.1'), bead('x-1.2'), bead('x-1.3')],
+    { 'x-1.1': 'x-1', 'x-1.2': 'x-1', 'x-1.3': 'x-1' }
+  );
+  const rows = ['x-1.1', 'x-1.2', 'x-1.3'].map((id) => idx.beads.get(id));
+  const r = await tick({ graph: idx, ready: rows });
+  const held = (r.state.heldByUndeclared || r.card.heldByUndeclared || []).length;
+  assert.ok(held >= 1, 'the fixture holds children for undeclared files (precondition)');
+  assert.equal(r.opened.length, 1, 'a declarer window opened');
+  assert.equal(r.opened[0].id, 'x-1');
+  assert.match(r.opened[0].reason, /children are held with no declared files/);
+});
+
+await check('an unowned root gets nothing, even with children held', async () => {
+  const idx = index(
+    [p0('x-1', { notes: '', labels: [] }), bead('x-1.1'), bead('x-1.2')],
+    { 'x-1.1': 'x-1', 'x-1.2': 'x-1' }
+  );
+  const r = await tick({ graph: idx, ready: ['x-1.1', 'x-1.2'].map((id) => idx.beads.get(id)) });
+  assert.deepEqual(r.opened, []);
 });
 
 /* ---------------------------------------------------------------------- done */

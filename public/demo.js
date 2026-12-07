@@ -40,6 +40,7 @@
   // `?open=<number>` lands with that card already expanded — a link to one candidate's
   // evidence rather than to the list it is in (bc-sj8k.4). Honoured once, on the first load.
   let openOnLoad = Number(new URLSearchParams(location.search).get('open')) || 0;
+  const askedFor = openOnLoad;
 
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -222,10 +223,17 @@
           r.beads.length ? r.beads.map((b) => esc(b.id)).join(', ') : 'the pull request (it names no bead)'
         }.`
       : `Goes on ${r.beads.length === 1 ? esc(r.beads[0].id) : 'the bead you pick'}, and an agent is sent to answer it.`;
+    // bc-ip8t0.12: a decline picks its cause from the shared list (public/reasons.js), and
+    // the box becomes what it adds. A page served without that file keeps the box as the
+    // whole reason, as before.
+    const chips = decline ? window.beadcause?.reasons?.chipsHtml?.({ picked: state.drafts[`reason:${r.number}`] || '' }) || '' : '';
     return `<div class="demo-panel" data-number="${esc(r.number)}" data-kind="${esc(p.kind)}">
       <p class="demo-meta">${said}</p>
       ${beadPick}
-      <textarea class="demo-text" rows="3" placeholder="${decline ? 'Why it is declined' : 'What you want changed, or asked'}">${esc(
+      ${chips}
+      <textarea class="demo-text" rows="3" placeholder="${
+        decline ? (chips ? 'Anything to add (optional)' : 'Why it is declined') : 'What you want changed, or asked'
+      }">${esc(
         state.drafts[key] || ''
       )}</textarea>
       <div class="board-actions">
@@ -300,7 +308,14 @@
     const row = state.data?.rows.find((r) => r.number === number);
     const text = String(state.drafts[`${kind}:${number}`] || '').trim();
     if (!row) return;
-    if (!text) {
+    const listed = kind === 'decline' && Boolean(window.beadcause?.reasons);
+    const reasonCode = listed ? state.drafts[`reason:${number}`] || '' : null;
+    if (listed && !reasonCode) {
+      state.said[number] = { ok: false, text: 'Pick why first — the reason goes on the bead.' };
+      render();
+      return;
+    }
+    if (!text && !reasonCode) {
       state.said[number] = { ok: false, text: kind === 'decline' ? 'Say why first — the reason goes on the bead.' : 'Write the comment first.' };
       render();
       return;
@@ -311,12 +326,13 @@
     render();
     try {
       if (kind === 'decline') {
-        const { ok, said } = await post('/api/demo/decline', { number, reason: text });
+        const { ok, said } = await post('/api/demo/decline', { number, reason: text, ...(reasonCode ? { reasonCode } : {}) });
         state.said[number] = ok
           ? { ok: true, text: `Declined — #${number} is closed${said.dropped ? ' and off green' : ''}${said.beads?.length ? `, and the reason is on ${said.beads.join(', ')}` : ''}.` }
           : { ok: false, text: said.error || 'refused' };
         if (ok) {
           delete state.drafts[`decline:${number}`];
+          delete state.drafts[`reason:${number}`];
           state.panel = null;
           state.acting = null;
           // Gone from the list: it is not an open pull request any more.
@@ -519,6 +535,9 @@
       const q = new URLSearchParams();
       if (refresh) q.set('refresh', '1');
       if (from) q.set('from', from);
+      // And the one a link asked for, so it is on top as well as open (bc-sj8k.5). Kept for
+      // every load rather than the first, unlike `openOnLoad`: the order should not jump on refresh.
+      if (askedFor) q.set('open', String(askedFor));
       const res = await fetch(`/api/demo${q.size ? `?${q}` : ''}`, { headers: { 'x-beadcause-token': token } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       // Which side answered — bin/router.js stamps every proxied response with it.
@@ -590,6 +609,17 @@
       if (!same) out.querySelector(`.demo-panel[data-number="${number}"] .demo-text`)?.focus();
       return;
     }
+    // A reason chip in a decline's panel: picked, or unpicked on a second tap. The box's
+    // words are already in `state.drafts`, so the redraw keeps them.
+    const chip = e.target.closest('.demo-panel [data-reason]');
+    if (chip) {
+      const number = Number(chip.closest('.demo-panel').dataset.number);
+      const k = `reason:${number}`;
+      if (state.drafts[k] === chip.dataset.reason) delete state.drafts[k];
+      else state.drafts[k] = chip.dataset.reason;
+      render();
+      return;
+    }
     const sendBtn = e.target.closest('[data-send]');
     if (sendBtn) {
       if (!sendBtn.disabled) send(Number(sendBtn.closest('.demo-panel').dataset.number), sendBtn.dataset.send);
@@ -647,7 +677,7 @@
     load(true);
   });
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = `<div class="empty"><strong>This device is not paired.</strong>Open the inbox first — it is where a token is set.</div>`;
   } else {
     load(false);

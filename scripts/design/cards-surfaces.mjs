@@ -222,7 +222,7 @@ export const SURFACES = [
         note: `The monitor's own vocabulary for "what is this thing doing". <b>.mon-state.dim</b> is the absence case — "no advocate", "no settings" — said in words rather than left blank, because a blank slot and a slot that has not loaded look identical. The <b>.p0-row</b> is the one row that gets colour on this screen: a P0 in the tracker is the thing the monitor exists to surface. The deploy row below is the real nested <code>.deploy</code> markup from public/releases.js, not a lookalike — <b>.deploy.live .deploy-dot</b> is the one thing on this card that pulses.`,
         markup: `<div class="ds-stack">
   <div class="work-head"><h2>beadcause</h2><span class="mon-state ok">sweeping</span></div>
-  <div class="work-head"><h2>sorrel</h2><span class="mon-state dim">no advocate</span></div>
+  <div class="work-head"><h2>acme</h2><span class="mon-state dim">no advocate</span></div>
   <div class="work-head"><h2>Elsewhere</h2><span class="mon-state dim">no settings</span></div>
   <div class="p0-row">
     <span class="pill id">bc-z665</span>
@@ -248,8 +248,8 @@ export const SURFACES = [
         note: `Above the list, not inside it: a sweep that could not read three of forty repos has produced counts that are <i>wrong</i>, and saying so is more urgent than any row below. <code>bd</code>'s own sentence is <b>wrapped rather than truncated</b> — it can be long, and the half you would cut is usually the half that says which path failed. <b>Retried on every sweep</b>, which the note says, because otherwise this reads as something you have to go and fix by hand.`,
         markup: `<div class="trouble" role="status">
   <ul>
-    <li>northwind/ingest <span class="trouble-held">bd: workspace is locked by another writer</span></li>
-    <li>northwind/atlas <span class="trouble-held">bd: no beads database found</span></li>
+    <li>hooli/ingest <span class="trouble-held">bd: workspace is locked by another writer</span></li>
+    <li>hooli/atlas <span class="trouble-held">bd: no beads database found</span></li>
   </ul>
   <span class="trouble-note">Retried on every sweep. Counts on this screen are what could be read.</span>
 </div>`,
@@ -635,7 +635,7 @@ export const SURFACES = [
         name: 'Conversation rows',
         subtitle: 'Live, with an agent, dismissed',
         viewport: { width: 460, height: 300 },
-        note: `A chat session in the list. The checkout is a <b>second pill beside the workspace</b> rather than folded into it — with forty repos behind one tracker name, "northwind" no longer says where the conversation is reading from. Absent where a workspace is one repo, and for anything an older daemon wrote. A dismissed row goes <b>.closed</b> and stays in the list.`,
+        note: `A chat session in the list. The checkout is a <b>second pill beside the workspace</b> rather than folded into it — with forty repos behind one tracker name, "hooli" no longer says where the conversation is reading from. Absent where a workspace is one repo, and for anything an older daemon wrote. A dismissed row goes <b>.closed</b> and stays in the list.`,
         markup: `<div class="ds-stack">
   <div class="console-row">
     <a class="work-row" href="#">
@@ -660,7 +660,7 @@ export const SURFACES = [
       <span class="work-phase">○</span>
       <span class="work-main">
         <span class="work-title">Pricing tiers, second pass</span>
-        <span class="work-sub"><span class="pill">sorrel</span><span class="pill">dismissed</span></span>
+        <span class="work-sub"><span class="pill">acme</span><span class="pill">dismissed</span></span>
       </span>
     </a>
   </div>
@@ -1139,7 +1139,7 @@ export const SURFACES = [
       <h2 class="section-label">Start one in</h2>
       <div class="chip-row">
         <button class="chip" aria-pressed="false"><span class="chip-label">beadcause</span></button>
-        <button class="chip" aria-pressed="false"><span class="chip-label">sorrel</span></button>
+        <button class="chip" aria-pressed="false"><span class="chip-label">acme</span></button>
       </div>
     </div>
     <button class="compose" aria-expanded="true">＋</button>

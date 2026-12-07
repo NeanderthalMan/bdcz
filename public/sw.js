@@ -39,12 +39,20 @@
   directory, and re-read the line: git may well have merged it silently. `node
   test/swcache.mjs` checks precisely that, in about a second.
 */
-const CACHE = 'beadcause-v125';
+const CACHE = 'beadcause-v135';
 const SHELL = [
   '/',
   '/index.html',
   '/style.css',
   '/app.js',
+  // The Efforts pane, one of Work's details (bc-kaxkj).
+  '/efforts.js',
+  // Its graph's three shapes, as layout (bc-kaxkj.1). efforts.js falls back to the
+  // burn-up without it, so the pair can never draw no graph at all.
+  '/effortshapes.js',
+  // The plan view (bc-ar647.2), opened from efforts.js and app.js by an optional-chained
+  // call — a page without it draws a Plan button that does nothing, never a broken one.
+  '/planview.js',
   // The one proposal card (bc-yjekg.5). In the shell beside app.js because a page that
   // gets the new app.js without it draws no inbox at all — app.js mounts it at the top
   // of its IIFE. The Advocates pane and the Mirror draw the same card with it.
@@ -95,6 +103,9 @@ const SHELL = [
   // fetched once per page over a phone link.
   '/viewbar.js',
   '/find.js',
+  // The list of places Find and Settings both draw (bc-ip8t0.10). Loaded by the shell
+  // itself, so the shell is not whole without it.
+  '/pages.js',
   // How the app finds out that what it is made of has moved — the reload after a deploy
   // that changed public/, and the download-ask-install-restart the shell does when one
   // rebuilt the APK. In the shell rather than network-first because the moment it is
@@ -137,6 +148,9 @@ const SHELL = [
   // the picker is: without it the inbox draws every row it fetched, with nothing on
   // screen able to narrow it.
   '/inboxfilter.js',
+  // The inbox sweep (bc-ip8t0.8). A cached inbox without it draws no Sweep section —
+  // survivable, and `sweepSection` checks for it — but it ships with app.js, so it is cached with it.
+  '/inboxsweep.js',
   // Edit mode: the freeze and the anchor. In the shell because the inbox now asks it on
   // every repaint whether it may paint at all — a cached page without it answers false
   // and behaves exactly as it did before, which is survivable. It used to be here for a
@@ -503,7 +517,11 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(SHELL))
+      .then((c) =>
+        // One slow or 5xx path in the first seconds after a daemon restart rejects the
+        // whole all-or-nothing `addAll`; try once more after a pause before reporting.
+        c.addAll(SHELL).catch(() => new Promise((r) => setTimeout(r, 2500)).then(() => c.addAll(SHELL)))
+      )
       .then(() => self.skipWaiting())
       .catch((err) => {
         report(`install — the shell could not be cached (${SHELL.length} paths)`, err);
@@ -753,7 +771,7 @@ function cachedInstead(request, res) {
 /*
   **A scoped address needs no row here, and must not be given one** (bc-xnj67).
 
-  `/bdcoz/personal/loremia` is the shell at its own address — the space in the path, the
+  `/bdcoz/personal/acme` is the shell at its own address — the space in the path, the
   view still in the hash — so the `caches.match('/')` at the foot of `fallback` already
   answers it correctly with no daemon to ask: the shell, served where it was asked for,
   with the path intact for public/spacebar.js to read off `location.pathname`.
@@ -764,6 +782,8 @@ function cachedInstead(request, res) {
   this worker rewriting an address that was right when it arrived.
 */
 const VIEW_HOPS = {
+  // Efforts, a Work details pane (bc-kaxkj).
+  '/efforts': { view: 'efforts' },
   '/history': { view: 'history' },
   '/history.html': { view: 'history' },
   // The advocate console (bc-khoe.4). Six, because the sessions view was merged into it

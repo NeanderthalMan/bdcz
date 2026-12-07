@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+/**
+ * `b7e-tools` — which outside tools a workspace's work runs on, whether each is installed
+ * on this host, and (with `--install`, on demand) installing the missing ones one
+ * confirmed tool at a time. bc-xl7n.293.
+ *
+ *     b7e-tools -w <ws>                the toolset, and what is present / missing here
+ *     b7e-tools -w <ws> --json         the same, as JSON
+ *     b7e-tools -w <ws> --brief        the section an advocate or worker is handed
+ *     b7e-tools -w <ws> --install      offer each missing tool, ask y/N, run its recipe
+ *     b7e-tools --dir <checkout> …    a checkout with no workspace
+ *
+ * The toolset is the repo's own declaration, `.beadcause/tools.json` — see lib/toolset.js
+ * for the format and for why it lives in the repo rather than in beadcause's config.
+ * Before this, nothing said a CFD workspace ran on OpenFOAM: a fresh checkout found out by failing,
+ * and whoever set the machine up remembered the apt repo by hand.
+ *
+ * `--install` asks before every tool, Enter meaning no (Adam: "confirmation per tool").
+ * Each recipe line runs through login bash with this terminal's stdin, so a sudo password
+ * prompt reaches the person at the keyboard; the first failing line stops that tool, and
+ * the tool is re-checked afterwards rather than assumed fixed. The console's Install
+ * button on /admin runs exactly this in a pty — it is not a second implementation.
+ *
+ * Exit codes: `0` everything declared is present (or, with `--install`, nothing failed).
+ * `1` something declared is missing here, or an install step failed. `2` refused — bad
+ * usage, an unknown workspace, no checkout to read, or no `.beadcause/tools.json` in it.
+ *
+ * b7e-tools is deliberately NOT on DEFAULT_TOOL_LIST. --install runs package managers with sudo
+ * on a person's machine; agents get their toolset from the brief and leave installs to Adam.
+ *
+ * @grant excluded
+ */
+import '../lib/skillcall.js';
+import path from 'node:path';
+import readline from 'node:readline';
+import { spawn } from 'node:child_process';
+import { loadConfig } from '../lib/config.js';
+import { repoList, multiRepo } from '../lib/repos.js';
+import { resolveSessionDir } from '../lib/session.js';
+import {
+  MANIFEST_NAME,
+  checkToolset,
+  installPlan,
+  isYes,
+  loadToolset,
+  platformKey,
+  runCheck,
+  tally,
+  toolsetBrief,
+} from '../lib/toolset.js';
+
+const USAGE = `usage: b7e-tools (-w <workspace> | --dir <checkout>) [--json | --brief | --install]
+  -w, --workspace <n>  the workspace whose checkout(s) declare the toolset
+  --dir <path>         a checkout given by path instead
+  --json               the status as JSON
+  --brief              the section an advocate or worker brief carries
+  --install            offer each missing tool in turn, ask y/N, run its recipe
+  -h, --help           this text
+
+The toolset is declared in ${MANIFEST_NAME} at the checkout root.`;
+
+function fail(msg, code = 2) {
+  console.error(`b7e-tools: ${msg}`);
+  process.exit(code);
+}
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+let wsName = null;
+let dirArg = null;
+const flags = new Set();
+for (let i = 0; i < argv.length; i += 1) {
+  const a = argv[i];
+  if (a === '-w' || a === '--workspace') wsName = argv[++i];
+  else if (a === '--dir') dirArg = argv[++i];
+  else if (['--json', '--brief', '--install'].includes(a)) flags.add(a);
+  else fail(`unknown argument "${a}"\n${USAGE}`);
+}
+if (!wsName === !dirArg) fail(`give exactly one of -w <workspace> or --dir <checkout>\n${USAGE}`);
+if ([...flags].length > 1) fail('--json, --brief and --install are alternatives — give one');
+
+let roots;
+const cfg = dirArg ? null : loadConfig();
+if (dirArg) {
+  roots = [path.resolve(dirArg)];
+} else {
+  const ws = cfg.workspaces.find((w) => w.name === wsName);
+  if (!ws) fail(`no such workspace "${wsName}"\nworkspaces: ${cfg.workspaces.map((w) => w.name).join(', ')}`);
+  try {
+    roots = multiRepo(cfg, ws.name) ? repoList(cfg, ws.name).repos.map((r) => r.dir) : [resolveSessionDir(cfg, ws)];
+  } catch (err) {
+    fail(`${wsName} has no checkout on this machine — ${err.message.split('\n')[0]}`);
+  }
+}
+
+const toolset = loadToolset(roots);
+if (!toolset.declared) fail(`no ${MANIFEST_NAME} in ${roots.join(', ')} — this ${wsName ? 'workspace' : 'checkout'} declares no toolset`);
+
+const platform = platformKey();
+const status = await checkToolset(toolset, { platform });
+const n = tally(status);
+
+if (flags.has('--json')) {
+  console.log(JSON.stringify({ workspace: wsName, platform, files: toolset.files, problems: toolset.problems, tools: status }, null, 2));
+  process.exit(n.missing ? 1 : 0);
+}
+
+if (flags.has('--brief')) {
+  process.stdout.write(toolsetBrief(status, { workspace: wsName || '', platform, problems: toolset.problems }));
+  process.exit(0);
+}
+
+const MARK = { present: '✓', missing: '✗', unsupported: '?' };
+function report() {
+  console.log(`${wsName || roots[0]} toolset (${toolset.files.join(', ')}) on ${platform || process.platform}:`);
+  for (const s of status) {
+    const note =
+      s.state === 'unsupported'
+        ? `no check for ${platform || process.platform}`
+        : s.state === 'missing' && !s.installable
+          ? `missing — no ${platform} install recipe`
+          : s.state === 'missing'
+            ? `missing${s.timedOut ? ' (check timed out)' : ''}`
+            : 'present';
+    console.log(`  ${MARK[s.state]} ${s.name}${s.why ? ` — ${s.why}` : ''}  [${note}]`);
+  }
+  for (const p of toolset.problems) console.log(`  ! ${p}`);
+  console.log(`${n.present} present · ${n.missing} missing${n.unsupported ? ` · ${n.unsupported} unknown here` : ''}`);
+}
+
+if (!flags.has('--install')) {
+  report();
+  process.exit(n.missing ? 1 : 0);
+}
+
+/* ------------------------------------------------------------------------ --install */
+
+report();
+const { offer, noRecipe } = installPlan(status);
+for (const s of noRecipe) console.log(`\nSkipping ${s.name}: ${MANIFEST_NAME} has no ${platform} install recipe for it.`);
+if (!offer.length) {
+  console.log(n.missing ? '\nNothing here can be installed from the manifest.' : '\nNothing to install.');
+  process.exit(n.missing ? 1 : 0);
+}
+
+const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+// End of input is a no, for this tool and every one after — never a hang, never a yes.
+let stdinClosed = false;
+rl.on('close', () => {
+  stdinClosed = true;
+});
+const ask = (q) =>
+  new Promise((resolve) => {
+    if (stdinClosed) {
+      process.stdout.write(`${q}\n`);
+      return resolve('');
+    }
+    const onClose = () => resolve('');
+    rl.once('close', onClose);
+    rl.question(q, (a) => {
+      rl.off('close', onClose);
+      resolve(a);
+    });
+  });
+
+/** One recipe line, attached to this terminal so sudo can ask. Resolves the exit code. */
+const runStep = (line, cwd) =>
+  new Promise((resolve) => {
+    const child = spawn('/bin/bash', ['-lc', line], { cwd, stdio: 'inherit' });
+    child.on('error', () => resolve(127));
+    child.on('exit', (code, signal) => resolve(code ?? (signal ? 128 : 1)));
+  });
+
+let failed = 0;
+for (const s of offer) {
+  console.log(`\n${s.name}${s.why ? ` — ${s.why}` : ''}`);
+  for (const line of s.install) console.log(`    $ ${line}`);
+  // Paused while the steps run, so their own prompts (sudo's) own stdin.
+  if (!isYes(await ask(`Install ${s.name}? [y/N] `))) {
+    console.log('  left alone.');
+    continue;
+  }
+  rl.pause();
+  let code = 0;
+  for (const line of s.install) {
+    console.log(`  → ${line}`);
+    code = await runStep(line, s.root);
+    if (code !== 0) {
+      console.log(`  ✗ exited ${code} — stopping ${s.name} here.`);
+      break;
+    }
+  }
+  rl.resume();
+  const after = await runCheck(s.check, { cwd: s.root });
+  if (after.ok) console.log(`  ✓ ${s.name} is present now.`);
+  else {
+    failed += 1;
+    console.log(`  ✗ ${s.name} still fails its check (${s.check})${code === 0 ? ' — a new shell may be needed for PATH changes' : ''}.`);
+  }
+}
+rl.close();
+process.exit(failed ? 1 : 0);

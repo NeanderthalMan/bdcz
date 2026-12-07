@@ -8,15 +8,15 @@
  *     b7e-jsondiff data_alban.json --keep 'Llanenwr' 'Cwmrith' --write
  *     b7e-jsondiff sequences.json --json
  *
- * bc-dgx7.143 (re-homed from delmar's dv-k4n.37): four delmar sessions each
+ * bc-dgx7.143 (re-homed from dv-k4n.37): four sessions in one content repo each
  * regenerated an atlas JSON file, then wrote their own one-off comparison against the
  * committed copy — a different record key and a different splice script each time,
  * one of them refused twice by the worktree guard for piping `git show` into a
  * hand-rolled diff ("too complex to verify"). This reads the ref side through
  * `lib/gitref.js`'s `readRefFile`, so there is no git pipe to refuse, and it finds
  * "what a record is" itself: an array of objects, or an object with one property that
- * is one (delmar's `sequences.json` is `{sequences: [...]}`; `data_alban.json` and
- * `data_americas.json` are `{key, title, ..., features: [...]}` — the same shape with
+ * is one (e.g. a `sequences.json` that is `{sequences: [...]}`; `data_north.json` and
+ * `data_south.json` are `{key, title, ..., features: [...]}` — the same shape with
  * different metadata beside the array). See `lib/jsondiff.js` for the auto-detection,
  * the field-level diff, and what it deliberately does not recurse into.
  *
@@ -57,6 +57,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

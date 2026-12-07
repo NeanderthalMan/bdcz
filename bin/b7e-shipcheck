@@ -23,6 +23,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { shipcheck } from '../lib/shipcheck.js';
 

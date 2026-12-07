@@ -37,6 +37,12 @@ class WatchService : Service() {
         /** Backoff ladder, in ms, for a server that isn't answering. */
         private val BACKOFF = longArrayOf(2_000, 5_000, 15_000, 30_000, 60_000, 120_000)
 
+        /** Relayed kinds that `/api/poll` also delivers — see [deliverRelayed]. */
+        private val POLL_KINDS = setOf("question", "questions", "foundation-request", "foundation-reply", "reply")
+        private const val POLL_FRESH_MS = 90_000L
+        private const val RELAY_IDLE_MS = 15L * 60_000L
+        private const val RELAY_MAX_AGE_S = 2L * 60L * 60L
+
         fun start(ctx: Context) {
             // isLive, not isPaired: a pairing left on the old cleartext URL cannot be
             // polled at all — every request dies at the socket on the platform's
@@ -59,6 +65,10 @@ class WatchService : Service() {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
     private var loop: Job? = null
+    private var relayLoop: Job? = null
+
+    /** When `/api/poll` last answered. The relay defers to the poll while this is fresh. */
+    @Volatile private var pollOkAt = 0L
 
     /** Keys currently showing a notification, so a resync can clear stale ones. */
     private val showing = mutableSetOf<String>()
@@ -73,6 +83,7 @@ class WatchService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground("Connecting…")
         if (loop?.isActive != true) loop = scope.launch { watch() }
+        if (relayLoop?.isActive != true) relayLoop = scope.launch { relay() }
         // The watcher is the app's reason to exist — bring it back if we're killed.
         return START_STICKY
     }
@@ -129,6 +140,8 @@ class WatchService : Service() {
             try {
                 val poll = withContext(Dispatchers.IO) { Api.poll(conn, since, WAIT_SECONDS) }
                 failures = 0
+                pollOkAt = System.currentTimeMillis()
+                clearRelayed()
                 poll.questions?.let { openCount = it.size }
                 poll.requests?.let { requestCount = it.size }
                 handle(poll)
@@ -314,6 +327,73 @@ class WatchService : Service() {
         val showingKeys = Tray.snapshot(Tray.Chan.STUCK).map { it.key }.toSet()
         for (key in showingKeys - liveKeys) Tray.remove(this, key)
         for (event in stuck) if (event.key != null && event.key !in showingKeys) Notifications.stuck(this, event)
+    }
+
+    /**
+     * Listen to the sealed ntfy relay beside the poll (bc-g9qzr, see [Relay]).
+     *
+     * `/api/relay` is asked on every (re)connect while the daemon answers, and the
+     * answer cached; when it does not answer, the cached topic is used — the daemon
+     * being unreachable is precisely when its "nothing is serving" push is worth having.
+     */
+    private suspend fun relay() {
+        val conn = Prefs.connection(this) ?: return
+        var failures = 0
+        while (scope.isActive) {
+            try {
+                val r = withContext(Dispatchers.IO) { Api.relay(conn) }
+                if (r.optBoolean("subscribe")) Prefs.setRelay(this, r.optString("server"), r.optString("topic"))
+                else Prefs.setRelay(this, null, null)
+            } catch (e: Exception) {
+                // 401 is the poll's to report — it re-pairs and stops the service. Any
+                // other failure is the case the cache exists for.
+                if (Api.isUnauthorized(e)) return
+            }
+            val (server, topic) = Prefs.relay(this) ?: run {
+                // ntfy off or cleartext: nothing to open. Look again now and then, so
+                // turning `encrypt` on reaches the phone without a restart.
+                delay(RELAY_IDLE_MS)
+                null
+            } ?: continue
+            try {
+                withContext(Dispatchers.IO) {
+                    Relay.stream(server, topic, Prefs.relaySince(this@WatchService)) { id, time, message ->
+                        failures = 0
+                        Prefs.setRelaySince(this@WatchService, id)
+                        // A resume replays ntfy's cache, up to half a day of it. A
+                        // certificate warning from this morning is not news by tea.
+                        if (System.currentTimeMillis() / 1000 - time > RELAY_MAX_AGE_S) return@stream
+                        val payload = Relay.open(conn.token, topic, message) ?: return@stream
+                        deliverRelayed(payload)
+                    }
+                }
+            } catch (e: Exception) {
+                failures++
+                if (failures == 1) Log.i(TAG, "relay stream failed (${e.javaClass.simpleName}: ${e.message}) — backing off")
+                delay(BACKOFF[min(failures - 1, BACKOFF.size - 1)])
+            }
+        }
+    }
+
+    /** Relayed cards for things the poll would also bring, cleared once the poll does. */
+    private val relayedKeys = mutableSetOf<String>()
+
+    private fun deliverRelayed(p: org.json.JSONObject) {
+        val kind = p.optString("kind")
+        if (kind in POLL_KINDS) {
+            // The poll already drew this, with its buttons, from the daemon itself. The
+            // relayed copy is for when the poll can't — off the tailnet, daemon down.
+            if (System.currentTimeMillis() - pollOkAt < POLL_FRESH_MS) return
+            synchronized(relayedKeys) { relayedKeys += Notifications.relayed(this, p) }
+        } else {
+            Notifications.relayed(this, p)
+        }
+    }
+
+    /** The poll is back, so its own cards replace the relayed stand-ins. */
+    private fun clearRelayed() {
+        val keys = synchronized(relayedKeys) { relayedKeys.toList().also { relayedKeys.clear() } }
+        keys.forEach { Notifications.cancelRelayed(this, it) }
     }
 
     private fun stopSelfSafely() {

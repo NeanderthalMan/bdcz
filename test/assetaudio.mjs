@@ -42,7 +42,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-assetaudio-'));
 process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
-const { parseDecision, AUDIO_EXT_RE } = await import(LIB('decision.js'));
+const { parseDecision, AUDIO_EXT_RE, VIDEO_EXT_RE } = await import(LIB('decision.js'));
 const { createApp, listen, parseByteRange } = await import(LIB('server.js'));
 
 let failures = 0;
@@ -219,7 +219,8 @@ await checkAsync(async () => {
   const probe = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'wma', 'aiff', 'mid', 'mp4', 'webm'];
   for (const ext of probe) {
     const res = await get(clip(`probe.${ext}`));
-    const playable = AUDIO_EXT_RE.test(`probe.${ext}`);
+    // A film is served too since bc-iebag; it is held to its own sorter in assetvideo.mjs.
+    const playable = AUDIO_EXT_RE.test(`probe.${ext}`) || VIDEO_EXT_RE.test(`probe.${ext}`);
     assert.equal(res.status === 200, playable, `.${ext}: served=${res.status === 200} but the card ${playable ? 'plays' : 'does not play'} it`);
     if (!playable) assert.equal(res.status, 415, `.${ext} is refused as an unsupported type`);
   }

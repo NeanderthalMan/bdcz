@@ -3,14 +3,14 @@
  * `b7e-repo` — what another workspace's checkout actually looks like, before writing a
  * command aimed at it.
  *
- *   b7e-repo -w sorrel                the checkout it resolves to, grouped and profiled
- *   b7e-repo -w sorrel --json         the same, as one JSON object
+ *   b7e-repo -w acme                the checkout it resolves to, grouped and profiled
+ *   b7e-repo -w acme --json         the same, as one JSON object
  *   b7e-repo --dir <root>             a tree given by path, for a repo with no workspace
- *   b7e-repo -w sorrel --run          only the "how do I execute against it" half
+ *   b7e-repo -w acme --run          only the "how do I execute against it" half
  *
- * bc-dgx7.113 is the session audit's finding: `bc-dgx7.16` (b7e-where, targeting sorrel),
+ * bc-dgx7.113 is the session audit's finding: `bc-dgx7.16` (b7e-where, targeting a web-app repo),
  * `bc-dgx7.15` (b7e-model, same target, same hour, no shared context) and `bc-dgx7.97`
- * (b7e-take, targeting delmar) each built a command that operates on a *different* repo
+ * (b7e-take, targeting a content repo) each built a command that operates on a *different* repo
  * in the constellation, and each rediscovered that repo's shape from scratch, by hand,
  * differently — an `ls` three levels deep, a `.venv/bin/python3` found by listing
  * `.venv/bin`, a wrong roster (`.claude/agents/`, six files) tried before the right one
@@ -32,6 +32,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, workspaceRoots } from '../lib/config.js';

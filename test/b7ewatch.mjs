@@ -293,6 +293,48 @@ await checkAsync('--run <id> started from one worktree is readable from another'
   assert.match(r.stdout, /\(main\)/, "the run's own worktree tag travels with it, not the caller's");
 });
 
+await checkAsync('--run re-checks at the commit the run measured, not in the caller\'s tree — never "stale" for a real red (bc-xl7n.278)', async () => {
+  const repo = makeRepo('runtree', { 'test/base.mjs': passing() });
+  // The run measured a tree where test/flip.mjs is red...
+  fs.writeFileSync(path.join(repo, 'test', 'flip.mjs'), failing('red at the measured commit'));
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'measured tree: flip is red');
+  const { runId, file } = await gaterun.startRun(repo, { suites: ['test/flip.mjs'] });
+  gaterun.appendResult(file, { suite: 'test/flip.mjs', status: 'fail', elapsed: 0.1 });
+  gaterun.endRun(file, { status: 'fail', elapsed: 0.1 });
+  // ...and the caller sits in a different checkout where the same suite happens to pass.
+  const other = path.join(repo, '.claude', 'worktrees', 'other');
+  git(repo, 'worktree', 'add', '-q', '-b', 'other-branch', other, 'origin/main');
+  fs.mkdirSync(path.join(other, 'test'), { recursive: true });
+  fs.writeFileSync(path.join(other, 'test', 'flip.mjs'), passing());
+  git(other, 'add', '-A');
+  git(other, 'commit', '-q', '-m', 'caller tree: flip passes');
+  const r = run(other, ['--run', runId]);
+  assert.doesNotMatch(r.stdout, /stale/, r.stdout);
+  assert.match(r.stdout, /test\/flip\.mjs \(new — not on origin\/main\)/, r.stdout);
+  assert.match(r.stdout, /checked at [0-9a-f]{8}, the commit the run measured/);
+  assert.equal(r.status, 1);
+});
+
+await checkAsync('--run with no recorded commit says the caller tree answered and never claims "stale"', async () => {
+  const repo = makeRepo('runnosha', { 'test/ok.mjs': passing() });
+  const f = path.join(await gaterun.runsDir(repo), 'runnosha-old-run.jsonl');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(
+    f,
+    [
+      JSON.stringify({ type: 'start', at: new Date().toISOString(), total: 1, suites: ['test/ok.mjs'], worktree: 'elsewhere' }),
+      JSON.stringify({ type: 'result', suite: 'test/ok.mjs', status: 'fail', elapsed: 0.1 }),
+      JSON.stringify({ type: 'end', at: new Date().toISOString(), status: 'fail' }),
+    ].join('\n') + '\n'
+  );
+  const r = run(repo, ['--run', 'runnosha-old-run']);
+  assert.doesNotMatch(r.stdout, /now passes — stale/, r.stdout);
+  assert.match(r.stdout, /not verified/);
+  assert.match(r.stdout, /run recorded no commit/);
+  assert.equal(r.status, 1);
+});
+
 await checkAsync('--wait blocks until the run ends, then reports the final result', async () => {
   const { file } = await gaterun.startRun(wt1, { suites: ['test/green.mjs'] });
   const child = spawn(process.execPath, [BIN, '--wait', '--timeout', '10'], { cwd: wt1, encoding: 'utf8' });

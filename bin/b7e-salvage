@@ -6,7 +6,7 @@
  *     b7e-salvage -w beadcause -b bc-dgx7.134
  *     b7e-salvage -w beadcause -b bc-dgx7.134 --diff
  *     b7e-salvage -w beadcause -b bc-dgx7.134 --diff lib/foo.js --json
- *     b7e-salvage -w loremia -b lm-gr6.36 --all --patch-dir
+ *     b7e-salvage -w acme -b lm-gr6.36 --all --patch-dir
  *
  * bc-dgx7.134: four sessions read an earlier attempt's worktree by hand, four
  * different ways — `cd` into a guessed path (usually wrong: the directory is the
@@ -38,6 +38,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { resolveSessionDir } from '../lib/session.js';

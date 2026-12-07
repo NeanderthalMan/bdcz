@@ -100,7 +100,7 @@
  * the document and the other two are recoverable by hand.
  */
 import fs from 'node:fs';
-import YAML from 'yaml';
+import { parseBeadYaml } from '../lib/yamlforgive.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 // A binary, not a lib module — lib/advocate.js never imports bin/plan.js, so unlike
@@ -145,7 +145,7 @@ if (!ws || !epicId || has('--help') || has('-h')) {
 const raw = file ? fs.readFileSync(file, 'utf8') : fs.readFileSync(0, 'utf8');
 let spec;
 try {
-  spec = YAML.parse(raw);
+  spec = parseBeadYaml(raw);
 } catch (err) {
   warn(`that is not valid YAML — ${err.message.split('\n')[0]}`);
   process.exit(3);

@@ -21,6 +21,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { checkNames, loadTrackerRows, describeClaim, isValidName } from '../lib/taken.js';

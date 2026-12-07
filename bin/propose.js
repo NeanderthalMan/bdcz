@@ -45,11 +45,13 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
+import { parseBeadYaml } from '../lib/yamlforgive.js';
 import { loadConfig } from '../lib/config.js';
 import { parseProposal, proposalBody, proposalTitle, dupeNote } from '../lib/proposal.js';
 import { annotateDuplicates, liveCandidates } from '../lib/dupe.js';
 import { parseJson } from '../lib/bd.js';
 import { beadType, park, questionType } from '../lib/park.js';
+import { questionHomeSync } from '../lib/homing.js';
 import { ownAddresseeLabels } from '../lib/addressee.js';
 import { bylineFor } from '../lib/byline.js';
 import { cfgForWorkspace } from '../lib/accounts.js';
@@ -88,7 +90,7 @@ const raw = file ? fs.readFileSync(file, 'utf8') : fs.readFileSync(0, 'utf8');
  */
 let spec;
 try {
-  spec = YAML.parse(raw);
+  spec = parseBeadYaml(raw);
 } catch (err) {
   console.error(`beadcause-propose: that is not valid YAML — ${err.message.split('\n')[0]}`);
   process.exit(3);
@@ -169,6 +171,17 @@ const body = proposalBody(ws.name, flagged, {
  */
 const type = kind === 'conflict' && from ? questionType(beadType(bd, from)) : 'task';
 
+/**
+ * Under the effort it came out of — bc-or3e3. A conflict parks `--from`, so its walk starts
+ * one step above that bead (bd refuses an epic blocked by its own child); a discovery is
+ * merely about it. No `--from`, or a `--from` under nothing, and the card is filed loose as
+ * before, which the Inbox draws under "Unhomed questions". Never refuses: a proposal
+ * arriving here has already been written, and losing it over a lookup is the wrong trade.
+ */
+const parent = from
+  ? questionHomeSync(bd, kind === 'conflict' ? { parks: [from] } : { about: [from] }).parent
+  : '';
+
 const out = bd([
   'create',
   '--title',
@@ -177,6 +190,7 @@ const out = bd([
   type,
   '--priority',
   String(kind === 'conflict' ? 1 : priority),
+  ...(parent ? ['--parent', parent, '--no-inherit-labels'] : []),
   '--label',
   'human',
   '--label',

@@ -77,6 +77,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -165,7 +166,12 @@ const methodArg = arg('--method');
 const reviewFlag = has('--review');
 const agentId = arg('--agent') || process.env.BEADCAUSE_AGENT || 'worker';
 const dirFlag = arg('--dir');
-const renameScript = arg('--rename-script') || path.join(os.homedir(), '.claude', 'rename-session.sh');
+// `~/.claude/rename-session.sh` is not on every host (the studio box has none), so without
+// an explicit --rename-script the shell script is used only where it exists, and
+// `b7e-rename` — the same two stores, written from lib/retitle.js — everywhere else.
+const homeRenameScript = path.join(os.homedir(), '.claude', 'rename-session.sh');
+const renameScript =
+  arg('--rename-script') || (fs.existsSync(homeRenameScript) ? homeRenameScript : path.join(path.dirname(fileURLToPath(import.meta.url)), 'b7e-rename'));
 const requestedOwed = String(arg('--marker') || '')
   .split(',')
   .map((w) => w.trim())
@@ -279,10 +285,9 @@ async function main() {
         try {
           const out = execFileSync(renameScript, ['--show'], { encoding: 'utf8' });
           const m = /title:\s*(.*)/.exec(out);
-          if (m) {
-            const t = m[1].trim();
-            if (t && t !== '(none)') current = t;
-          }
+          // rename-session.sh prints `title: <name>`; b7e-rename prints the bare name.
+          const t = (m ? m[1] : out.split('\n')[0]).trim();
+          if (t && t !== '(none)') current = t;
         } catch {
           // No current session to read — the fallback below builds a name instead.
         }

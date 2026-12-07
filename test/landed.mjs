@@ -626,6 +626,21 @@ const closesOf = (bd) => bd.writes.filter((w) => w.kind === 'close');
 
 {
   forgetPrefixes();
+  // bc-xl7n.254: this repo's merged #410 must not close a card for ANOTHER repo's #410.
+  scene({ views: {} });
+  const other = orphanCard({
+    description: orphanCard().description.replace('olduser/widgets', 'Northwind/example-service').replace('olduser/widgets/pull', 'Northwind/example-service/pull'),
+  });
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [other] });
+  const result = await reconcileLanded(bd, ws('merged-foreign'), REPO, {
+    rows: [{ number: 410, state: 'MERGED', mergedAt: new Date().toISOString(), title: 'unrelated', headRefName: 'x', url: 'https://github.com/NeanderthalMan/widgets/pull/410' }],
+  });
+  check('a card for another repo with the same PR number is not closed by this repo merging it', closesOf(bd).length === 0 && result.cards.length === 0, JSON.stringify(bd.writes));
+  check('…and the skip names the other repo', result.skipped.some((x) => x.id === 'wg-orphan' && /example-service/.test(x.why)), JSON.stringify(result.skipped));
+}
+
+{
+  forgetPrefixes();
   // bc-xl7n.182: a card filed against a different repo must not be judged by this one.
   scene({ views: { 410: GONE(410) } });
   const foreignCard = orphanCard({

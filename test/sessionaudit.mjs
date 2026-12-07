@@ -70,6 +70,10 @@ const {
   oldestUnreadAt,
   options,
   readLedger,
+  repeatedMisses,
+  missBead,
+  MISS_LABEL,
+  MISS_REPEATS,
   sessionsIn,
   skillLibrary,
 } = await import(LIB('sessionaudit.js'));
@@ -786,6 +790,63 @@ await checksAsync('a nudge never throws at the advocate that gave it', async () 
   const out = await auditor.audit(repo, WS);
   assert.equal(out.ran, false);
   assert.match(out.why, /switched off/);
+});
+
+/* -------------------------------------------- 6. a miss that keeps happening (bc-ip8t0.16) */
+
+console.log('\na miss repeated three times becomes a bead');
+
+checks('repeatedMisses counts records per command, and restarts after each bead filed', () => {
+  const m = (existing, at, sessions = ['bc-aaa']) => ({ slug: existing, existing, sessions, at });
+  const misses = [m('b7e-apply', '1'), m('b7e-apply', '2', ['bc-bbb.2']), m('b7e-detach', '2'), m('b7e-apply', '3', ['bc-aaa', 'bc-ccc'])];
+  const due = repeatedMisses(misses, []);
+  assert.deepEqual(due.map((d) => d.command), ['b7e-apply'], 'two records of b7e-detach are not three');
+  assert.equal(due[0].records, MISS_REPEATS);
+  assert.deepEqual(due[0].sessions, ['bc-aaa', 'bc-bbb.2', 'bc-ccc'], 'every cited session, once');
+  assert.deepEqual(repeatedMisses(misses, [{ command: 'b7e-apply', at: '3' }]), [], 'filed once is not filed again for the same records');
+  const again = [...misses, m('b7e-apply', '4'), m('b7e-apply', '5'), m('b7e-apply', '6')];
+  assert.equal(repeatedMisses(again, [{ command: 'b7e-apply', at: '3' }])[0]?.records, 3, 'three more after the bead is a fix that did not take');
+  assert.deepEqual(repeatedMisses([m('not a command', '1'), m('not a command', '2'), m('not a command', '3')], []), []);
+});
+
+checks('the bead says which command, how often, and where to look', () => {
+  const b = missBead({ command: 'b7e-apply', records: 4, sessions: ['bc-aaa', 'bc-ccc'], from: '2026-11-01', to: '2026-11-20' });
+  assert.match(b.title, /^b7e-apply keeps being done by hand/);
+  assert.ok(b.labels.includes(MISS_LABEL) && b.labels.includes(SKILL_LABEL), b.labels.join(','));
+  assert.match(b.description, /4 audit runs/);
+  assert.match(b.description, /bc-aaa, bc-ccc/);
+  assert.match(b.description, /DEFAULT_TOOL_LIST/, 'the allowlist is the first place to look');
+  assert.ok(b.acceptance.length > 40);
+});
+
+const MISS_ANSWER = blockOf(`findings:
+  - command: b7e-onlymiss
+    title: Sessions assembled what b7e-onlymiss prints
+    kind: miss
+    existing: b7e-onlymiss
+    sessions: [bc-aaa, bc-ccc]
+    evidence: Both read three files by hand.
+`);
+
+await checksAsync('the third audit run that records the same miss files one bead, and the fourth does not', async () => {
+  const before = (await readLedger(repo)).misses.filter((x) => x.existing === 'b7e-onlymiss').length;
+  assert.equal(before, 0, 'the fixture starts with no record of this command');
+  const filed = [];
+  for (let i = 0; i < MISS_REPEATS + 1; i += 1) {
+    const bd = fakeBd();
+    const { auditor } = auditorOver({ bd, answer: MISS_ANSWER, now: () => when + (10 + i) * 60_000 });
+    const out = await auditor.audit(repo, WS, { force: true });
+    assert.equal(out.ran, true, out.why);
+    filed.push(bd.created.filter((c) => c.issue.labels.includes(MISS_LABEL)).length);
+    if (i === MISS_REPEATS - 1) {
+      assert.equal(out.missFiled.length, 1, JSON.stringify(out));
+      assert.equal(out.missFiled[0].command, 'b7e-onlymiss');
+      assert.match(git('log', '-1', '--format=%B', AUDIT_REF), /for repeated misses of b7e-onlymiss/);
+    }
+  }
+  assert.deepEqual(filed, [0, 0, 1, 0], 'filed on the third record and only then');
+  const ledger = await readLedger(repo);
+  assert.equal(ledger.missBeads.filter((x) => x.command === 'b7e-onlymiss').length, 1, 'the ledger remembers it was filed');
 });
 
 /* --------------------------------------------------------------------- done */

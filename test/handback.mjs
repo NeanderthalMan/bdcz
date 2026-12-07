@@ -141,6 +141,9 @@ async function arena({
       reconcileLanded: false,
       askSuperseded: false,
       flagInMain: false,
+      // The plan gate (bc-ar647.1) is on by default and has its own suite next to
+      // test/plandispatch.mjs; this one is about what an endorsed plan does.
+      planGate: false,
       ...overrides,
     },
   };

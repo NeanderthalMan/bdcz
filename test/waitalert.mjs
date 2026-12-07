@@ -136,5 +136,16 @@ await check('off macOS the desktop notification is a quiet false, not an osascri
   assert.match(read('bin', 'open-handoff'), /uname -s\)" != Darwin/, 'open-handoff does not reach osascript off a Mac');
 });
 
+await check('the notification is posted through iTerm (OSC 9) so a click opens the session, not Script Editor', async () => {
+  const { osc9, notifyIterm } = await import(LIB('waitalert.js'));
+  assert.equal(osc9('Handoff x', 'waiting'), '\x1b]9;Handoff x — waiting\x07');
+  assert.equal(osc9('a\x07b', 'c\x1b]9;d'), '\x1b]9;a b — c ]9;d\x07', 'a title cannot end the sequence or start another');
+  assert.equal(await notifyIterm('/dev/ttys001', { title: 't', message: 'm' }, { platform: 'linux' }), false, 'off a Mac');
+  assert.equal(await notifyIterm('/etc/passwd', { title: 't', message: 'm' }, { platform: 'darwin' }), false, 'only a tty');
+  const src = read('lib', 'waitalert.js');
+  const ring = src.slice(src.indexOf('export async function ringMac'));
+  assert.ok(ring.indexOf('notifyIterm(tty') > 0 && ring.indexOf('notifyIterm(tty') < ring.indexOf('notifyMac('), 'iTerm first, osascript only as the fallback');
+});
+
 console.log(failures ? `\n\x1b[31m${failures} of ${ran} failed\x1b[0m` : `\n\x1b[32m${ran} passed\x1b[0m`);
 process.exit(failures ? 1 : 0);

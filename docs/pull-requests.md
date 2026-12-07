@@ -2535,10 +2535,10 @@ doing said only how many there were.
 
 So every advocate carries a folded `Requested endorsements` section, and which beads land
 in whose is a hybrid rather than one rule. Verbatim, from the answer that settled it
-(bc-w156.2): *"shown under EpicAdvocate if they were produced by its work or by the agents
+(bc-w156.2): *"shown under EffortAdvocate if they were produced by its work or by the agents
 it spawns. per workspace otherwise."*
 
-- **Under an EpicAdvocate** where the graph says so. An advocate's agents are the sessions
+- **Under an EffortAdvocate** where the graph says so. An advocate's agents are the sessions
   opened on beads under its epic, and a discovery one of them files is filed *under* the
   bead it was working — `beadcause-file` homes it there and keeps the parent even when bd
   refuses to hold the provenance edge beside it. So the epic is an ancestor of the held

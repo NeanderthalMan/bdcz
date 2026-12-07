@@ -205,6 +205,78 @@ const num = (v) => (/^-?[\d.]+px$/.test(v) ? parseFloat(v) : null);
 }
 
 {
+  // **The phone floor** (bc-ip8t0.20, decided in bc-sb66q). Below 720px no text renders
+  // under 13px: the two steps under it are tokens, `--type-9` and `--type-11`, which are
+  // 9px and 11px on a wide screen and 13px on a phone. The scale above is unchanged — the
+  // tokens are its steps — so what this holds is that they are *only* reachable as tokens.
+  // A bare `font-size: 11px` would still be on the scale and would pass every check
+  // above, and it is the whole of how the floor leaks: one line, 11px on every phone.
+  const FLOORED = SIZES.map(num).filter((n) => n < 12);
+  const literal = [];
+  for (const file of SHEETS) {
+    const src = blank(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    src.split('\n').forEach((line, i) => {
+      for (const m of line.matchAll(/font-size\s*:\s*([\d.]+)px\b/g)) {
+        if (Number(m[1]) < 12) literal.push(`${file}:${i + 1}  font-size: ${m[1]}px`);
+      }
+      for (const m of line.matchAll(/font\s*:\s*(?:\d{3}\s+)?([\d.]+)px\b/g)) {
+        if (Number(m[1]) < 12) literal.push(`${file}:${i + 1}  font: … ${m[1]}px`);
+      }
+    });
+  }
+  check(
+    `no text below 12px is written as a literal — ${FLOORED.map((n) => `var(--type-${n})`).join(' and ')} instead, so a phone can floor it`,
+    literal.length === 0,
+    literal.slice(0, 12).join('\n      ')
+  );
+
+  // And the tokens do what they say: a wide-screen value on the scale, and a phone value
+  // that is a step at or above 12. Read off the sheet rather than trusted, because the
+  // check above is only as good as the tokens it sends everything to.
+  const sheet = blank(fs.readFileSync(path.join(ROOT, 'public/style.css'), 'utf8'));
+  const rootBlock = /(?:^|\n):root\s*\{([^}]*)\}/.exec(sheet)?.[1] || '';
+  const phone = [...sheet.matchAll(/@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*:root\s*\{([^}]*)\}/g)];
+  const token = (body, n) => new RegExp(`--type-${n}\\s*:\\s*([\\d.]+px)`).exec(body)?.[1] || null;
+  for (const n of FLOORED) {
+    check(`--type-${n} is ${n}px on a wide screen`, token(rootBlock, n) === `${n}px`, `:root says ${token(rootBlock, n)}`);
+    const lifted = phone.map((m) => ({ at: Number(m[1]), v: token(m[2], n) })).filter((x) => x.v);
+    check(
+      `--type-${n} is lifted to a step of at least 12px below a phone breakpoint`,
+      lifted.length > 0 && lifted.every((x) => SIZES.includes(x.v) && num(x.v) >= 12 && x.at >= 400),
+      JSON.stringify(lifted)
+    );
+  }
+
+  // The tap-target net that rides with it on a phone: every button, select and summary at
+  // least 40px both ways (the block at the end of public/style.css says why three layers).
+  check(
+    'the phone tap-target net is still there — :where(button, select, summary …) at 40px',
+    /@media\s*\(max-width:\s*719px\)\s*\{\s*:where\(button,\s*select,\s*summary[^{]*\{\s*min-height:\s*40px;\s*min-width:\s*40px;/.test(sheet)
+  );
+
+  // **The one exemption: the bead graph's SVG labels** (bc-ip8t0.83). public/graph.js sets
+  // its text with `.attr('font-size', 10.5)` and `8.5` — SVG user units, not CSS px — inside
+  // a pan-and-zoom canvas, so the size on the glass is units × the current zoom and no
+  // stylesheet token reaches it. The floor cannot be applied there without breaking what
+  // the canvas is for: text drawn proportionally to its 132×40 node box keeps the same
+  // rendered size however it is scaled (fit just rescales the lot), so reaching 12px at the
+  // fit zoom means either overflowing every box (a 20-char title at 13 units is wider than
+  // the node) or opening zoomed in past 1:1 (k ≥ ~1.15 for titles, ≥ 1.4 for the 8.5
+  // meta lines) so the family no longer fits — which fit() and test/graphfit.mjs exist to
+  // guarantee. It is a figure you pinch, not a text run: a reader who cannot read a label
+  // spreads two fingers, to ZOOM_MAX 3, where it is 31px. So the canvas is exempt, and the
+  // exemption is exactly three literals — pinned, so a new SVG text added at some other
+  // size is noticed here rather than inheriting the exemption by accident.
+  const graph = fs.readFileSync(path.join(ROOT, 'public/graph.js'), 'utf8');
+  const svgSizes = [...graph.matchAll(/\.attr\(\s*'font-size'\s*,\s*([\d.]+)\s*\)/g)].map((m) => m[1]);
+  check(
+    "the graph's SVG labels are the exempt canvas: exactly the 10.5 title and two 8.5 meta lines (bc-ip8t0.83)",
+    svgSizes.join(',') === '10.5,8.5,8.5',
+    `public/graph.js sets font-size ${svgSizes.join(', ')}`
+  );
+}
+
+{
   // The blanking is load-bearing — without it this suite reads manifest.mjs-style prose
   // and its own header as violations. Prove it still works rather than assuming it.
   const src = blank('a { /* border-radius: 7px; */ color: red; }\nb { content: "border-radius: 9px"; }');

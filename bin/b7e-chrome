@@ -54,6 +54,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { listChromes, reapChromes, FLOOR_HOURS, tmpRoot } from '../lib/strays.js';

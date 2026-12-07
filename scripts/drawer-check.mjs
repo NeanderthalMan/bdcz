@@ -24,9 +24,9 @@
 //     rule for closing a subordinate view (public/drawer.js's header, and bc-l8jp.3:
 //     `/session` used to close to `/sessions`, a path that has served the Advocates
 //     page since it absorbed the sessions view, so closing one view opened another);
-//   - the graph is still the graph in there: the scope toggle works at drawer width
-//     and renames the header with it, and the detail sheet opens inside the panel
-//     rather than across the window;
+//   - the graph is still the graph in there: the bead's family draws at drawer width
+//     with the bead ringed and no whole-workspace toggle left (bc-1kwl.41), and the
+//     detail sheet opens inside the panel rather than across the window;
 //   - full width on a phone, inset on a wide screen, backdrop dismisses;
 //   - a pasted /graph URL still loads the standalone page, with no drawer in it.
 //
@@ -205,13 +205,16 @@ const WORK = {
   ],
 };
 
+// The family shape `/api/graph?id=` answers since bc-1kwl.40: every node tagged with
+// its role, links as ids.
 const GRAPH = {
   nodes: [
-    { id: 'dr-one', title: BEAD.title, status: 'open', priority: 1, layer: 0 },
-    { id: 'dr-two', title: 'The bead waiting on it', status: 'open', priority: 2, layer: 1 },
+    { id: 'dr-one', title: BEAD.title, status: 'open', priority: 1, layer: 0, role: 'self' },
+    { id: 'dr-two', title: 'A child of it', status: 'open', priority: 2, layer: 1, role: 'child' },
   ],
-  links: [{ source: 'dr-one', target: 'dr-two' }],
+  links: [{ source: 'dr-one', target: 'dr-two', type: 'parent-child' }],
   empty: false,
+  focus: 'dr-one',
 };
 
 /* ------------------------------------------------------------------ server */
@@ -803,16 +806,21 @@ try {
     } page header(s) still showing inside`
   );
 
-  // The scope toggle is not chrome — it is the graph — so it stays, and it renames
-  // the drawer as it goes. A header that read the title once would still say the
-  // bead's id over a picture of the whole workspace.
-  const toggled = await evalJs(s, clickInDrawer('.scope-btn[data-scope="all"]'));
-  const renamed = await waitFor(s, `(${STATE}).head === ${JSON.stringify(WS)}`, 40);
-  const scoped = await evalJs(s, STATE);
+  // There is no whole-workspace view any more (bc-1kwl.41), so the toggle that switched
+  // to it must be gone from in here too — and what is drawn is the bead's family, laid
+  // out at drawer width with the bead itself ringed.
+  const family = await evalJs(
+    s,
+    `(() => { try { const d = document.querySelector('.drawer-frame').contentDocument;
+      return { self: d.querySelectorAll('g.gn.self .gn-self').length, nodes: d.querySelectorAll('g.gn').length,
+        caps: [...d.querySelectorAll('text.gcap')].map((t) => t.textContent) }; } catch (e) { return null; } })()`
+  );
   check(
-    'the scope toggle still works at drawer width, and the header follows it',
-    toggled && renamed && scoped.inner && scoped.inner.scope === 2,
-    toggled ? `header says ${JSON.stringify(scoped.head)} · ${scoped.inner ? scoped.inner.scope : '?'} scope buttons` : 'no scope toggle in there'
+    'the family draws at drawer width, with no workspace toggle left',
+    graphChrome.inner && graphChrome.inner.scope === 0 && family && family.self === 1 && family.nodes === 2,
+    family
+      ? `${family.nodes} beads, ${family.self} ringed, bands ${JSON.stringify(family.caps)} · ${graphChrome.inner ? graphChrome.inner.scope : '?'} scope buttons`
+      : 'could not read the drawer'
   );
 
   await back(s);

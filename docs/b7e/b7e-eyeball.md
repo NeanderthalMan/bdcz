@@ -73,7 +73,9 @@ a fixture document as `payload` — the synthetic groups a module is mounted on.
 any top-level key starting with `/` is served at that path — the API response a real page is
 fed. Two payloads and one width is `bc-dgx7.5`'s four-state sweep in one call. Everything
 else under `/api/*` answers `{}` rather than 404, because a 404 on a route a page merely
-polls hides the top bar and reads as the feature being broken.
+polls hides the top bar and reads as the feature being broken. Which keys a real page
+needs, and bodies for them built by the server's own functions, are what
+[`b7e-payload`](b7e-payload.md) writes. Start there rather than grepping for fetch calls.
 
 What it serves is the **working tree**, behind the app's own alias *and hop* tables, derived
 from `lib/server.js` by `lib/pagealias.js` rather than copied. Both halves are needed: a

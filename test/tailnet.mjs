@@ -74,6 +74,18 @@ async function load() {
 
 try {
   // ------------------------------------------------------------------ the interfaces
+  // ------------------------------------------------ candidate list (bc-obucr.10)
+  {
+    const { TAILSCALE_CANDIDATES } = await import(`../lib/config.js?${Math.random()}`);
+    check('the Linux package path /usr/bin/tailscale is a candidate', () => {
+      assert.ok(TAILSCALE_CANDIDATES.includes('/usr/bin/tailscale'), JSON.stringify(TAILSCALE_CANDIDATES));
+    });
+    check('scripts/install.sh have_tailscale looks at every candidate tailscaleBin does', () => {
+      const sh = fs.readFileSync(new URL('../scripts/install.sh', import.meta.url), 'utf8');
+      const fn = sh.slice(sh.indexOf('have_tailscale() {'));
+      for (const c of TAILSCALE_CANDIDATES) assert.ok(fn.slice(0, 700).includes(c), `install.sh misses ${c}`);
+    });
+  }
   {
     delete process.env.BEADCAUSE_TAILSCALE;
     const { localAddresses, addressIsHere, tailnetState } = await load();

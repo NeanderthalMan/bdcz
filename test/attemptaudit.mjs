@@ -357,7 +357,7 @@ console.log('\nevery sentence matched is one lib/advocate.js writes');
     ['gone, slot freed', 'its window is gone — the slot is free'],
     ['a window opening', 'opened a session on ${bead.id}'],
     ['a conversation resumed', ' rather than briefing a new session'],
-    ["an epic's planner opening", 're-opened the Epic Advocate on ${epic.id} — '],
+    ["an epic's planner opening", 're-opened the Effort Advocate on ${epic.id} — '],
     ['iTerm refusing', 'could not open a session on ${bead.id} — '],
     ['the park line', "${bringBack ? 'parked' : 'closed'} ${rec.kind} ${what} — ${said}"],
   ];
@@ -437,10 +437,10 @@ console.log('\nreading the log off disk');
 {
   // A planner park is the same defect wearing the roster's other hat.
   const log = [
-    line("re-opened the Epic Advocate on bc-v — `bc-v.1` was filed under it"),
-    parked('bc-v', 'epic-advocate'),
+    line("re-opened the Effort Advocate on bc-v — `bc-v.1` was filed under it"),
+    parked('bc-v', 'effort-advocate'),
     exited('bc-v'),
-    line("re-opened the Epic Advocate on bc-v — `bc-v.2` was filed under it"),
+    line("re-opened the Effort Advocate on bc-v — `bc-v.2` was filed under it"),
     exited('bc-v'),
   ];
   const v = one(log, { 'bc-v': 2 }, 'bc-v');

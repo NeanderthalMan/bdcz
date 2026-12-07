@@ -197,7 +197,7 @@ function load({ local = new Map(), search = '', storage = 'ok', workspace = 'all
   const window = {
     beadcause: {
       space,
-      sendQueue: { create: () => ({ attach() {}, say() {}, sync() {}, repaint() {} }) },
+      sendQueue: { create: () => ({ attach() {}, say() {}, sync() {}, repaint() {}, restore() {} }) },
     },
     // Only reached by an assistant message, and this fixture says nothing back — but a
     // ReferenceError here would read as the strip being broken.

@@ -360,7 +360,8 @@
        * the list is the half you can act on here. The other half is not hidden so much
        * as addressed elsewhere — `/endorse` has group-select and Endorse all, and the
        * inbox deliberately does not rebuild either (the count row at the top of Held in
-       * public/app.js is the way through).
+       * public/app.js is the way through). One at a time, a held bead is endorsed or
+       * declined from the unnarrowed Inbox's "Held for you" section (bc-ip8t0.7).
        */
       sub: {
         id: 'asked',
@@ -1243,6 +1244,8 @@
     mount,
     /** Which pill is lit. `epics` — Home, nothing narrowed — when nothing is selected. */
     current,
+    /** One pill's count from the last survey — `home` is what the Inbox badge says. */
+    counted: (id) => Number(state.counts?.[id]) || 0,
     /** Tap a pill: exclusive, and a place clears the selection. */
     pick,
     /** The slice `?kind=` asks for — a pill tapped on another page. Null for none. */
@@ -1285,6 +1288,17 @@
     setSub,
     /** Does this row survive its kind's sub-filter alone? What `surveyKinds` counts through. */
     inSub,
+    /**
+     * Does this row count toward the Inbox pill's number? The same test `survey` sums by:
+     * a row of a slice kind (not the board's, not Work's) that survives its own
+     * sub-filter. The space picker counts its rows by this (bc-ce19i), so `architecture
+     * (54)` in the dropdown is the number the Inbox pill shows once you have picked it —
+     * a second rule for the same number would be the drift `survey` exists to prevent.
+     */
+    inHome: (q) => {
+      const kind = BY_ID.get(kindOf(q));
+      return Boolean(kind?.test && !kind.board && !kind.work && inSub(q));
+    },
     /** Every kind the current scope can contain, in display order. */
     usable: () => [...state.usable],
     /** The kinds' half of what is narrowed, for an empty state that has to explain itself. */

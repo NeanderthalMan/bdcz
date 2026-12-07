@@ -6,7 +6,7 @@
  *
  * bc-xl7n.172: `beadcause-memory debrief <text...>` takes its report only as literal
  * argv text, and the harness's own worktree sandbox guard refuses a Bash call the
- * moment that text contains a word like "git" — four loremia sessions (lm-52r.24,
+ * moment that text contains a word like "git" — four acme sessions (lm-52r.24,
  * lm-gr6.166, lm-5eu.77, lm-5eu.80) each hit this independently and worked around it a
  * different way, one of them losing a real finding doing it: lm-5eu.80's surviving
  * debrief ended up "test message only" after three refused attempts, and the discovery
@@ -28,6 +28,7 @@
  *
  * @grant write: appends one entry to refs/beadcause/debrief/<bead>, the same tier-4 store beadcause-memory debrief already writes
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 
 import { debrief } from '../lib/memory.js';

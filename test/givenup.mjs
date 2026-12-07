@@ -11,7 +11,7 @@
  *
  * The only line that ever mentioned the state welded it to a thirty-second settle —
  * `3 ready · 3 settling or already tried` — and named no ids. bc-xl7n.37 was read as
- * healthy by five consecutive Epic Advocate passes on the strength of it, and the reading
+ * healthy by five consecutive Effort Advocate passes on the strength of it, and the reading
  * was reasonable every time, because the Mac genuinely was at its worker limit. It cost
  * that bead a committed, passing, never-pushed test suite: its second window had the work
  * on disk when it died, and there is no third.
@@ -516,7 +516,7 @@ async function drawConsole(payload) {
 const card = (over = {}) => ({
   workspace: 'alpha',
   workers: [],
-  epicAdvocates: [],
+  effortAdvocates: [],
   limit: 2,
   epicLimit: 2,
   queue: 1,

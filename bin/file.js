@@ -65,13 +65,16 @@
  */
 import fs from 'node:fs';
 import YAML from 'yaml';
+import { parseBeadYaml } from '../lib/yamlforgive.js';
 import { loadConfig } from '../lib/config.js';
+import { findWorkspace, clientWorkspaces } from '../lib/remotews.js';
 import { Bd } from '../lib/bd.js';
 import { parseProposal, dupeNote } from '../lib/proposal.js';
 import { annotateDuplicates, liveCandidates } from '../lib/dupe.js';
 import { sameJob, refusalComment } from '../lib/samejob.js';
 import { fileBeads, PRIORITY_FLOOR } from '../lib/filing.js';
 import { autoEndorseAllowed } from '../lib/spaces.js';
+import { undeclaredFilingWarning } from '../lib/surfacehold.js';
 
 function arg(...names) {
   for (const n of names) {
@@ -88,10 +91,10 @@ const wsName = arg('--workspace', '-w');
 const from = arg('--from', '-b');
 const file = arg('--file', '-f');
 
-const ws = cfg.workspaces.find((w) => w.name === wsName);
+const ws = findWorkspace(cfg, wsName);
 if (!ws || has('--help') || has('-h')) {
   console.error('usage: beadcause-file -w <workspace> [--from <bead>] [-f beads.yaml] [--force]');
-  console.error(`workspaces: ${cfg.workspaces.map((w) => w.name).join(', ')}`);
+  console.error(`workspaces: ${clientWorkspaces(cfg).map((w) => w.name).join(', ')}`);
   process.exit(1);
 }
 
@@ -107,7 +110,7 @@ const raw = file ? fs.readFileSync(file, 'utf8') : fs.readFileSync(0, 'utf8');
  */
 let spec;
 try {
-  spec = YAML.parse(raw);
+  spec = parseBeadYaml(raw);
 } catch (err) {
   warn(`that is not valid YAML — ${err.message.split('\n')[0]}`);
   process.exit(3);
@@ -259,6 +262,16 @@ if (home?.parent && stranded.length) {
       `under an epic: ${stranded.map((b) => b.id).join(', ')}`
   );
 }
+
+/**
+ * Siblings filed together with no files — bc-ip8t0.25. The queue holds an owned epic's
+ * undeclared children while their siblings are in flight, then works them one at a time;
+ * this session is holding the paths right now, so this is the cheapest moment to declare
+ * them. A warning rather than a refusal: `files:` stays optional, and a discovery is not
+ * worth losing over a forecast.
+ */
+const undeclared = undeclaredFilingWarning(filed);
+if (undeclared) warn(undeclared);
 
 for (const b of filed) {
   if (b.clamped) warn(`"${b.title}" filed at P${b.priority} — an agent-filed bead may not outrank P${PRIORITY_FLOOR}`);

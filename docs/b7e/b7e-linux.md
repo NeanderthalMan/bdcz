@@ -24,7 +24,7 @@ b7e-linux --tail 40 --timeout 600 ...               failure tail lines, seconds 
 ```
 
 **What it does.** Starts one container (`node:22-bookworm`), installs the packages the
-suites shell out to — `tmux zsh expect lsof jq`, the same set the `test-linux` job installs,
+suites shell out to — `tmux zsh expect lsof jq`, the same set the `test-linux` job in `linux.yml` installs,
 plus `git curl ca-certificates` — makes `/tmp` sticky-writable, copies the checkout in
 without `node_modules`, `.git` or `.claude` (the checkout itself is mounted read-only, so
 nothing a suite does can touch the worktree), snapshots it as a one-commit git repo for the
@@ -42,7 +42,8 @@ tail of its output with ANSI stripped (`--tail`, default 40), and a suite that o
 **Exit codes.** `0` green (skips are green), `1` at least one red, `2` refused, `64` bad
 usage. Refused means there is no Docker runtime or its daemon is down, said in those words
 — and then, because a session that cannot run Linux here still wants to know what Linux
-said elsewhere, the latest hosted `test-linux` state from `gh`, including the case that
+said elsewhere, the latest hosted `test-linux` state from `gh` (`linux.yml`, which runs only
+on a manual dispatch — it is kept out of the normal CI), including the case that
 cost `bc-obucr.13` three calls: a job that finished with zero steps, printed as
 `refused, 0 steps`. It reads state; it never dispatches a run.
 

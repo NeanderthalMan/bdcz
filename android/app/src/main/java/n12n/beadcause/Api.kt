@@ -143,6 +143,9 @@ object Api {
      */
     fun update(conn: Conn): JSONObject = get(conn, "/api/update")
 
+    /** Where the sealed ntfy pushes go — `{subscribe, server?, topic?}`. See [Relay]. */
+    fun relay(conn: Conn): JSONObject = get(conn, "/api/relay")
+
     /**
      * Pull a file off the server onto disk — the APK, and nothing else so far.
      *

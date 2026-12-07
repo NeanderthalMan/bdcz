@@ -39,7 +39,9 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
+import { rootOf } from '../lib/plugintools.js';
 import { analyzeSet, findByAnchorSet, searchSet } from '../lib/readme.js';
 
 const argv = process.argv.slice(2);
@@ -98,7 +100,9 @@ if (!ANCHOR && !FOR && terms.length === 0) {
 
 let docs;
 try {
-  docs = analyzeSet(DIR ? path.resolve(DIR) : undefined);
+  // bc-irzp7.2: the checkout it is run from — or the tree --dir names — adds its declared
+  // plugin `docs` (.beadcause/tools.json) to the searchable set.
+  docs = analyzeSet(DIR ? path.resolve(DIR) : undefined, { plus: DIR ? path.resolve(DIR) : rootOf(process.cwd()) });
 } catch (err) {
   console.error(`could not read the specification${DIR ? ` under ${DIR}` : ''}: ${err.message}`);
   process.exit(2);

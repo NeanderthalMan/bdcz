@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+/**
+ * `b7e-modelsweep` — run a live eval N times on each of several models and tabulate pass
+ * rates, instead of a scratchpad `sweep.sh` and a `jq`/`awk` tally per session.
+ *
+ *     b7e-modelsweep --only protocol/barebd --models haiku,sonnet --reps 5
+ *     b7e-modelsweep --only roles/ --only protocol/fullbrief --models haiku,sonnet,opus --json
+ *
+ * bc-dgx7.209, from the session audit: bc-lca3m.4, .31, .35 and .32 each needed per-model
+ * pass rates over repeated live runs, and each wrote its own loop (`sweep.sh haiku 5 &`,
+ * background subshells with a log per rep, a `for m in ...` with `grep -v | head`), tallied
+ * with jq or awk or by eye, computed a Fisher p by hand, and disagreed on what decided
+ * pass/fail and on whether `--model haiku` really ran haiku. `evals/run.mjs --reps` repeats
+ * across --arm trees only. The work is in `evals/modelsweep.mjs`, over `evals/arms.mjs`.
+ *
+ * It spends real model money: `--only` is required, and `--models` needs two or more. A rep
+ * whose init event reports a different model than the one asked for (or none) is flagged
+ * and left out of the counts. `--out <file>` keeps every rep as one JSON line (default
+ * under the OS temp dir); `--json` prints one object per rep instead of the report.
+ *
+ * Exit codes: `0` every counted rep reached a verdict. `1` some rep errored or was flagged.
+ * `2` refused — bad usage, or `--only` matched no eval.
+ *
+ * It spawns live agents that cost money and write a file the caller names, so it is on no
+ * agent's allowlist: b7e-modelsweep is deliberately NOT on DEFAULT_TOOL_LIST, because a session
+ * may spend only what its brief says it may.
+ *
+ * @grant excluded
+ */
+import '../lib/skillcall.js';
+import { discover, load, TAGS } from '../evals/run.mjs';
+import { parseArgs, sweep, render, repObjects, flagFor, defaultOut } from '../evals/modelsweep.mjs';
+
+const USAGE = `usage: b7e-modelsweep --only <id|prefix> [--only ...] --models haiku,sonnet[,opus] [--reps N] [--width N] [--out <file>] [--json]
+  --only        an eval id or prefix (repeatable); required
+  --models      comma list of two or more models, as --model takes them
+  --reps        reps per model per eval (default 5)
+  --width       runs in flight at once (default 2)
+  --out         JSONL of every rep (default: a file under the temp dir)
+  --json        one JSON object per rep instead of the report
+  -h, --help    this text`;
+
+function fail(msg, code) {
+  console.error(`b7e-modelsweep: ${msg}`);
+  process.exit(code);
+}
+
+let opts;
+try {
+  opts = parseArgs(process.argv.slice(2));
+} catch (err) {
+  fail(`${err.message}\n${USAGE}`, 2);
+}
+if (opts.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const ids = [];
+for (const entry of discover()) {
+  if (!opts.only.some((o) => entry.id === o || entry.id.startsWith(o))) continue;
+  const e = await load(entry);
+  if (!TAGS.includes(e.meta.tag) || e.meta.tag === 'free') continue; // a free eval spawns no model
+  ids.push(e.id);
+}
+if (!ids.length) fail(`--only ${opts.only.join(', ')} matched no live (fast or slow) eval`, 2);
+
+const out = opts.out || defaultOut();
+const log = opts.json ? (s) => console.error(s) : (s) => console.log(s);
+log(`modelsweep — ${ids.join(', ')}: ${opts.models.length} models x ${opts.reps} reps = ${ids.length * opts.models.length * opts.reps} runs, ${opts.width} at a time\n`);
+const results = await sweep({ ids, models: opts.models, reps: opts.reps, width: opts.width, out, log });
+
+if (opts.json) for (const o of repObjects(results)) console.log(JSON.stringify(o));
+else console.log(`\n${render({ ids, models: opts.models, results, reps: opts.reps })}\n\nevery rep: ${out}`);
+
+process.exit(results.some((r) => r.outcome === 'error' || flagFor(r)) ? 1 : 0);

@@ -164,7 +164,9 @@ fs.writeFileSync(
       pollSeconds: 3600,
       // The whole point of this suite. `server` is the fake above, so a push that is
       // written is a push that is caught, and a push that is skipped is a failure.
-      ntfy: { enabled: true, topic: TOPIC, server: `http://127.0.0.1:${ntfyPort}`, token: NTFY_TOKEN, detail: 'full' },
+      // Cleartext on purpose: this suite reads what the push *says*. The default seals it
+      // (bc-g9qzr), and what a sealed push carries is test/ntfyseal.mjs's job.
+      ntfy: { enabled: true, topic: TOPIC, server: `http://127.0.0.1:${ntfyPort}`, token: NTFY_TOKEN, detail: 'full', encrypt: false },
       advocates: { enabled: false, workspaces: [] },
     },
     null,

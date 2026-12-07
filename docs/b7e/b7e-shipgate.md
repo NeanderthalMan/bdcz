@@ -56,6 +56,12 @@ which still falls back to the whole gate.
 `tests: full gate: lib/foo.js matched no suite, all passed` — so a reviewer sees the
 narrowing, or the lack of it, instead of guessing at it from a bare "tests passed."
 
+**`beadcause-deliver` now asks for the run this leaves behind (bc-ip8t0.5).** A code
+delivery from a repo with a gate is refused unless a green run record exists whose tree is
+the branch head, and its `--tests` line is built from that record (`lib/gateevidence.js`).
+So run this with `--dir <worktree>` *after* the last commit — typed by name it runs the main
+checkout's copy, whose default tree is the main checkout, not yours.
+
 **A signal on this wrapper has to reach the `b7e-gate` it spawned, not just itself.** The
 first version killed cleanly on its own `SIGTERM` and left its child running, orphaned,
 still holding `b7e-gate`'s own per-tree lock — a session that killed this command believed

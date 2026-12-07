@@ -351,8 +351,9 @@ await check('--blocks an ordinary bead is unchanged — the question is still a 
 
 await check('asking without --blocks parks nothing and stays a task', () => {
   reset();
-  const res = ask([]);
-  assert.equal(res.status, 0);
+  // `--parent`, because with neither it now refuses (bc-or3e3, test/questionhomereal.mjs).
+  const res = ask(['--parent', 'zz-epic']);
+  assert.equal(res.status, 0, res.stderr);
   assert.equal(bead(res.stdout).issue_type, 'task');
   assert.deepEqual(blockers('zz-epic'), []);
   assert.deepEqual(blockers('zz-task'), []);

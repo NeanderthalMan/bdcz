@@ -37,6 +37,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { resolveSessionDir } from '../lib/session.js';

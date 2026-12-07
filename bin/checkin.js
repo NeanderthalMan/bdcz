@@ -2,7 +2,7 @@
 /**
  * "Yes, I am still working on it."
  *
- *   beadcause-checkin -w sorrel -i sp-abc -m "rebasing onto main, then the tests"
+ *   beadcause-checkin -w acme -i ac-abc -m "rebasing onto main, then the tests"
  *
  * The answer to a ** BEADCAUSE CHECK-IN ** message. An advocate that has been asked
  * to reclaim its slots says that line into each of its open sessions and then waits;

@@ -57,7 +57,7 @@ const check = (name, fn) => {
 };
 
 /** The bead title that started this: 106 characters, a colon and a comma in it. */
-const LONG = 'Pause an EpicAdvocate: stop dispatching under one P0, and tell its live windows to write their memory first';
+const LONG = 'Pause an EffortAdvocate: stop dispatching under one P0, and tell its live windows to write their memory first';
 
 /* ------------------------------------------------------------------------ title */
 
@@ -72,13 +72,13 @@ check('a short title is left alone but for its capital', () => {
 check('a long title is brought inside the budget', () => {
   const t = prTitle('bc-lco2', LONG);
   assert.ok(t.length <= 82, `${t.length} chars: ${t}`);
-  assert.ok(t.startsWith('bc-lco2: Pause an EpicAdvocate'), t);
+  assert.ok(t.startsWith('bc-lco2: Pause an EffortAdvocate'), t);
 });
 
 check('the cut is the last boundary that fits, not the first', () => {
   // The first is the colon at 21. Stopping there would spend a third of the budget and
   // throw away the clause that says what "pause" means.
-  assert.equal(prTitle('bc-lco2', LONG), 'bc-lco2: Pause an EpicAdvocate: stop dispatching under one P0');
+  assert.equal(prTitle('bc-lco2', LONG), 'bc-lco2: Pause an EffortAdvocate: stop dispatching under one P0');
 });
 
 check('a cut at the author’s own punctuation carries no ellipsis', () => {
@@ -226,7 +226,7 @@ check('a summary that opens by restating the bead title loses that line', () => 
 });
 
 check('a summary that opens by restating the shortened PR title loses it too', () => {
-  const body = prBody({ ...base, summary: 'Pause an EpicAdvocate: stop dispatching under one P0\n\nAnd then the paragraph.' });
+  const body = prBody({ ...base, summary: 'Pause an EffortAdvocate: stop dispatching under one P0\n\nAnd then the paragraph.' });
   assert.ok(body.startsWith('And then the paragraph.'), body.slice(0, 80));
 });
 
@@ -234,12 +234,12 @@ check('a one-line summary that is the title is still the whole summary', () => {
   // Stripping here would leave a pull request with no description at all, which is worse
   // than a description that repeats a title.
   const body = prBody({ ...base, summary: LONG });
-  assert.ok(body.startsWith('Pause an EpicAdvocate'), body.slice(0, 60));
+  assert.ok(body.startsWith('Pause an EffortAdvocate'), body.slice(0, 60));
 });
 
 check('a summary that merely starts similarly is left alone', () => {
-  const body = prBody({ ...base, summary: 'Pause an EpicAdvocate and also do six other things.\n\nDetail.' });
-  assert.ok(body.startsWith('Pause an EpicAdvocate and also'), body.slice(0, 80));
+  const body = prBody({ ...base, summary: 'Pause an EffortAdvocate and also do six other things.\n\nDetail.' });
+  assert.ok(body.startsWith('Pause an EffortAdvocate and also'), body.slice(0, 80));
 });
 
 check('the diffstat is in the body and states what it is against', () => {

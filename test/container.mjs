@@ -31,7 +31,7 @@
  *    an epic into the children that finish it, and a standing root is never finished.
  * 5. **THE P0 ADVOCATE'S DOOR DOES NOT**, which is the only asymmetry between the three and
  *    the one thing in this file most likely to be "fixed" by somebody tidying. An
- *    EpicAdvocate is re-entrant, belongs to its epic for the epic's life, files children
+ *    EffortAdvocate is re-entrant, belongs to its epic for the epic's life, files children
  *    *under* the root and never closes it — it is what a standing root is *for*.
  * 6. **The gates are layers, not a replacement for each other.** A container that is also
  *    unendorsed fails on endorsement, with endorsement's own error.
@@ -70,7 +70,7 @@ const { QUEUE_EXCLUDED, UNENDORSED } = await import(LIB('endorse.js'));
 const { Bd } = await import(LIB('bd.js'));
 const { rootsOf, hasRootAbove } = await import(LIB('underroot.js'));
 const { indexFrom, PARENT_EDGE } = await import(LIB('ancestry.js'));
-const { openWorkSession, openPlanSession, openEpicAdvocateSession } = await import(LIB('session.js'));
+const { openWorkSession, openPlanSession, openEffortAdvocateSession } = await import(LIB('session.js'));
 
 /* --------------------------------------------------------------------- harness */
 
@@ -202,14 +202,14 @@ await check("THE PLANNER'S DOOR REFUSES ONE TOO — a shelf is never finished", 
 });
 
 await check('THE P0 ADVOCATE DOOR DOES NOT — that agent is what a standing root is for', async () => {
-  // Asserted without opening a window: `openEpicAdvocateSession` runs the four shared
+  // Asserted without opening a window: `openEffortAdvocateSession` runs the four shared
   // gates and *then* asks `wantsAdvocate`, which says no to a P0 nobody owns. So an
   // unowned container gets past this file and dies on that — proving the container gate is
   // not in this door, with nothing reaching `launch`. A container gate here would take the
   // one agent that looks after standing roots and point it at everything except them.
   const issue = container('zz-root', { labels: [CONTAINER] });
   await assert.rejects(
-    () => openEpicAdvocateSession({}, WS, issue, { bd: bdFor(issue) }),
+    () => openEffortAdvocateSession({}, WS, issue, { bd: bdFor(issue) }),
     (e) => e.container !== true && /advocate|owner/i.test(e.message)
   );
 });

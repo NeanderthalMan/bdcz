@@ -325,6 +325,35 @@ await check('and finds one forced past the guard, by content and by path', async
   assert.equal(byPath.kind, 'path');
 });
 
+console.log('\nan empty object at HEAD');
+
+await check('a zero-byte HEAD object is repaired and the working tree becomes the next commit', async () => {
+  // The scan case above left deliberately forbidden files behind; they would refuse every commit.
+  raw('rm', '-q', '-f', 'leak.json', 'forced.key');
+  raw('commit', '-q', '-m', 'drop the forced files');
+  fs.rmSync(path.join(DIR, 'leak.json'), { force: true });
+  fs.rmSync(path.join(DIR, 'forced.key'), { force: true });
+  fs.writeFileSync(path.join(DIR, 'advocates.json'), '{"a":1}\n');
+  await commit('before');
+
+  const head = raw('rev-parse', 'HEAD').trim();
+  const parent = raw('rev-parse', 'HEAD~1').trim();
+  const obj = path.join(DIR, '.git', 'objects', head.slice(0, 2), head.slice(2));
+  fs.chmodSync(obj, 0o644);
+  fs.writeFileSync(obj, '');
+  fs.writeFileSync(path.join(DIR, 'advocates.json'), '{"a":2}\n');
+  const { commonRepoHealth, snapshot } = await import(LIB('commonrepo.js'));
+  snapshot('after', { delayMs: 0 });
+  await flush();
+  const now = raw('rev-parse', 'HEAD').trim();
+  assert.notEqual(now, head, 'HEAD has to have moved off the empty object');
+  assert.equal(raw('rev-parse', 'HEAD~1').trim(), parent, 'onto the newest parent that resolves');
+  assert.equal(raw('show', 'HEAD:advocates.json'), '{"a":2}\n', 'and the commit carries the working file');
+  assert.equal(raw('status', '--porcelain'), '', 'the working tree is untouched and clean');
+  raw('fsck', '--strict');
+  assert.equal(commonRepoHealth().failing, false);
+});
+
 await cleanupTmp(tmp);
 console.log(failures ? `\n${failures} of ${ran} failed` : `\n${ran} passed`);
 process.exit(failures ? 1 : 0);

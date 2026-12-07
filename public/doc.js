@@ -57,7 +57,7 @@
 
   async function main() {
     if (!filePath) return fail('No path given.');
-    if (!token) return fail('This device is not paired. Open the inbox first.');
+    if (!token && localStorage.getItem('beadcause.signedIn') !== '1') return fail('This device is not paired. Open the inbox first.');
 
     if (ext === 'pdf') {
       out.innerHTML = `<iframe class="pdf" src="${assetUrl(filePath)}" title="${name}"></iframe>`;
@@ -68,6 +68,12 @@
     // replacement characters (bc-xl7n.167). The <audio> asks /api/asset for ranges itself.
     if (/^(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/.test(ext)) {
       out.innerHTML = `<audio controls preload="metadata" src="${assetUrl(filePath)}"></audio>`;
+      return;
+    }
+
+    // A film likewise (bc-iebag) — so an "Up for review" link to an .mp4 opens a player.
+    if (/^(mp4|m4v|webm|mov)$/.test(ext)) {
+      out.innerHTML = `<video controls playsinline preload="metadata" src="${assetUrl(filePath)}"></video>`;
       return;
     }
 
@@ -164,7 +170,7 @@
    *   sends the space and title back, and the daemon refuses if they have moved.
    */
   async function publishBar() {
-    if (!filePath || !token) return;
+    if (!filePath || (!token && localStorage.getItem('beadcause.signedIn') !== '1')) return;
     // Publishing reads the file from the disk, so from a page showing a branch's copy it
     // would put up a different text than the one on screen. Not offered at all.
     if (ref) return;
