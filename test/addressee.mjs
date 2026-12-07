@@ -302,7 +302,8 @@ const ASK_BODY = [
 
 /** `bin/ask.js`, run the way the brief tells a worker to run it: body on stdin. */
 const ask = (args) => {
-  const res = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'ask.js'), '-w', 'demo', '-t', 'Gross or net?', ...args], {
+  // `--parent`: every question is filed under an effort (bc-or3e3); not this suite's subject.
+  const res = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'ask.js'), '-w', 'demo', '-t', 'Gross or net?', '--parent', 'zz-effort', ...args], {
     input: ASK_BODY,
     encoding: 'utf8',
     // HOME into the temp tree so discoverWorkspaces finds no ~/beads to reconcile onto

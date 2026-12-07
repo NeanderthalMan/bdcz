@@ -170,6 +170,7 @@ const PAGES = [
   // channel's sound is immutable once cut — a 404 on the way to the last screen where a
   // sound can still be argued with is an expensive 404.
   { what: 'the sound audition', marker: '/sounds.js', paths: ['/sounds', '/audition', '/sounds.html'] },
+  { what: 'the glossary', marker: '/glossary.js', paths: ['/glossary', '/glossary.html'] },
   { what: 'the graph', marker: '/graph.js', paths: ['/graph', '/graph.html'] },
   // The docket — an epic's whole arc, in the order it happened (bc-it26z). Three paths,
   // and each is one somebody actually arrives by: `/docket` is what every card links to,
@@ -223,6 +224,7 @@ const REDIRECTS = [
   // they are a hop now because the ledger is a *pane* of the shell rather than a
   // document. A hash cannot be read server-side, so serving `index.html` here would open
   // the app with an empty hash: Home, whatever was tapped.
+  { path: '/efforts', to: '/#efforts', what: 'Efforts, a Work details pane — one card per effort (bc-kaxkj)' },
   { path: '/history', to: '/#history', what: 'the ledger, which is a pane of the shell now' },
   { path: '/history.html', to: '/#history', what: 'the same, under the name the worker used' },
   // And with a filter on the way in, which is the case that says where the query string

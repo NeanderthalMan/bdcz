@@ -411,5 +411,40 @@ console.log('\non the wire, and on the page');
   check('and the loud state is actually styled', css.includes('.svc.bad'), 'no .svc.bad in public/style.css');
 }
 
+console.log('\nnpm start / stop / restart (bc-e7bst)');
+{
+  const { startArgv, stopArgv, activeArgv, restartArgv } = await import('../lib/service.js');
+  const { servesThisCheckout } = await import('../scripts/service.mjs');
+  const home = path.join(tmpdir, 'npmhome');
+  check(
+    'stop boots the job out — KeepAlive answers a plain stop by relaunching',
+    stopArgv({ uid: 501 }).join(' ') === `launchctl bootout gui/501/${LABEL}`
+  );
+  check(
+    'so start bootstraps the plist afresh',
+    startArgv({ uid: 501, home }).join(' ') === `launchctl bootstrap gui/501 ${plistPath(home)}`
+  );
+  check('active asks launchctl print', activeArgv({ uid: 501 }).join(' ') === `launchctl print gui/501/${LABEL}`);
+  check(
+    'systemd gets the same verbs',
+    startArgv({ manager: 'systemd' }).join(' ') === 'systemctl --user start beadcause.service' &&
+      stopArgv({ manager: 'systemd' }).join(' ') === 'systemctl --user stop beadcause.service' &&
+      restartArgv({ manager: 'systemd' }).join(' ') === 'systemctl --user restart beadcause.service'
+  );
+  const program = path.join(ROOT, 'bin', 'router.js');
+  check('the service is managed from the checkout it runs', servesThisCheckout({ exists: true, program }, ROOT));
+  check(
+    'and not from a worktree, where npm start stays a foreground router',
+    !servesThisCheckout({ exists: true, program }, path.join(tmpdir, 'elsewhere'))
+  );
+  check('nor when nothing is installed', !servesThisCheckout({ exists: false, program: null }, ROOT));
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
+  check(
+    'package.json routes start/stop/restart/status through it',
+    ['start', 'stop', 'restart', 'status'].every((s) => pkg[s] === `node scripts/service.mjs ${s}`),
+    JSON.stringify({ start: pkg.start, stop: pkg.stop, restart: pkg.restart })
+  );
+}
+
 console.log(failures ? `\n${failures} failed` : '\nall good');
 process.exit(failures ? 1 : 0);

@@ -53,6 +53,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { createSandbox } from '../lib/sandbox.js';
 
 const USAGE = `usage: b7e-sandbox [--name <slug>] [--bd fake|real] [--workspace <name>[=<dir>]]... [--seed <file.yaml>] [--keep] [--json]`;

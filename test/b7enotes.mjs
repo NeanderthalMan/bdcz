@@ -499,8 +499,16 @@ const debriefedBeads = await sessionlog.debriefBeads(ROOT);
 // `notesIn` answers a key→text OBJECT, not a list — `.length` on it is `undefined`, which
 // is falsy, which would skip this check on every machine including the ones that can
 // actually prove it. Count the keys.
+//
+// And keyed on the store holding THE NOTE, not merely on it being non-empty: a checkout
+// that started its own store later — the Linux gate host after the 2026-11-17 switchover,
+// whose store began with two notes of its own and none of the Mac's — has a store and
+// still cannot be asked about this note, which is the same "cannot be asked" as an empty
+// one. Where the note is there, whether a path finds it is still exactly what is checked.
+const LANDCHECK_KEY = 'landcheck-outruns-a-300s-suite-timeout';
 const LANDCHECK_CASE = 'test/landcheck.mjs alone finds landcheck-outruns-a-300s-suite-timeout, without the bead being named';
 if (!Object.keys(realNotes).length) skip(LANDCHECK_CASE, `no tier-1 notes store in this checkout — ${NEVER_PUSHED}`);
+else if (!(LANDCHECK_KEY in realNotes)) skip(LANDCHECK_CASE, `this checkout's notes store has no ${LANDCHECK_KEY} note — ${NEVER_PUSHED}`);
 else check(LANDCHECK_CASE, () => {
   const out = b7enotes.notesForPaths(realNotes, ['test/landcheck.mjs'], { root: ROOT });
   assert.ok(
@@ -510,7 +518,9 @@ else check(LANDCHECK_CASE, () => {
 });
 
 const FAMILY_CASE = "gather() against the real repo pulls bc-khoe's own debrief history for a bc-khoe.* sibling";
+const khoeDebriefed = [...debriefedBeads].some((b) => b === 'bc-khoe' || b.startsWith('bc-khoe.'));
 if (!debriefedBeads.size) skip(FAMILY_CASE, `no tier-4 debrief store in this checkout — ${NEVER_PUSHED}`);
+else if (!khoeDebriefed) skip(FAMILY_CASE, `this checkout's debrief store has nothing from the bc-khoe family — ${NEVER_PUSHED}`);
 else await check(FAMILY_CASE, async () => {
   const result = await b7enotes.gather(ROOT, { id: 'bc-khoe.999-does-not-exist', parent: 'bc-khoe', title: 'x' }, ['README.md']);
   assert.ok(result.debriefs.length > 0, 'expected at least one debrief from the bc-khoe family');

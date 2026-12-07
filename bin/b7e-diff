@@ -7,7 +7,7 @@
  *     b7e-diff --base develop   merge-base against a ref other than main
  *     b7e-diff --json           one object on stdout, for a caller
  *
- * bc-dgx7.17: the session audit found twelve sorrel sessions each answering "is my
+ * bc-dgx7.17: the session audit found twelve sessions in one web-app repo each answering "is my
  * diff only my files" a different way right before delivering — `git diff
  * main...HEAD --name-only`, `git diff --cached --stat`, `git rev-list --count
  * HEAD..main`, a hand-run `git merge-base` — and none of them caught what the tenth
@@ -42,6 +42,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { git, gitCode, ok } from '../lib/gitref.js';
 
 const argv = process.argv.slice(2);

@@ -13,10 +13,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { bundledSkills, skillsTargets, installSkills, uninstallSkills, readLedger } from '../lib/claudeskills.js';
-import { parseArgs } from '../skills/bdcz/file.mjs';
+import { bundledSkills, skillsTargets, installSkills, uninstallSkills, readLedger, refreshSkills } from '../lib/claudeskills.js';
+import { parseArgs, bdczLabels, whereItLives, resolveWorkspace } from '../skills/bdcz/file.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-claudeskills-')));
@@ -118,7 +118,8 @@ t('uninstall removes its own links and keeps a re-pointed one', () => {
 
 t('bdcz parses what the skill passes, with no labels of its own', () => {
   const o = parseArgs(['--title', 'A thing', '--type', 'bug', '--priority', 'P0', '--label', 'a,b', '--dep', 'discovered-from:bc-x']);
-  eq([o.title, o.type, o.priority, o.labels, o.deps, o.workspace], ['A thing', 'bug', 0, ['a', 'b'], ['discovered-from:bc-x'], 'beadcause'], 'parsed');
+  eq([o.title, o.type, o.priority, o.labels, o.deps, o.workspace], ['A thing', 'bug', 0, ['a', 'b'], ['discovered-from:bc-x'], ''], 'parsed — no default workspace');
+  eq(parseArgs(['--title', 'x', '-w', 'sorrel']).workspace, 'sorrel', '-w');
   eq(parseArgs(['--title', 'x']).labels, [], 'default labels — not ["human"], never unendorsed');
   for (const bad of [[], ['--title', 'x', '--type', 'nope'], ['--title', 'x', '--priority', '7']]) {
     let threw = false;
@@ -128,6 +129,55 @@ t('bdcz parses what the skill passes, with no labels of its own', () => {
       threw = true;
     }
     ok(threw, `accepted ${JSON.stringify(bad)}`);
+  }
+});
+
+t('bdcz files an owned, endorsed root effort', () => {
+  const cfg = { me: ['me@home.dev'] };
+  eq(bdczLabels(parseArgs(['--title', 'x']), cfg), ['owner:me@home.dev', 'effort'], 'a root');
+  eq(bdczLabels(parseArgs(['--title', 'x', '--parent', 'bc-y']), cfg), ['owner:me@home.dev'], 'a child lives in its parent’s card');
+  eq(
+    bdczLabels(parseArgs(['--title', 'x', '--label', 'unendorsed,agent-filed,a', '--label', 'owner:carol@team.dev']), cfg),
+    ['a', 'owner:carol@team.dev', 'effort'],
+    'never held, and an owner the caller named wins'
+  );
+  eq(bdczLabels(parseArgs(['--title', 'x']), {}), ['effort'], 'a Mac that does not know who it is writes no owner');
+});
+
+t('bdcz says where a tracker this daemon does not serve lives', () => {
+  const msg = whereItLives(
+    { workspaces: [{ name: 'architecture' }], remoteWorkspaces: { sorrel: { url: 'https://studio.example:4318' } } },
+    'beadcause'
+  );
+  ok(msg.includes('does not serve "beadcause"') && msg.includes('remoteWorkspaces.beadcause'), msg);
+  ok(msg.includes('served here: architecture') && msg.includes('sorrel (https://studio.example:4318)'), msg);
+});
+
+t('bdcz files into the workspace BEADS_DIR names, and -w overrides it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bdcz-ws-'));
+  const real = path.join(root, 'work', '.beads');
+  fs.mkdirSync(real, { recursive: true });
+  fs.mkdirSync(path.join(root, 'mine', '.beads'), { recursive: true });
+  const link = path.join(root, 'link');
+  fs.symlinkSync(path.join(root, 'work'), link);
+  const cfg = {
+    workspaces: [
+      { name: 'architecture', dir: real },
+      { name: 'beadcause', dir: path.join(root, 'mine', '.beads') },
+    ],
+  };
+  const opts = (argv = []) => parseArgs(['--title', 'x', ...argv]);
+  try {
+    eq(resolveWorkspace(cfg, opts(), { BEADS_DIR: real }).ws?.name, 'architecture', 'BEADS_DIR matches');
+    eq(resolveWorkspace(cfg, opts(), { BEADS_DIR: path.join(link, '.beads') + '/' }).ws?.name, 'architecture', 'through a symlink, with a trailing slash');
+    const unset = resolveWorkspace(cfg, opts(), {});
+    ok(!unset.ws && /BEADS_DIR is not set/.test(unset.error) && unset.error.includes('architecture, beadcause') && unset.error.includes('-w'), unset.error);
+    const stray = resolveWorkspace(cfg, opts(), { BEADS_DIR: '/nowhere/.beads' });
+    ok(!stray.ws && stray.error.includes('BEADS_DIR=/nowhere/.beads') && stray.error.includes('architecture (') && stray.error.includes('-w'), stray.error);
+    eq(resolveWorkspace(cfg, opts(['-w', 'beadcause']), { BEADS_DIR: real }).ws?.name, 'beadcause', '-w beats BEADS_DIR');
+    ok(/does not serve "nope"/.test(resolveWorkspace(cfg, opts(['-w', 'nope']), { BEADS_DIR: real }).error), '-w to an unknown name is refused');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -141,12 +191,87 @@ t('bdcz runs through the skill link and reaches lib/', () => {
 t('open-handoff, through the skill link, names the checkout\'s claim.js', () => {
   const s = scratch();
   installSkills({ root: ROOT, ...s });
-  const out = execFileSync(
+  // On a Mac the dry run prints the runner it would type into iTerm, on stdout, and exits 0.
+  // Off a Mac there is no iTerm to open, so it hands the same prompt over on stderr and
+  // exits 4 (open_iterm's "not macOS" branch) — the gate host is Linux, so both are the
+  // script working. Either way the prompt is what must name this checkout's claim.js.
+  const r = spawnSync(
     path.join(s.home, '.claude', 'skills', 'handoff', 'open-handoff'),
     ['bc-test', '--dry-run', '--no-daemon', '-d', s.home],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
+  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+  const expected = process.platform === 'darwin' ? 0 : 4;
+  ok(r.status === expected, `exit ${r.status} (expected ${expected})\n${out}`);
   ok(out.includes(path.join(fs.realpathSync(ROOT), 'bin', 'claim.js')), out);
+});
+
+// An update that adds a skill finishes installing itself on the backend's promotion
+// (bc-wj4kq): refreshSkills, narrower than install because nobody reads its output.
+function fakeCheckout(s, { worktree = false, skills = ['alpha'] } = {}) {
+  const root = path.join(s.home, worktree ? 'wt' : 'main');
+  for (const name of skills) {
+    fs.mkdirSync(path.join(root, 'skills', name), { recursive: true });
+    fs.writeFileSync(path.join(root, 'skills', name, 'SKILL.md'), `---\nname: ${name}\n---\n`);
+  }
+  if (worktree) fs.writeFileSync(path.join(root, '.git'), 'gitdir: /elsewhere\n');
+  else fs.mkdirSync(path.join(root, '.git'));
+  return root;
+}
+
+t('refresh links a skill an update added, and leaves the installed ones as they are', () => {
+  const s = scratch();
+  const root = fakeCheckout(s, { skills: ['alpha'] });
+  installSkills({ root, ...s });
+  fs.mkdirSync(path.join(root, 'skills', 'beta'));
+  fs.writeFileSync(path.join(root, 'skills', 'beta', 'SKILL.md'), '---\nname: beta\n---\n');
+  const rows = refreshSkills({ root, ...s });
+  eq(rows.map((r) => r.name), ['beta'], 'linked');
+  eq(fs.readlinkSync(path.join(s.home, '.claude', 'skills', 'beta')), path.join(root, 'skills', 'beta'), 'target');
+  ok(readLedger(s.configDir).links.some((l) => l.dest.endsWith(`${path.sep}beta`)), 'recorded for uninstall');
+  eq(refreshSkills({ root, ...s }), [], 'a second refresh is a no-op');
+});
+
+t('refresh never repoints, replaces or overrides what install would ask about', () => {
+  const s = scratch();
+  const root = fakeCheckout(s, { skills: ['alpha', 'beta'] });
+  const mine = path.join(s.home, '.claude', 'skills', 'alpha');
+  fs.mkdirSync(mine, { recursive: true });
+  fs.writeFileSync(path.join(mine, 'SKILL.md'), 'mine');
+  const other = fakeCheckout({ home: path.join(s.home, 'other') }, { skills: ['beta'] });
+  fs.symlinkSync(path.join(other, 'skills', 'beta'), path.join(s.home, '.claude', 'skills', 'beta'));
+  eq(refreshSkills({ root, ...s }), [], 'nothing linked');
+  eq(fs.readFileSync(path.join(mine, 'SKILL.md'), 'utf8'), 'mine', 'own directory untouched');
+  eq(fs.readlinkSync(path.join(s.home, '.claude', 'skills', 'beta')), path.join(other, 'skills', 'beta'), 'not repointed');
+});
+
+t('refresh does nothing from a linked worktree, under a suite, or switched off', () => {
+  const s = scratch();
+  const wt = fakeCheckout(s, { worktree: true });
+  eq(refreshSkills({ root: wt, ...s }), [], 'worktree');
+  const root = fakeCheckout(s);
+  eq(refreshSkills({ root, ...s, env: { BEADCAUSE_NO_LAUNCH: '1' } }), [], 'suite');
+  eq(refreshSkills({ root, ...s, env: { BEADCAUSE_SKILL_REFRESH: 'off' } }), [], 'off');
+  ok(!fs.existsSync(path.join(s.home, '.claude', 'skills', 'alpha')), 'no link made');
+  eq(refreshSkills({ root: path.join(s.home, 'nowhere'), ...s }), [], 'a missing root does not throw');
+});
+
+// The situation skills (bc-wj4kq) point sessions at b7e- commands by name; that every name
+// is a real command is test/skillcommands.mjs's check, for every shipped skill. Here: each
+// one is shaped to trigger, and falls through to b7e-which for what its table leaves out.
+// Not named b7e-*: a skill called b7e-testing reads, to a session and to that suite alike,
+// as a command to run.
+const SITUATIONS = ['on-a-bead', 'before-editing', 'testing-gate', 'delivering', 'tracker-io', 'merge-conflicts', 'new-command', 'ui-check'];
+t('each situation skill is bundled, triggers on a real description, and ends at b7e-which', () => {
+  const bundled = new Map(bundledSkills(ROOT).map((s) => [s.name, s]));
+  for (const name of SITUATIONS) {
+    const s = bundled.get(name);
+    ok(s, `${name} is not bundled`);
+    const text = fs.readFileSync(path.join(s.source, 'SKILL.md'), 'utf8');
+    ok(new RegExp(`^name: ${s.name}$`, 'm').test(text), `${s.name}: frontmatter name does not match its directory`);
+    ok(/^description: .{80,}/m.test(text), `${s.name}: no description long enough to trigger on`);
+    ok(text.includes('b7e-which "'), `${s.name}: does not point at b7e-which`);
+  }
 });
 
 if (failures) {

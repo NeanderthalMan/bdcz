@@ -43,6 +43,7 @@
  * not after (bc-y8k4.4 hit this the hard way: a 68-character key rejected mid-flow rather
  * than up front).
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';

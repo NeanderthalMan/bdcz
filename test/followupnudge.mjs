@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Epic Advocate of a root a review follow-up landed under, told about it — bc-9ntye.3.
+ * The Effort Advocate of a root a review follow-up landed under, told about it — bc-9ntye.3.
  *
  *     npm test
  *     node test/followupnudge.mjs
@@ -37,8 +37,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (f) => path.join(HERE, '..', 'lib', f);
 
-const { advocatedRootOver, nudgeMessage, tellEpicAdvocate, describeNudge } = await import(LIB('followupnudge.js'));
-const { ADVOCATE_LABEL, WAITING_OPEN, WAITING_CLOSE } = await import(LIB('epicadvocate.js'));
+const { advocatedRootOver, nudgeMessage, tellEffortAdvocate, describeNudge } = await import(LIB('followupnudge.js'));
+const { ADVOCATE_LABEL, WAITING_OPEN, WAITING_CLOSE } = await import(LIB('effortadvocate.js'));
 
 let failures = 0;
 let ran = 0;
@@ -54,7 +54,7 @@ const check = async (name, fn) => {
   }
 };
 
-console.log('\ntelling an epic advocate that a review follow-up landed under it\n');
+console.log('\ntelling an effort advocate that a review follow-up landed under it\n');
 
 /* ------------------------------------------------------------------- the world */
 
@@ -164,11 +164,11 @@ const session = (pid, name) => ({ pid, name, status: 'idle' });
 
 await check('a live window on the root is typed into, and the answer says so', async () => {
   const sent = [];
-  const result = await tellEpicAdvocate(
+  const result = await tellEffortAdvocate(
     {},
     { root: 'zz-epic', followUp: FOLLOWUP, spec: SPEC, title: 'a theme' },
     {
-      sessions: [session(4242, 'Beadcause - zz-epic epic advocate')],
+      sessions: [session(4242, 'Beadcause - zz-epic effort advocate')],
       reach: async () => ({ can: true, tty: '/dev/ttys004', why: null }),
       say: async (tty, text) => {
         sent.push({ tty, text });
@@ -186,7 +186,7 @@ await check('a live window on the root is typed into, and the answer says so', a
 
 await check('nothing on this Mac names the root — silent, and that is the ordinary answer', async () => {
   let said = 0;
-  const result = await tellEpicAdvocate(
+  const result = await tellEffortAdvocate(
     {},
     { root: 'zz-epic', followUp: FOLLOWUP, spec: SPEC },
     { sessions: [session(4242, 'Beadcause - zz-other something else')], say: async () => (said += 1) }
@@ -200,7 +200,7 @@ await check('nothing on this Mac names the root — silent, and that is the ordi
 await check('a child\'s window does not answer for its parent epic', async () => {
   // `namesBead` and not `includes`: every parent id is a prefix of its children's, so a
   // worker on zz-epic.1 must not be reported as the advocate on zz-epic.
-  const result = await tellEpicAdvocate(
+  const result = await tellEffortAdvocate(
     {},
     { root: 'zz-epic', followUp: FOLLOWUP, spec: SPEC },
     { sessions: [session(4242, 'Beadcause - zz-epic.1 a child')], say: async () => 'sent' }
@@ -209,7 +209,7 @@ await check('a child\'s window does not answer for its parent epic', async () =>
 });
 
 await check('a window that closed between the list and the typing is `missing`, not `told`', async () => {
-  const result = await tellEpicAdvocate(
+  const result = await tellEffortAdvocate(
     {},
     { root: 'zz-epic', followUp: FOLLOWUP, spec: SPEC },
     {
@@ -224,7 +224,7 @@ await check('a window that closed between the list and the typing is `missing`, 
 
 await check('a session with no terminal is reported in sessionReach\'s own words', async () => {
   const why = 'It has no terminal — nothing on this Mac has an input line for it.';
-  const result = await tellEpicAdvocate(
+  const result = await tellEffortAdvocate(
     {},
     { root: 'zz-epic', followUp: FOLLOWUP, spec: SPEC },
     { sessions: [session(4242, 'Beadcause - zz-epic')], reach: async () => ({ can: false, tty: null, why }), say: async () => 'sent' }
@@ -235,7 +235,7 @@ await check('a session with no terminal is reported in sessionReach\'s own words
 });
 
 await check('iTerm refusing an Apple event is not the window being gone, and never throws', async () => {
-  const result = await tellEpicAdvocate(
+  const result = await tellEffortAdvocate(
     {},
     { root: 'zz-epic', followUp: FOLLOWUP, spec: SPEC },
     {
@@ -251,7 +251,7 @@ await check('iTerm refusing an Apple event is not the window being gone, and nev
 });
 
 await check('a session list that threw is a value, not an exception into the close path', async () => {
-  const result = await tellEpicAdvocate(
+  const result = await tellEffortAdvocate(
     {},
     { root: 'zz-epic', followUp: FOLLOWUP, spec: SPEC },
     {
@@ -269,9 +269,9 @@ await check('a session list that threw is a value, not an exception into the clo
 });
 
 await check('no root and no follow-up are both nothing to do', async () => {
-  assert.equal((await tellEpicAdvocate({}, { root: '', followUp: FOLLOWUP })).state, 'none');
-  assert.equal((await tellEpicAdvocate({}, { root: 'zz-epic', followUp: null })).state, 'none');
-  assert.equal((await tellEpicAdvocate({}, {})).state, 'none');
+  assert.equal((await tellEffortAdvocate({}, { root: '', followUp: FOLLOWUP })).state, 'none');
+  assert.equal((await tellEffortAdvocate({}, { root: 'zz-epic', followUp: null })).state, 'none');
+  assert.equal((await tellEffortAdvocate({}, {})).state, 'none');
 });
 
 await check('describeNudge says nothing without a bead to name', () => {

@@ -35,11 +35,11 @@
 
   The first shape this was designed in was a block vocabulary: the repo emits JSON — stat
   rows, tables, lists — and this file renders it. It is safer and it looks native by
-  construction, and it was rejected, because the first real use case killed it. loremia's
+  construction, and it was rejected, because the first real use case killed it. acme's
   board has a five-rung gate ladder, three production lines each running through a subset
   of those rungs, a nineteen-agent department roster and a production ledger grouped by
-  day. Not one of those is a table. Either the vocabulary grows loremia-shaped — at which
-  point it is not a vocabulary, it is loremia's board with extra steps — or the board loses
+  day. Not one of those is a table. Either the vocabulary grows acme-shaped — at which
+  point it is not a vocabulary, it is acme's board with extra steps — or the board loses
   the shapes that make it worth reading.
 
   So the repo ships code. What this file provides is not a renderer but a *host*: the SDK
@@ -230,7 +230,7 @@
       /**
        * This view's own slice of the address — where its state is written down.
        *
-       * `#loremia.briefs?b=chapter-one` is the Briefs view with one brief open, and these
+       * `#acme.briefs?b=chapter-one` is the Briefs view with one brief open, and these
        * three are the whole of how a view gets that. Read `query` in `build` to come up on
        * the thing the link named; call `setQuery` when the reader moves; take `onQuery` to
        * be told when the reader moves *backwards*.
@@ -622,7 +622,7 @@
     handed is its own.
 
     Guarded on `built`, because a repo view's pane exists a good deal earlier than its
-    script has run: `adopt` calls `sync`, so landing straight on `#loremia.briefs?b=one`
+    script has run: `adopt` calls `sync`, so landing straight on `#acme.briefs?b=one`
     fires a query change while `spec` is still null. Nothing is lost by dropping it — that
     arrival is the one `build` reads with `ctx.query` — and delivering it would mean every
     view author coping with a callback before their own `build`.

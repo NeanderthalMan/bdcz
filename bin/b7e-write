@@ -65,6 +65,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { loadConfig } from '../lib/config.js';
 import { Bd, BD_TIMEOUT } from '../lib/bd.js';

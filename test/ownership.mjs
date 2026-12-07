@@ -25,7 +25,8 @@
  *    before, or every filing path in the app has quietly changed. And an epic carrying
  *    `unendorsed` is not stamped either, because that label is the tracker saying nobody
  *    has agreed to carry this yet — which is the whole JIRA backlog, filed exactly that
- *    way by lib/jiraepic.js.
+ *    way by lib/jiraepic.js. Since 2026-11-19 that holds for a P0 as well: an owner is an
+ *    endorsement, so no held bead is stamped.
  * 3. **An owner the caller named wins.** Triage files a P0 *for* somebody else; stamping
  *    this Mac's handle on top would give it two owners and make the second one a lie.
  * 4. **It survives what killed the assignee.** A claim and a reopen are asserted against
@@ -284,11 +285,12 @@ await check('BUT AN UNENDORSED EPIC IS NOT — nobody has agreed to carry it yet
   const bd = new Bd({ bin: FAKE_BD, actor: 'beadcause-test', me: 'adam@example.com' });
   await bd.create(ws, { title: 'JIRA-1234 — somebody else’s ticket', type: 'epic', priority: 1, labels: ['unendorsed'] });
   assert.deepEqual(labelsPassed(), ['unendorsed'], 'an unendorsed epic was claimed for this Mac');
-  // And the P0 half is untouched by that guard, deliberately: it behaved this way before
-  // bc-htoy and changing it would be a second behaviour change riding in beside the first.
+  // And since 2026-11-19 the P0 half is under the same guard: an owner is now an
+  // endorsement (lib/lapse.js `ownedHold`), so stamping one on a held P0 would have the
+  // next sweep endorse the daemon's own filing. A held P0 is filed unowned.
   clear();
   await bd.create(ws, { title: 'a critical thing', priority: 0, labels: ['unendorsed'] });
-  assert.deepEqual(labelsPassed(), ['unendorsed', 'owner:adam@example.com']);
+  assert.deepEqual(labelsPassed(), ['unendorsed']);
 });
 
 await check('AND WITH me UNSET A P0 IS THE BEAD THIS DAEMON ALWAYS FILED', async () => {

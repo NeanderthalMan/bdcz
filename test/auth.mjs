@@ -242,6 +242,23 @@ is('a protocol-relative URL', auth.safeNext('//evil.example/'), '/');
 is('a header injection', auth.safeNext('/x\r\nSet-Cookie: a=b'), '/');
 is('nothing', auth.safeNext(''), '/');
 
+// bc-hx1kn, the "second click works" bug: a sign-in begun on a host other than the
+// callback's set its flight cookie where the callback could never read it.
+console.log('\nlib/auth.js — where a sign-in has to start');
+const TS = 'https://mac.tailnet.ts.net:4318';
+is('the callback host itself is not bounced', auth.signInHome(A, 'mac.tailnet.ts.net:4318', '/prs'), null);
+is('nor is it in another case', auth.signInHome(A, 'MAC.Tailnet.TS.net:4318', '/prs'), null);
+is('loopback is sent to the callback host', auth.signInHome(A, '127.0.0.1:4318', '/prs'), `${TS}/auth/google?next=%2Fprs`);
+is('so is localhost', auth.signInHome(A, 'localhost:4318', '/'), `${TS}/auth/google`);
+is('and the bare tailnet IP', auth.signInHome(A, '100.96.0.42:4318', null), `${TS}/auth/google`);
+is('the right name on the wrong port is still the wrong host', auth.signInHome(A, 'mac.tailnet.ts.net:4319', '/'), `${TS}/auth/google`);
+is('a hostile Host header cannot pick the target', auth.signInHome(A, 'evil.example', '/'), `${TS}/auth/google`);
+is('an absolute next is not carried', auth.signInHome(A, '127.0.0.1:4318', 'https://evil.example/'), `${TS}/auth/google`);
+is('nor a protocol-relative one', auth.signInHome(A, '127.0.0.1:4318', '//evil.example/x'), `${TS}/auth/google`);
+is('the default port is folded away', auth.signInHome(
+  auth.googleAuth({ ...FULL, auth: { google: { ...FULL.auth.google, redirectUri: 'https://mac.tailnet.ts.net/auth/google/callback' } } }),
+  'mac.tailnet.ts.net:443', '/'), null);
+
 console.log('\nlib/auth.js — the identity Google returns');
 const idToken = (claims) =>
   [
@@ -490,6 +507,42 @@ async function begin(next = '/') {
   is('with PKCE', b.to.searchParams.get('code_challenge_method'), 'S256');
   is('and a state to come back with', Boolean(b.state), true);
   is('remembered in a cookie, not in this process', Boolean(b.flight), true);
+}
+
+console.log('\nsigning in with Google — begun on the wrong host (bc-hx1kn, the second click)');
+
+{
+  // `localhost` is not the callback's `127.0.0.1`, so a cookie set here would never
+  // reach the callback. The route has to move first, and set nothing until it has.
+  const r = await call(onPort, `/auth/google?next=${encodeURIComponent('/prs?refresh=1')}`, {
+    headers: { host: `localhost:${onPort}` },
+  });
+  is('the browser is bounced', r.status, 302);
+  is('to the callback origin, keeping next', r.headers.location, `http://127.0.0.1:${onPort}/auth/google?next=%2Fprs%3Frefresh%3D1`);
+  is('and no flight cookie is set on the wrong host', cookieValue(r.headers['set-cookie'], 'beadcause_signin'), null);
+}
+{
+  const r = await call(onPort, `/auth/google?next=${encodeURIComponent('//evil.example/x')}`, {
+    headers: { host: `localhost:${onPort}` },
+  });
+  is('a hostile next is dropped on the bounce', r.headers.location, `http://127.0.0.1:${onPort}/auth/google`);
+}
+{
+  const r = await call(onPort, `/auth/google?next=${encodeURIComponent('https://evil.example/')}`, {
+    headers: { host: 'evil.example' },
+  });
+  is('a forged Host header cannot choose the target', r.headers.location, `http://127.0.0.1:${onPort}/auth/google`);
+}
+{
+  // The far side of the bounce is the matching host, and behaves exactly as before.
+  const r = await call(onPort, `/auth/google?next=${encodeURIComponent('https://evil.example/')}`, {
+    headers: { host: `127.0.0.1:${onPort}` },
+  });
+  const to = new URL(r.headers.location);
+  is('on the matching host it goes straight to Google', to.origin + to.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+  const flight = cookieValue(r.headers['set-cookie'], 'beadcause_signin');
+  is('with the flight cookie', Boolean(flight), true);
+  is('whose next was made safe', auth.verify(decodeURIComponent(flight), auth.sessionKey())?.next, '/');
 }
 
 let session = null;

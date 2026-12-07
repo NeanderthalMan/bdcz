@@ -63,7 +63,7 @@ for (const v of ['marked.js', 'purify.js']) {
 /* ---------------------------------------------------------------- fixtures */
 
 const at = (n) => new Date(Date.UTC(2026, 7, 1, 10, n)).toISOString();
-const WORKSPACES = ['beadcause', 'sorrel'];
+const WORKSPACES = ['beadcause', 'globex'];
 
 // A is long on purpose: a scroll position that is only ever "the bottom" proves
 // nothing about whether it was restored.
@@ -90,7 +90,7 @@ const CHATS = {
   },
   'chat-b': {
     id: 'chat-b',
-    workspace: 'sorrel',
+    workspace: 'globex',
     title: 'The other one',
     status: 'idle',
     error: null,

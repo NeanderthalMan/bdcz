@@ -326,6 +326,34 @@ assert.equal(unreadable.nonconformities.total, 0);
 assert.equal(periodEvidence(reg, [], { raisedAt: new Map() }).nonconformities.total, 4, 'and into all of history when nothing bounds it');
 ok('a record with an unreadable timestamp is outside a window, not inside every one');
 
+/* ------------------------------------------- the register read keeps deferred checks (bc-ip8t0.55) */
+
+{
+  // Every check is filed deferred until its date, so a read without `deferred` sees none of
+  // them and register() calls every record `unchecked`. Pin the status list, then the effect.
+  const { Bd } = await import('../lib/bd.js');
+  const seen = [];
+  const bd = new Bd({ bin: 'bd', actor: 'beadcause' });
+  bd.json = async (_ws, args) => (seen.push(args), []);
+  await bd.listLabelAny({ name: 'x' }, NONCONFORMITY_LABEL, { deferred: true });
+  await bd.listLabelAny({ name: 'x' }, NONCONFORMITY_LABEL);
+  assert.match(seen[0].join(' '), /--status=\S*deferred/, 'asked for with deferred');
+  assert.doesNotMatch(seen[1].join(' '), /deferred/, 'and every other caller is unchanged');
+
+  const src = (await import('node:fs')).readFileSync(path.join(ROOT, 'bin', 'capa.js'), 'utf8');
+  assert.match(src, /listLabelAny\(ws, NONCONFORMITY_LABEL, \{ deferred: true \}\)/, 'bin/capa.js reads the register with deferred');
+  const sweep = (await import('node:fs')).readFileSync(path.join(ROOT, 'lib', 'incidentsweep.js'), 'utf8');
+  assert.match(sweep, /listLabelAny\(ws, NONCONFORMITY_LABEL, \{ deferred: true \}\)/, 'so does the sweep');
+
+  const rec = { id: 'bc-nc9', status: 'open', title: 'n', labels: [NONCONFORMITY_LABEL], created_at: '2026-01-01T00:00:00Z' };
+  const chk = { id: 'bc-ck9', status: 'deferred', title: 'c', labels: [NONCONFORMITY_LABEL, CHECK_LABEL, `${CHECK_OF_PREFIX}bc-nc9`, `${DUE_PREFIX}2099-01-01`] };
+  const [r] = register([rec, chk], { now: Date.now() });
+  assert.equal(r.unchecked, false);
+  assert.equal(r.checkId, 'bc-ck9');
+  assert.equal(r.checkDue, '2099-01-01');
+  ok('a deferred check is read, so its record is not reported as unchecked');
+}
+
 /* --------------------------------------------------------------------- and the table */
 
 execFileSync(process.execPath, ['--check', path.join(ROOT, 'bin', 'capa.js')], { stdio: 'pipe' });

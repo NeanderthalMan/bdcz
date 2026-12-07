@@ -6,7 +6,7 @@
  *     b7e-xbead beadcause/bc-irzp7 --comments
  *     b7e-xbead lm-vary --json
  *
- * bc-dgx7.192: eight loremia sessions read `bc-irzp7` from a loremia directory and
+ * bc-dgx7.192: eight acme sessions read `bc-irzp7` from a acme directory and
  * hand-rolled `cd ~ && zsh -c 'bd show …'`, which picks the tracker before the inner `cd`
  * runs and answers a false "no issue found". The tracker comes from the id's prefix (or an
  * explicit `<workspace>/`), and `Bd` sets BEADS_DIR itself. lib/xbead.js does the deciding.
@@ -16,6 +16,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { prefixesInUse } from '../lib/newspace.js';

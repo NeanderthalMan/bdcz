@@ -5,7 +5,7 @@
  * every one-off page — is reached from here: ⌘K (or Ctrl+K) on a desktop, the Find item at
  * the end of the bar on a phone. Typing narrows four lists at once:
  *
- *   - **Pages**, from `PAGES` below — a static list, because the set of places in this app
+ *   - **Pages**, from public/pages.js (`PAGES` below) — a static list, because the set of places in this app
  *     is a fact about the app and not about the tracker. test/findpages.mjs fails the
  *     build when an HTML page in public/ is neither here nor in `NOT_A_PLACE` with a
  *     reason, so a new page cannot ship unreachable.
@@ -23,32 +23,12 @@
   if (window.beadcause?.find) return;
 
   /**
-   * Every place in the app, as Find lists it. `href` is what a tap loads; `words` are what
-   * it is also called, so `prs` finds the merge queue and `deploys` finds Releases.
+   * Every place in the app, as Find lists it — read from public/pages.js, the one list
+   * Settings draws its rows from too, so the two cannot call a page by different names
+   * (bc-ip8t0.10). public/viewbar.js loads that file before this one. `words` are what a
+   * place is also called, so `prs` finds the merge queue and `deploys` finds Releases.
    */
-  const PAGES = [
-    { label: 'Inbox', icon: '📥', href: '/', words: 'home questions merges waiting' },
-    { label: 'Work', icon: '🛠️', href: '/?kind=epics', words: 'efforts epics board pipeline chats' },
-    { label: 'Beads — open', icon: '🧿', href: '/?kind=bead', words: 'is:open all beads tracker live' },
-    { label: 'Beads — closed', icon: '🧿', href: '/#history?status=closed', words: 'is:closed ledger history done closed' },
-    { label: 'Beads — ledger', icon: '📜', href: '/#history', words: 'is:all ledger history everything' },
-    { label: 'Advocate console', icon: '📣', href: '/#advocates', words: 'advocates monitor sessions roster' },
-    { label: 'Merge queue', icon: '🚢', href: '/#advocates?tab=prs', words: 'prs pulls pull requests queue' },
-    { label: 'Mirror', icon: '🪞', href: '/#advocates?tab=mirror', words: 'mirror device screen' },
-    { label: 'Releases', icon: '🚀', href: '/#releases', words: 'deploys shipping releases' },
-    { label: 'Settings', icon: '⚙️', href: '/#config', words: 'config space advocate settings' },
-    { label: 'All settings', icon: '⚙️', href: '/#config?p=all', words: 'config keys every setting' },
-    { label: 'Endorsement queue', icon: '🗳️', href: '/endorse', words: 'endorse held unendorsed' },
-    { label: 'Chat sessions', icon: '💬', href: '/console', words: 'console chats conversations' },
-    { label: 'This machine', icon: '🖥️', href: '/admin', words: 'admin daemon machine' },
-    { label: 'Foundations', icon: '⚖️', href: '/foundations', words: 'agents kinds permissions' },
-    { label: 'Requirements', icon: '📋', href: '/requirements', words: 'requirements' },
-    { label: 'Flow', icon: '🔀', href: '/flow', words: 'flow lifecycle' },
-    { label: 'Skills', icon: '🧰', href: '/skills', words: 'skills library' },
-    { label: 'Sounds', icon: '🔔', href: '/sounds', words: 'sounds audition notifications' },
-    { label: 'Terminal', icon: '⌨️', href: '/terminal', words: 'terminal shell term' },
-    { label: 'Demo mode', icon: '🎬', href: '/demo', words: 'demo candidates green' },
-  ];
+  const PAGES = window.beadcause?.pages?.list?.() || [];
 
   /**
    * The pages Find deliberately does not list, each with why. They are not places: each
@@ -109,7 +89,10 @@
 
   function paint(beads = null) {
     const q = norm(input.value.trim());
-    const pages = pageHits(q).map((p) => ({ icon: p.icon, label: p.label, href: p.href }));
+    // A place named with a word of this app's carries that word's glossary sentence
+    // under it (bc-ip8t0.10): Find is where most people meet "ledger" or "mirror" first.
+    const explain = window.beadcause?.pages?.explain || (() => '');
+    const pages = pageHits(q).map((p) => ({ icon: p.icon, label: p.label, href: p.href, sub: p.term ? explain(p.term) : '' }));
     const chatRows = q
       ? (chats || [])
           .filter((c) => norm(`${c.title} ${c.workspace}`).includes(q))

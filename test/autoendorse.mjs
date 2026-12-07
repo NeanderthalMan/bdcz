@@ -355,6 +355,42 @@ await check('and it writes into a config that has never had the map, without tou
   assert.equal(autoEndorseAllowed(bare, 'a'), true, 'and the daemon reading the same object agrees at once');
 });
 
+await check('the base branch is a per-repo setting too, typed rather than pressed — bc-qzng7.8', async () => {
+  const { configuredBase } = await import(LIB('prbase.js'));
+  const cfg = { pr: { base: 'main' } };
+  assert.equal(readWorkspaceSettings(cfg, 'a').prBase, null, 'unset is inherit');
+
+  assert.deepEqual(applyWorkspaceSettings(cfg, 'a', { prBase: '  develop ' }), ['prBase']);
+  assert.deepEqual(cfg.pr.basePerWorkspace, { a: 'develop' }, 'written where configuredBase reads it, trimmed');
+  assert.equal(configuredBase(cfg, 'a'), 'develop', 'and every delivery reading the same object agrees at once');
+  assert.equal(configuredBase(cfg, 'b'), 'main', 'without touching its neighbours');
+  assert.deepEqual(applyWorkspaceSettings(cfg, 'a', { prBase: 'develop' }), [], 'setting it twice changed nothing');
+
+  assert.deepEqual(applyWorkspaceSettings(cfg, 'a', { prBase: 'release/2026.11' }), ['prBase'], 'a slash is a branch');
+  for (const bad of ['-x', 'a..b', 'a b', 'x@{1}', 'feat/', '.hidden', 'x.lock', 'a//b', '']) {
+    if (!bad) continue;
+    assert.throws(() => applyWorkspaceSettings(cfg, 'a', { prBase: bad }), /not a branch name/, `"${bad}" refused`);
+  }
+  assert.throws(() => applyWorkspaceSettings(cfg, 'a', { prBase: true }), /branch name or null/);
+  assert.equal(cfg.pr.basePerWorkspace.a, 'release/2026.11', 'a refused write left the old answer alone');
+
+  assert.deepEqual(applyWorkspaceSettings(cfg, 'a', { prBase: null }), ['prBase']);
+  assert.equal('a' in cfg.pr.basePerWorkspace, false, 'null deletes it — back to pr.base');
+  applyWorkspaceSettings(cfg, 'a', { prBase: 'x' });
+  applyWorkspaceSettings(cfg, 'a', { prBase: '   ' });
+  assert.equal('a' in cfg.pr.basePerWorkspace, false, 'a blank box is inherit too');
+
+  const bare = {};
+  applyWorkspaceSettings(bare, 'a', { prBase: 'trunk' });
+  assert.deepEqual(bare.pr, { basePerWorkspace: { a: 'trunk' } }, 'the pr block is made on demand');
+
+  const space = { pr: { base: 'main', basePerWorkspace: { a: 'develop' } }, workspaces: [{ name: 'a' }], spaces: [{ name: 'P', workspaces: ['a'] }] };
+  const row = spaceDetail(space, 'P').repos[0];
+  assert.equal(row.own.prBase, 'develop');
+  assert.equal(row.inherits.prBase, 'main', 'Inherit names pr.base, not the override');
+  assert.equal(row.prBase, 'develop', 'the row carries the resolved answer');
+});
+
 await check('the hold survives an upgrade: a config from before this existed answers exactly as it did', () => {
   // The one regression that would matter more than the feature. Every install on the
   // planet has no `autoEndorsePerWorkspace`, and the level being added in front of the

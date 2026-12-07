@@ -669,7 +669,7 @@
 
   setTitle();
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
   } else if (!Number.isInteger(pid) || pid <= 0) {
     out.innerHTML = '<div class="empty"><strong>No session named</strong>A session is addressed by its pid.</div>';

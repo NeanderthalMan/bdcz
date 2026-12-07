@@ -55,6 +55,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import * as head from '../lib/head.js';
 

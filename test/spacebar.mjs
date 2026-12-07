@@ -136,6 +136,8 @@ function load({ token = 'tok', fetch = async () => ({ ok: false }), clock = null
   });
 
   const select = el('space-pick');
+  /* The ⚙ beside the name (bc-qzng7.13) — Settings, which used to be the select's first row. */
+  const gear = el('space-settings');
   const bar = {
     className: '',
     hidden: true,
@@ -144,7 +146,7 @@ function load({ token = 'tok', fetch = async () => ({ ok: false }), clock = null
     /* One control. There was a `#space-shown` span beside it holding a cut-down label
        until bc-ka5y.34 — see `.spacepick` in public/style.css — and the whole of what it
        drew is the select's own selected option now. */
-    querySelector: (sel) => (sel === '#space-pick' ? select : null),
+    querySelector: (sel) => (sel === '#space-pick' ? select : sel === '#space-settings' ? gear : null),
     classList: {
       toggle(name, on) {
         if (on) bar.classes.add(name);
@@ -175,13 +177,14 @@ function load({ token = 'tok', fetch = async () => ({ ok: false }), clock = null
   if (token) store.set('beadcause.token', token);
 
   const window = { beadcause: {} };
+  const location = { search: '', href: '' };
   const ctx = vm.createContext({
     window,
     document: {
       querySelector: (sel) => (sel === '.topbar' ? topbar : null),
       createElement: () => bar,
     },
-    location: { search: '' },
+    location,
     localStorage: {
       getItem: (k) => store.get(k) ?? null,
       setItem: (k, v) => store.set(k, v),
@@ -198,7 +201,7 @@ function load({ token = 'tok', fetch = async () => ({ ok: false }), clock = null
   vm.runInContext(fs.readFileSync(PUBLIC('spacebar.js'), 'utf8'), ctx, { filename: 'spacebar.js' });
   // `win` so a check can hang something else off `beadcause` after the file has loaded —
   // which is how edit mode reaches this file, and the order the page loads them in.
-  return { space: ctx.window.beadcause.space, win: ctx.window, bar, select, topbar };
+  return { space: ctx.window.beadcause.space, win: ctx.window, bar, select, gear, topbar, location };
 }
 
 /* One space with two repos, one muted space with one, and a repo in neither — every
@@ -467,7 +470,7 @@ check('but the dropdown itself is untouched — a whole name per row', () => {
   assert.ok(!h.select.innerHTML.includes('…'), `a row was cut too: ${h.select.innerHTML}`);
 });
 
-check('the picker draws no numbers — not on the bar, and not on a row', () => {
+check('the picker draws no numbers of its own — not on the bar, and not on a row', () => {
   // bc-ka5y.1 deleted every count this control had: the pill beside it, the `· N` tail
   // on a repo row, the total on a space, and the ⚠ that marked a sum taken over a sweep
   // with a hole in it. They were a second count of a list already on screen, and every
@@ -516,6 +519,34 @@ check('the add row is the last one, outside every group, and never selected', ()
   assert.ok(add > 0, `no add row: ${html}`);
   assert.ok(add > html.lastIndexOf('</optgroup>'), 'the add row is inside a group');
   assert.ok(!/<option value="add:beadspace" selected/.test(html), 'the add row draws as selected');
+});
+
+check('the picker lists spaces only — Settings is not a row of it (bc-qzng7.13)', () => {
+  const h = fresh();
+  const html = h.select.innerHTML;
+  assert.ok(!html.includes('go:settings'), `a Settings row is back in the picker: ${html}`);
+  assert.ok(!html.includes('Settings'), html);
+  // The first row is a place again, so a select whose value matches nothing falls back
+  // to "Everything" rather than to an action.
+  assert.ok(html.startsWith('<option value="all"'), html);
+});
+
+check('the ⚙ beside the name opens Settings — the shell\'s pane, or /settings elsewhere', () => {
+  const h = fresh();
+  assert.ok(/<button[^>]*id="space-settings"[^>]*>⚙<\/button>/.test(h.bar.innerHTML), h.bar.innerHTML);
+  // After the picker, inside `.spacebar`, so it is hidden and shown with it.
+  assert.ok(h.bar.innerHTML.indexOf('space-settings') > h.bar.innerHTML.indexOf('space-pick'));
+  assert.equal(typeof h.gear.events.click, 'function', 'the ⚙ has no click handler');
+  h.gear.events.click();
+  assert.equal(h.location.href, '/settings', 'off the shell the gear loads /settings');
+  const went = [];
+  h.win.beadcause.panes = { has: (id) => id === 'config', go: (id) => went.push(id) };
+  h.location.href = '';
+  h.gear.events.click();
+  assert.deepEqual(went, ['config'], 'on the shell the gear shows the config pane');
+  assert.equal(h.location.href, '', 'and does not also load a page');
+  // And it moves no filter: Settings is not a place the picker can be on.
+  assert.equal(h.select.value, 'all');
 });
 
 check('and it says on itself that it is narrowed', () => {
@@ -851,23 +882,63 @@ check('a settings write that refreshes the spaces leaves the selection alone', (
   assert.deepEqual(plain(h.space.filter), { space: 'Personal', workspace: 'sorrel' });
 });
 
-check('and no page publishes counts to it any more', () => {
-  // The publish path is what would put a number back, so it is asserted at the source
-  // rather than only at the paint: `publishCounts` in the inbox and the per-workspace
-  // tally the advocate console used to build are both gone.
+check('the inbox is the one page that publishes counts, by the Inbox pill`s own test', () => {
+  // bc-ka5y.1's objection to numbers was a count published from whichever page happened
+  // to be drawing. bc-ce19i's answer is one publisher, counting with `inHome` — the test
+  // `survey` sums the Inbox pill by — so the row and the pill cannot disagree.
   const app = read('public/app.js');
-  // The definition and the call, rather than the word: the freeze paragraph in app.js
-  // names `publishCounts()` in prose, explaining what its removal cost.
-  assert.ok(!/function publishCounts/.test(app), 'the inbox still defines publishCounts');
-  assert.ok(!/^\s*publishCounts\(/m.test(app), 'the inbox still calls publishCounts');
-  const publish = app.slice(app.indexOf('function publishSpaces'), app.indexOf('function publishSpaces') + 1200);
-  // On a word boundary, not a substring. The window is 1200 characters of source rather
-  // than the function, so it reaches whatever is written next to it — and what is written
-  // next to it now is the account chip's publish, which names `/api/accounts`. "accounts"
-  // contains "counts", and a substring test read that as the inbox having put the numbers
-  // back. The field this is about is `counts`, and only that.
-  assert.ok(!/\bcounts\b/.test(publish), 'publishSpaces sends counts');
+  assert.ok(!/function publishCounts/.test(app), 'the old publishCounts is back');
+  assert.ok(!/^\s*publishCounts\(/m.test(app), 'the old publishCounts is called');
+  assert.ok(/function publishSpaceCounts/.test(app), 'the inbox does not define publishSpaceCounts');
+  assert.ok(/^\s*publishSpaceCounts\(rows\)/m.test(app), 'the inbox does not publish counts on render');
+  const fn = app.slice(app.indexOf('function publishSpaceCounts'), app.indexOf('function publishSpaceCounts') + 900);
+  assert.ok(fn.includes('f.inHome(q)'), 'publishSpaceCounts counts by something other than inHome');
+  assert.ok(fn.includes('assignedToMe(rows)'), 'publishSpaceCounts is not narrowed the way forPills is');
+  // Never through adopt(): that path is weak and shared with /api/spaces, and is exactly
+  // where a second publisher would slip in.
+  const publish = app.slice(app.indexOf('function publishSpaces'), app.indexOf('function publishSpaceCounts'));
+  assert.ok(!/\bcounts\s*:/.test(publish), 'publishSpaces sends counts through adopt()');
   assert.ok(!read('public/monitor.js').includes('counts,'), 'the advocate console still publishes counts');
+  assert.ok(!/space\??\.counts\??\.?\(/.test(read('public/monitor.js')), 'the advocate console calls counts()');
+  assert.ok(/inHome:\s*\(q\)/.test(read('public/inboxfilter.js')), 'inboxfilter.js does not export inHome');
+});
+
+check('counts() puts an (N) after every row, zero included', () => {
+  const h = fresh();
+  h.space.counts({ total: 7, spaces: { Personal: 3, Other: 4 }, workspaces: { beadcause: 2, sorrel: 1, stray: 4 } });
+  const html = h.select.innerHTML;
+  for (const want of ['>Everything (7)<', '>Personal — all (3)<', '>beadcause (2)<', '>sorrel (1)<', '>Northwind — all (0)<', '>northwind (0)<', '>stray (4)<']) {
+    assert.ok(html.includes(want), `missing ${want}: ${html}`);
+  }
+  assert.ok(html.includes('>＋ Add a bead-space<'), 'the add row grew a number');
+  // The values are untouched: a number in the label must not leak into the filter.
+  assert.ok(html.includes('value="ws:beadcause"'), html);
+});
+
+check('a repo whose sweep failed, and every total over it, reads (N?)', () => {
+  const h = fresh();
+  h.space.counts({ total: 3, spaces: { Personal: 3 }, workspaces: { beadcause: 3 }, unknown: ['sorrel'] });
+  const html = h.select.innerHTML;
+  for (const want of ['>Everything (3?)<', '>Personal — all (3?)<', '>sorrel (0?)<', '>beadcause (3)<', '>Northwind — all (0)<']) {
+    assert.ok(html.includes(want), `missing ${want}: ${html}`);
+  }
+});
+
+check('a page that never hands it counts draws bare rows', () => {
+  const h = fresh();
+  assert.ok(h.select.innerHTML.includes('>beadcause<'), h.select.innerHTML);
+  assert.ok(!/\(\d+\)/.test(h.select.innerHTML), `a number with no inbox behind it: ${h.select.innerHTML}`);
+});
+
+check('the same counts twice do not rebuild the rows', () => {
+  const h = fresh();
+  const tally = { total: 1, spaces: { Personal: 1 }, workspaces: { beadcause: 1 } };
+  h.space.counts(tally);
+  // A marker the paint would wipe if it rebuilt the options — a phone's open dropdown
+  // shuts on exactly that rebuild, and the inbox calls this on every 25-second render.
+  h.select.innerHTML += '<!--kept-->';
+  h.space.counts({ ...tally, spaces: { ...tally.spaces }, workspaces: { ...tally.workspaces } });
+  assert.ok(h.select.innerHTML.endsWith('<!--kept-->'), 'identical counts rebuilt the rows');
 });
 
 /* ================================================================ the wiring */

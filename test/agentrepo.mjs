@@ -254,16 +254,16 @@ const two = agentrepo.summaryByAgent();
 check('a second agent kind gets its own bucket', two.worker.blind.runs === 1 && two.worker.index.runs === 1);
 check('…and the first agent\'s numbers are untouched by it', two.advocate.blind.runs === 2 && two.advocate.index.runs === 1);
 check('an unknown agent id never invents a bucket of its own', !Object.keys(two).includes(''));
-check('an agent that never ran is still named when it is expected', 'epic-advocate' in agentrepo.summaryByAgent({ expect: ['epic-advocate'] }));
+check('an agent that never ran is still named when it is expected', 'effort-advocate' in agentrepo.summaryByAgent({ expect: ['effort-advocate'] }));
 
 /* ---------------------------------------------- saying it out loud */
 
 // The whole of bc-goo.12: `readFirst 0` is the result the prediction expects AND what an
 // arm that has never run says, so an arm with no runs must never print a number.
-const text = agentrepo.report(two, { expect: ['advocate', 'worker', 'epic-advocate'] });
-check('an agent that owns a repo and has never run is named anyway', /epic-advocate\n\s+NOTHING HAS EVER RUN/.test(text));
+const text = agentrepo.report(two, { expect: ['advocate', 'worker', 'effort-advocate'] });
+check('an agent that owns a repo and has never run is named anyway', /effort-advocate\n\s+NOTHING HAS EVER RUN/.test(text));
 check('an arm with runs prints its numbers', /blind\s+runs 2\s+touched 1/.test(text));
-check('the report says which comparisons cannot be computed', /cannot be computed for: epic-advocate/.test(text));
+check('the report says which comparisons cannot be computed', /cannot be computed for: effort-advocate/.test(text));
 
 const both = {
   worker: { blind: { runs: 2, touched: 1, read: 1, wrote: 1, readFirst: 1, commands: 3 }, index: { runs: 2, touched: 2, read: 2, wrote: 1, readFirst: 2, commands: 5 } },
@@ -347,7 +347,7 @@ check('…and is not in the amendable set', !foundation.AMENDABLE.includes('owns
 // bc-goo.12: three agents, not one. The advocate alone was a survey behind a twelve-hour
 // cooldown and an unanswered-proposal gate — one recorded run in four days, all of it in
 // one arm, and a comparison that could not be computed.
-for (const owns of ['advocate', 'epic-advocate', 'worker']) {
+for (const owns of ['advocate', 'effort-advocate', 'worker']) {
   check(`${owns} owns a repo`, foundation.baseline(owns).ownsRepo === true);
 }
 for (const other of ['console', 'dispatch']) {

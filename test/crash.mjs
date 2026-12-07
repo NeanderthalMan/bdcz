@@ -585,6 +585,10 @@ await check('bin/router.js arms them too — after the port is held, and never a
 await check('every swallowed failure in the poll cycle reports', () => {
   const src = fs.readFileSync(LIB('server.js'), 'utf8');
   const named = [...src.matchAll(/sweepFailed\('([^']+)'/g)].map((m) => m[1]);
+  // The self-clocked sweeps report through `kickDetachedSweeps` with the `label` of their
+  // entry in lib/detachedsweeps.js rather than a literal here — bc-xl7n.268.
+  const detached = fs.readFileSync(LIB('detachedsweeps.js'), 'utf8');
+  named.push(...[...detached.matchAll(/^\s+\{ key: '[^']+',.*\blabel: '([^']+)' \},$/gm)].map((m) => m[1]));
   assert.deepEqual(
     named.sort(),
     [
@@ -639,6 +643,10 @@ await check('every swallowed failure in the poll cycle reports', () => {
       // catch is the watcher's own bookkeeping — and getting it wrong is quiet twice
       // over, because the symptom is a milestone that never chimes.
       'the epic-done sweep',
+      // lib/incidentsweep.js — bc-ip8t0.18. `sweep` never rejects; this catch is its dispatch failing.
+      'the incident follow-up sweep',
+      // lib/storesync.js — bc-ip8t0.35. `sweep` catches its own pass; this is its dispatch failing.
+      'the learning-store sync',
       // lib/curator.js — bc-u1ltu.5. `curate()` never rejects, so what reaches this catch is
       // `sweep`'s own dispatch loop failing.
       'the memory curator sweep',
@@ -653,6 +661,8 @@ await check('every swallowed failure in the poll cycle reports', () => {
       // the same shape as the epic-done sweep above: the symptom is a rising count that
       // never gets a line, which is the exact failure bc-xl7n.83 exists to end.
       'the orphan-census sweep',
+      // lib/outcomes.js — bc-ip8t0.3. `sweep` never rejects; this catch is its dispatch failing.
+      'the outcome rollup sweep',
       'the owed-close sweep',
       'the poll',
       // lib/promotesweep.js — bc-y8k4.8. `sweep()` lands a tracker it could not read, a driver that
@@ -675,6 +685,8 @@ await check('every swallowed failure in the poll cycle reports', () => {
       // so what reaches this catch is `sweepStale`'s own dispatch loop failing, which is
       // a bug in the daemon rather than anything about the checkouts it is walking.
       'the session audit sweep',
+      // lib/skillretire.js — bc-ip8t0.42. `sweep` never rejects; this catch is its dispatch failing.
+      'the skill-call push',
       'the stale-claim sweep',
       // lib/rootclose.js. `createStrandWatch().sweep` lands an unreadable tracker and a
       // refused comment in its outcome, and a graph that came back empty produces no
@@ -701,6 +713,28 @@ await check('every swallowed failure in the poll cycle reports', () => {
   );
   // A `return console.error(...)` would have made the poll's report unreachable.
   assert.ok(!/return console\.error\('\[beadcause\] poll failed/.test(src), 'the poll failure is reported, then returns');
+});
+
+await check('a self-clocked sweep that throws is reported under its label and the rest still run', async () => {
+  const { kickDetachedSweeps, SWEEPS } = await import(LIB('detachedsweeps.js'));
+  const kicked = [];
+  const failed = [];
+  const app = {};
+  for (const s of SWEEPS) app[s.key] = { sweep: () => kicked.push(s.key) };
+  const bad = SWEEPS[0];
+  app[bad.key] = { sweep: () => { throw new Error('dispatch fell over'); } };
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    kickDetachedSweeps(app, (label, err) => failed.push([label, err.message]));
+  } finally {
+    console.error = quiet;
+  }
+  assert.deepEqual(failed, [[bad.label, 'dispatch fell over']]);
+  assert.deepEqual(kicked, SWEEPS.slice(1).map((s) => s.key), 'every other sweep was still kicked');
+  kickDetachedSweeps({}, () => assert.fail('an app without the sweeps is skipped, not failed'));
+  const keys = SWEEPS.map((s) => s.key);
+  assert.deepEqual(keys, [...keys].sort(), 'SWEEPS stays sorted by key, so additions do not collide at its tail');
 });
 
 if (uninstall) uninstall();

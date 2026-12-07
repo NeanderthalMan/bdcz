@@ -155,7 +155,7 @@ console.log('\na regex literal with a quote inside its own pattern does not corr
   check('CLAIM_GUARD_RE itself is named', /\bCLAIM_GUARD_RE\b/.test(r.stdout), r.stdout);
   check(
     'a method defined hundreds of lines after it is still found, at its real line',
-    new RegExp(`${bdLine('addLabel(workspace, id, label)')}\\s+method\\s+addLabel\\(workspace, id, label\\)`).test(r.stdout),
+    new RegExp(`${bdLine('removeLabel(workspace, id, label)')}\\s+method\\s+removeLabel\\(workspace, id, label\\)`).test(r.stdout),
     r.stdout
   );
 }

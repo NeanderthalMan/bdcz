@@ -3,13 +3,13 @@
  * `b7e-newgate` — the house shape for a new gate in a workspace repo, computed from the
  * gates already there.
  *
- *     b7e-newgate -w delmar --shape
+ *     b7e-newgate -w acme --shape
  *     b7e-newgate --dir <checkout> --shape
- *     b7e-newgate -w delmar --for scripts/check_new_thing.py > scripts/check_new_thing.py
- *     b7e-newgate -w delmar --for scripts/check_new_thing.py --selftest
+ *     b7e-newgate -w acme --for scripts/check_new_thing.py > scripts/check_new_thing.py
+ *     b7e-newgate -w acme --for scripts/check_new_thing.py --selftest
  *
  * bc-dgx7.107: three sessions (`dv-5eu.11`, `dv-52r.6`, `dv-52r.7`) each added a
- * `scripts/check_*.py` to delmar the same day, none reading the same neighbours, and
+ * `scripts/check_*.py` to one content repo the same day, none reading the same neighbours, and
  * none landing on the same shape — one printed `"checked %s for %d …"` / `"FAIL — %d
  * problem(s):"` where eighteen-plus of the corpus's other gates converge on
  * `checks = 0` / `failures = []` / a `check(cond, msg)` closure and a `ran N checks` …
@@ -25,6 +25,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';

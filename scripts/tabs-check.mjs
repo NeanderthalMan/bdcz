@@ -54,7 +54,7 @@ for (const v of ['marked.js', 'purify.js']) {
 /* ---------------------------------------------------------------- fixtures */
 
 const at = (n) => new Date(Date.UTC(2026, 7, 1, 10, n)).toISOString();
-const WORKSPACES = ['beadcause', 'sorrel'];
+const WORKSPACES = ['beadcause', 'globex'];
 
 // Titles as long as the ones an agent actually writes. The whole layout question here
 // is what a strip does with five of these on a 393px screen.
@@ -86,7 +86,7 @@ const CHATS = {
   'chat-b': chat('chat-b', 'beadcause', 'idle', 0),
   'chat-c': chat('chat-c', 'beadcause', 'idle', 2),
   'chat-d': chat('chat-d', 'beadcause', 'idle', 0),
-  'chat-e': chat('chat-e', 'sorrel', 'idle', 0),
+  'chat-e': chat('chat-e', 'globex', 'idle', 0),
 };
 
 /** A turn starts in the first chat once it is in the background. */

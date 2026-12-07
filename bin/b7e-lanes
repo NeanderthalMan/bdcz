@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+/**
+ * `b7e-lanes` — which sibling bead owns this file: every sibling's claimed and touched
+ * files, in one call, from PATH instead of `python3 scripts/b7e_lanes.py`.
+ *
+ *     b7e-lanes dv-5i2.171                       siblings of the bead, their branches, claims, touches
+ *     b7e-lanes dv-5i2.171 reference/X.md        and who owns each PATH: claimed / touched / contested
+ *     b7e-lanes dv-5i2.171 --label entry-279     siblings by label instead of by parent
+ *     b7e-lanes dv-5i2.171 --closed --json       closed siblings too; machine-readable
+ *     b7e-lanes --dir <checkout> dv-5i2.171      a checkout other than the one cwd is in
+ *
+ * dv-5i2.185, wiring dv-5i2.183. The script belongs to one content repo — it reads that repo's tracker and
+ * branches — and a worker session can run `python3 scripts/b7e_lanes.py` only when its
+ * permission list happens to allow that exact shape; `Bash(b7e-lanes:*)` is the one that is
+ * always allowed. This file adds nothing to it: every argument after `--dir` is passed
+ * through verbatim, stdout and stderr are the script's own, and the exit status is its.
+ *
+ * The script is found in the checkout of the directory you are in (a worktree is a
+ * checkout), else in that repo's main checkout. Neither has one: exit 4.
+ *
+ * Exit codes: whatever the script exits with. `2` bad usage. `4` no `scripts/b7e_lanes.py`
+ * in this checkout or its main checkout (a repo that never had the script, or one whose branch
+ * predates dv-5i2.183).
+ *
+ * The grant argument: it spawns `python3` on a script the checkout carries, and that script
+ * only runs `bd ... --json` and `git` reads (its own header says "Needs bd and git;
+ * read-only"). It writes nothing, so it reads for the purposes of the list.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const USAGE = `usage: b7e-lanes BEAD [PATH ...] [--label L] [--closed] [--base REF] [--json] [--dir <checkout>]
+
+Runs the checkout's scripts/b7e_lanes.py and passes its output and exit status through:
+which sibling bead owns each file — claimed (named in its description) or touched (changed
+on its unmerged branch) — and which are contested. Read-only. See that script's --help.
+
+  --dir <checkout>   look for scripts/b7e_lanes.py there instead of in the repo cwd is in`;
+
+const argv = process.argv.slice(2);
+let dir = null;
+const pass = [];
+for (let i = 0; i < argv.length; i += 1) {
+  if (argv[i] === '--dir') {
+    dir = argv[++i];
+    if (!dir) {
+      console.error('b7e-lanes: --dir wants a path');
+      process.exit(2);
+    }
+  } else if (argv[i].startsWith('--dir=')) dir = argv[i].slice(6);
+  else pass.push(argv[i]);
+}
+if (!pass.length || pass.includes('-h') || pass.includes('--help')) {
+  console.log(USAGE);
+  process.exit(pass.length ? 0 : 2);
+}
+
+const git = (cwd, ...args) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
+};
+
+const start = path.resolve(dir || process.cwd());
+const tops = [];
+const top = git(start, 'rev-parse', '--show-toplevel');
+if (top) tops.push(top);
+// A worktree's main checkout: the parent of the common git dir.
+const common = git(start, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+if (common && path.basename(common) === '.git') tops.push(path.dirname(common));
+
+const script = tops.map((t) => path.join(t, 'scripts', 'b7e_lanes.py')).find((p) => fs.existsSync(p));
+if (!script) {
+  console.error(`b7e-lanes: no scripts/b7e_lanes.py in ${tops.join(' or ') || start}`);
+  console.error('  run it from a checkout that has scripts/b7e_lanes.py, or pass --dir <checkout>');
+  process.exit(4);
+}
+
+const r = spawnSync('python3', [script, ...pass], { cwd: path.dirname(path.dirname(script)), stdio: 'inherit' });
+if (r.error) {
+  console.error(`b7e-lanes: ${r.error.message}`);
+  process.exit(4);
+}
+process.exit(r.status ?? 1);

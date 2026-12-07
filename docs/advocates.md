@@ -172,7 +172,9 @@ So an epic gets an **epic worker**, and an epic worker plans:
 4. It runs `beadcause-plan`, which checks the whole thing, writes it onto the epic, and
    hands the epic back to the queue. Then the window closes. It writes no code.
 
-From the next tick the advocate opens **one child-worker per group**, each briefed on its
+Once a person has [endorsed the plan](#a-written-plan-waits-for-you--and-a-revision-waits-only-for-what-it-changed)
+— or from the next tick, in a space that has switched that gate off — the advocate opens
+**one child-worker per group**, each briefed on its
 own beads and carrying the planner's paragraph as a quoted section *inside* the ordinary
 worker brief — the claim, the endings, the marker step and the delivery command are all
 still the generated ones. That matters more than it reads: the brief is the entire
@@ -235,6 +237,99 @@ cache, an export that failed — is **not** closed, and nothing is filed; the pr
 asks a release agent for UAT and production, and a false premise stated as fact on one is
 worse than no bead at all. Where an epic is waiting like that, the card says which of its
 beads have not closed rather than only that it is holding.
+
+#### A written plan waits for you — and a revision waits only for what it changed
+
+Until bc-ar647.1 a plan dispatched on the tick after `beadcause-plan` exited. The only gate
+was per bead — `unendorsed` on the beads the planner filed — so a group made of beads that
+were already endorsed went out with nobody having read its grouping or its prompt, and the
+prompt is the one paragraph of any worker brief here that another agent wrote. Every bead in
+a group can be fine on its own and the *grouping* still be wrong; no per-bead hold reaches
+that.
+
+So an epic carrying `planned` now dispatches **no group a person has not endorsed**. The
+pieces, each of them the answer to a way this could have been wrong:
+
+- **The endorsement is a comment on the epic, not daemon memory.** The same reasons the plan
+  is one: a daemon restarted between your tap and the next tick forgets nothing, and two
+  devices endorsing in one minute cannot lose a write. It carries a fenced JSON block between
+  `<!-- beadcause:plan-endorsed -->` markers, and `planStateFrom` in lib/plan.js reads it out
+  of the same `bd comments` call the advocate was already making for the plan.
+- **It names what each group *is*, not a revision number.** Every group it covers is recorded
+  as `groupKey` — a hash of the group's name, beads, prompt, pull-request intent and files —
+  and a group is endorsed when any endorsement on the bead carries its key. So a re-entered
+  planner that folds a newly-ready bead into one group changes that group's key and no
+  other's, and **exactly that group waits again**; the rest go on dispatching. Nothing has to
+  remember which revision was endorsed for that to hold.
+- **A group that is already running is left alone.** A group with a live window anywhere in
+  it was dispatched against a plan somebody endorsed, and a revision that touched it does not
+  take the window back. It is the *next* window for that group that waits.
+- **Endorsing a plan endorses its beads.** `POST /api/plan/endorse` writes the endorsement —
+  as you, because it is a sentence a person said — and lifts `unendorsed` from every bead the
+  plan names through `applyVerdict`, the endorsement queue's own path, so the beads leave every
+  device's queue by the same event. It takes the `revision` the caller was shown
+  (`planRevision`, from `GET /api/plan`) and refuses with a `409` if the plan has been revised
+  since, because endorsing a plan you have not seen is the thing the gate is for.
+- **The planner still cannot endorse its own subtree.** The rule above (step 1) is unchanged
+  and now covers the plan too: `beadcause-plan` writes only the plan, no brief names the
+  endpoint, a comment that parses as a plan is never read as an endorsement whatever it
+  contains, and `validatePlan` refuses a group prompt carrying the endorsement marker.
+
+**What it looks like while it waits.** The epic's card says *plan waiting for you* and how
+many of its groups are not endorsed, and each ready bead of a waiting group is held with
+*plan waiting for you — its group "…" in …'s plan is not endorsed yet* rather than a bare
+"holding". The survey also leaves `a.plansWaiting` — epic, revision, the waiting groups —
+for the Inbox card to read without asking the tracker again. `done` is still a status check
+over the whole plan: a plan is finished when its beads have closed, whoever said yes to what.
+
+**In the Inbox** (bc-ar647.3) each waiting plan is one card under *Plans waiting for you*:
+the epic's title, a line saying how many groups and pull requests and in which repos, and
+**Endorse**, **Decline** and **Open plan**. It counts as a question — the Inbox pill and the
+space picker's `(N)` include it. Endorse is `POST /api/plan/endorse`, which also takes the
+plan's beads out of the endorsement queue, so the same decision is not asked again bead by
+bead. **Decline** is `POST /api/plan/decline`: a comment between
+`<!-- beadcause:plan-declined -->` markers naming the plan's `revision`, written as you. It
+endorses nothing, so no group dispatches, and it keeps the card off the Inbox **only for
+that revision** — a planner's revision is a new plan and comes back as a new card. The
+epic's card then says *plan declined* instead of *plan waiting for you*.
+
+**In the plan view** (bc-ar647.4) the same plan can be changed as well as endorsed. Each
+control writes one record on the epic, as you, naming the revision on screen (a stale one is
+a `409`, and the view re-reads):
+
+- **Decline, with a reason.** The reason is required here, because a decline with a reason
+  is also an *ask*: the advocate re-opens the planner in its **revising** mode — not a fresh
+  plan, not mechanical grouping — with the reason quoted in its brief (`planPromptFor`'s
+  `asked`). It stays re-opened only while that revision is the plan; the rewrite is a new
+  revision, which is a new card. The attempt fuse (`maxAttemptsPerBead`) bounds it as it
+  bounds every re-entry.
+- **Ask the planner to change one group** — "change its prompt to say…". `POST
+  /api/plan/ask`, a `<!-- beadcause:plan-revise -->` comment naming the revision and the
+  group; it re-opens the planner exactly as a reasoned decline does. The prompt is never
+  edited in place: a hand-written prompt would skip the context the planner read, and would
+  need the `FORBIDDEN` check anyway.
+- **Move a bead, leave one out, merge two groups.** `POST /api/plan/adjust` builds the edited
+  plan (`adjustPlan` in lib/plan.js) and puts it through `validatePlan` — overlap, repo, size —
+  exactly as `beadcause-plan` does, so a person is refused by the same sentence a planner
+  would be. It is written as a new plan comment and **endorsed by that edit**. A bead left out
+  goes in the plan's `left:` list: it dispatches on its own, and `unplanned` does not count it
+  as loose, so the planner is not re-opened to put it back.
+- **Hold one group.** `POST /api/plan/hold` writes a `<!-- beadcause:plan-hold -->` record
+  naming the group and endorses every other group still waiting. A held group opens no
+  window — whatever its endorsement says, and whatever `planGate` says — until **Release**,
+  which endorses it. A group already running is left alone, as the gate leaves it alone.
+  The hold is by group *name*, so a planner rewording that group's prompt does not release
+  it.
+
+`validatePlan` refuses the revise and hold markers inside a group prompt, alongside the
+endorsement and decline markers.
+
+**It is a per-space setting, on by default** (Adam, 2026-11-28): `planGate` on the space
+details screen, with `advocates.planGate` as the default for every space that says nothing.
+Off is exactly the behaviour before — a plan dispatches on the next tick. A re-entry is not
+gated: a planner is re-opened to fold a loose bead in whether or not the old plan was
+endorsed, because what it writes is what you will be asked about. `test/plangate.mjs` pins
+all of this, beside `test/plandispatch.mjs`.
 
 #### What a group is *for*, and how a planner learns its plan ran
 
@@ -331,7 +426,7 @@ index without one did not read this tracker.
 
 The briefs changed with it, because permission nobody is told about is permission nobody uses.
 `planPromptFor` says a group may name a bead under the epic at any depth and what an ungrouped
-one costs, and the Epic Advocate's brief — which lists direct children, and so could not see
+one costs, and the Effort Advocate's brief — which lists direct children, and so could not see
 half of what it was deciding about — now lists what is open further down as well, off the
 subtree `advocatedRoots` already walks beside the children. `test/epicplan.mjs` pins the two
 ends answering alike, and `test/wholejob.mjs` drives the real CLI, because the half that was
@@ -343,7 +438,7 @@ one.
 An epic with no children is work, not a shelf. Two places used to disagree about what to do
 with one, and both were sincere.
 
-The Epic Advocate's brief said *"this epic has no children yet, so planning it is the whole
+The Effort Advocate's brief said *"this epic has no children yet, so planning it is the whole
 job this time"* — read the repo, decompose it, file each child under it. So the one agent
 that had actually read the bead was told to split it whatever it said. Meanwhile the queue
 had already answered the opposite question by silence: `heldByChildren` in lib/advocate.js
@@ -422,15 +517,15 @@ reached for the cheapest exit. The worker opened on that epic reads it before th
 
 lib/plan.js owns the format and `validateWhole` owns the refusals. `test/wholejob.mjs` drives
 the real `bin/plan.js` against a fake `bd` for the three writes and their order;
-`test/epicqueue.mjs` pins the hold and every way out of it; `test/epicadvocate.mjs` pins one
+`test/epicqueue.mjs` pins the hold and every way out of it; `test/effortadvocate.mjs` pins one
 case per answer.
 
-### An Epic Advocate reaches that same door through `beadcause-epicplan`, not by hand-typing the markers
+### An Effort Advocate reaches that same door through `beadcause-epicplan`, not by hand-typing the markers
 
 The door above assumes whoever writes the document can run `beadcause-plan` — a real
 `node` process — which is true of a planning **worker** (`worker`'s `allowedTools` is the
-unrestricted CLI default) and was not true of the **Epic Advocate** (bc-jvt0.6). Its
-allowlist (lib/foundation.js's `epic-advocate` role) has no `Bash(node:*)` grant — far too
+unrestricted CLI default) and was not true of the **Effort Advocate** (bc-jvt0.6). Its
+allowlist (lib/foundation.js's `effort-advocate` role) has no `Bash(node:*)` grant — far too
 wide to add just for this — and `beadcause-plan` is not on PATH regardless, being a
 package.json rename of `bin/plan.js` that only resolves after an `npm link` this install has
 never had (bc-jlop). So until this bead, the one agent that actually writes both of these
@@ -452,9 +547,9 @@ agent that plans epics. It decides nothing of its own: `bin/plan.js` stays the o
 either document's format, validation and the three-write order live, so a rename there
 cannot leave the wrapper out of step. `Bash(beadcause-epicplan:*)` is on the Epic
 Advocate's allowlist and nowhere else, classified in lib/grants.js as a tracker write held
-only by `epic-advocate` — hand-written there exactly as `beadcause-get` is, rather than
+only by `effort-advocate` — hand-written there exactly as `beadcause-get` is, rather than
 through `lib/tooldecl.js`'s `@grant` mechanism, because writing a bead's plan is not
-something `dispatch` does at all. lib/epicadvocate.js's brief now tells the agent to pipe
+something `dispatch` does at all. lib/effortadvocate.js's brief now tells the agent to pipe
 its YAML into `beadcause-epicplan` for either answer, rather than quoting the markers for
 it to retype. `test/epicplanwrite.mjs` drives the real `bin/beadcause-epicplan` against the
 same fake-`bd` fixture `test/wholejob.mjs` uses, and proves the wrapper is transparent: a
@@ -536,14 +631,14 @@ half and still runs the first. `test/finishedepic.mjs` covers both, with a real 
 under its tmp dir carrying a merged branch, an unmerged one, and an unstarted worktree branch,
 which is the case that makes the second-parent rule necessary rather than decorative.
 
-### One card per advocate — an EpicAdvocate is not a fold inside the repo's card
+### One card per advocate — an EffortAdvocate is not a fold inside the repo's card
 
-The advocates view draws one card per repo, and until bc-henk every EpicAdvocate under
+The advocates view draws one card per repo, and until bc-henk every EffortAdvocate under
 that repo was a **collapsed section inside it**, listed under an "Advocates" fold whose
 count was `1 + epicsOf(a).length`. A repo with fourteen open P0s was one card with fifteen
 advocates folded into it, and the nesting made a claim that is not true: that an
-EpicAdvocate is a part of the repo advocate. It is not. It has [its own
-budget](config.md#config--configbeadcauseconfigjson) (`maxEpicAdvocates`, rationed separately from
+EffortAdvocate is a part of the repo advocate. It is not. It has [its own
+budget](config.md#config--configbeadcauseconfigjson) (`maxEffortAdvocates`, rationed separately from
 `maxWorkers`), its own state, [its own pause](inbox.md#pausing-one-epic--the-button-that-stops-dispatch-under-a-p0-without-stopping-the-repo),
 and its own queue — the beads under one epic. The only thing it shares with the repo
 advocate is the repo.
@@ -1265,7 +1360,7 @@ view/access in the EpicCards"*. The journal is that recording, and it is not a n
 attached to the answer — it is the whole mitigation for the cost the answer carries. A bad
 early choice now propagates through three more roles before anyone sees it, and from outside
 a relay stalled at step 2 and one quietly working step 4 are the same silence. That is the
-argument [the waiting-on sentence](inbox.md#the-advocate-that-comes-back--what-re-opens-an-epic-advocate-and-what-it-costs)
+argument [the waiting-on sentence](inbox.md#the-advocate-that-comes-back--what-re-opens-an-effort-advocate-and-what-it-costs)
 makes for an epic, one grain finer, because here the steps are the thing.
 
 The window writes one entry per handoff, before it starts the next role:
@@ -1305,7 +1400,7 @@ the notes out of the document with it.
 **It is parsed where the notes still exist, which is not where you would put it.** The
 index `bd export` builds keeps `notes` for a *root* and blanks them for everything else —
 seven hundred bodies of prose have no business in a minute-long cache, and until this
-landed nothing but the epic-advocate's waiting-on sentence read the field, which is only
+landed nothing but the effort-advocate's waiting-on sentence read the field, which is only
 ever on a root. A relay runs on the *leaves*. So a mark parsed on the request path, off the
 row the board draws, would have answered "no relay" for every row in every tree, for ever,
 with nothing anywhere saying so. It is parsed in `lib/ancestry.js` instead, where the export
@@ -1331,10 +1426,10 @@ the one thing it is for.
 
 ### What a P0 advocate *is* — its foundation, and what one visit consists of
 
-[The advocate that comes back](inbox.md#the-advocate-that-comes-back--what-re-opens-an-epic-advocate-and-what-it-costs)
+[The advocate that comes back](inbox.md#the-advocate-that-comes-back--what-re-opens-an-effort-advocate-and-what-it-costs)
 is the machinery: three events, a cooldown, a sweep, a budget of its own. This is the other
 half — what the agent those windows open actually *is*. It lives in `lib/foundation.js` as
-the `epic-advocate` baseline, which is [what an agent is on every
+the `effort-advocate` baseline, which is [what an agent is on every
 run](agents.md#what-an-agent-is--and-how-it-asks-to-be-different) whatever a particular brief says,
 and it answers four questions: what it is for, what it may and may not do, how it is
 re-entered, and what it writes down and where.
@@ -1403,7 +1498,7 @@ window eventually worked out for itself that the *status* was what was hiding it
 The rule was always derivable; putting it in the brief is the difference between an agent
 that can derive it and one that starts there.
 
-`node test/epicadvocate.mjs` holds the foundation and the brief together: that the kind has
+`node test/effortadvocate.mjs` holds the foundation and the brief together: that the kind has
 a role at all, that its four carriers and its refusals are in it, and that the three shapes
 are in the brief a window is actually handed.
 
@@ -1784,7 +1879,7 @@ tty is in canonical mode, and a canonical-mode tty on macOS holds exactly `MAX_C
 includes the newline — so the line is never submitted at all.
 
 The command had simply grown past it. On the day it was reported every session was over
-the line: worker 1047 bytes, advocate 1541, epic-advocate 1622. The two furthest over
+the line: worker 1047 bytes, advocate 1541, effort-advocate 1622. The two furthest over
 are the two with the longest allowlists, and an allowlist only ever gets longer — every
 tool an agent is granted is another ~20 bytes of a line the tty will not read. So a
 shorter command is not the fix; a command that is not typed is.
@@ -2155,7 +2250,7 @@ line prints a single time and the log is silent from then on. Correct logging be
 and it means the only clue to a permanently retired bead was one unrepeated sentence whose
 number could not distinguish thirty seconds from forever.
 
-**bc-xl7n.37 is what it cost.** Five consecutive Epic Advocate passes read that bead as
+**bc-xl7n.37 is what it cost.** Five consecutive Effort Advocate passes read that bead as
 healthy — "queued behind a busy Mac, not stalled; do not release it and do not file for
 it" — and every one of those readings was reasonable, because the Mac genuinely was at its
 worker limit each time. The two explanations only separated when the Mac went completely
@@ -2214,7 +2309,7 @@ side of them kept the queue moving and the card kept saying so, and the stall on
 visible when the loose work drained and there was nothing left to open a window on.
 
 Epics are also the most exposed to the charge in the first place. The counter is cleared on
-[four endings](#a-bead-it-has-given-up-on-says-so) and an epic advocate reaches none of
+[four endings](#a-bead-it-has-given-up-on-says-so) and an effort advocate reaches none of
 them when it does the most ordinary thing it does: parking because it is waiting on an
 answer from Adam is a *normal* epic ending, and every ending that is not one of the four
 costs an attempt. Two quiet epic windows retire a subtree.
@@ -2488,7 +2583,7 @@ and nothing anywhere was coming back for it.
 
 Eleven of these were answered on 2026-08-17 and two were refused. `bc-36xx.10` on #401 was
 frozen for two hours and read as healthy from every angle — open PR, `MERGEABLE`, a
-downmerge pushed by a resolver — and was found only because an Epic Advocate happened to
+downmerge pushed by a resolver — and was found only because an Effort Advocate happened to
 look at its timestamps: `started_at`, `heartbeat_at` and `lease_expires_at` were all still
 the original claim's. The other nine survived because the worker window happened still to
 be alive, which is luck rather than design.
@@ -2687,7 +2782,7 @@ those are re-read on every tick — a worker is joined back to its window each p
 a window opened seconds ago has not renamed itself yet and a daemon that has just come up
 adopted its slot list from a file. That join used to be made on the window's **name**: the
 first live session whose title carried the bead id. A name is a string the *session* writes
-about itself, and a reviewer, a resolver and an Epic Advocate all quote the bead they are
+about itself, and a reviewer, a resolver and an Effort Advocate all quote the bead they are
 about, so it cannot tell a worker's window from any of them. Measured here on 2026-08-23:
 the worker row for `bc-zjab.12` had re-bound onto `beadcause - review PR 617 (bc-zjab.12)`,
 the review window this daemon had opened itself on the pull request that worker delivered.
@@ -2790,7 +2885,7 @@ because a window that will not go is in every sweep from then until you dismiss 
 
 Both sweeps above close a window that **finished**. Neither can touch the one there are
 thirteen of: a window that **stopped**. A resolver that pushed its rebase, a MergeAdvocate
-waiting on a review, an Epic Advocate that wrote its waiting-on sentence and had nothing left
+waiting on a review, an Effort Advocate that wrote its waiting-on sentence and had nothing left
 to say — each has an open bead and a name that says nothing about being finished, so both
 sweeps look straight past them, correctly, and they sit there until somebody opens them one
 at a time. That was the state of this Mac on 2026-08-16: fifteen live Claude sessions,
@@ -3442,7 +3537,7 @@ anything still naming it kept working — and that file, the one a ship actually
 was still outside every repo with no history, no review and no test. A shim is small
 right up until somebody edits it, and nothing would have shown that they had: it is the
 arrangement that produced both bugs above, in miniature. So it is `scripts/prune-retired.sh`
-now, and `~/.claude/skills/ship/prune-retired.sh` is a **symlink** to it rather than a
+now, and `~/.claude/skills/deploy/prune-retired.sh` is a **symlink** to it rather than a
 copy — a copy is what drifted, and one `cp` is all it would take to have that back.
 `test/pruneshim.mjs` asserts the symlink is a symlink, so a hand-copy put in its place
 fails a suite instead of being discovered six weeks later.
@@ -4792,6 +4887,42 @@ segment, `**` across them, and a literal. A plan that computed overlap different
 dispatcher would be the worst outcome available, two mechanisms that both believe they are
 reading one field. `node test/plansurface.mjs` covers both ends.
 
+### The effort nobody declared the files of — siblings, one at a time
+
+Every file filter above runs on a **declared** surface, and bc-hrno is why: a surface guessed
+out of a bead's prose may speak but may not hold. So an effort filed by hand — an epic and
+twenty children with the paths in their prose and no `beadfiles` block on any of them — had no
+collision protection at all. On 2026-11-29 that is what happened to bc-ip8t0: three children
+were opened within five minutes, two of them in `lib/session.js`.
+
+The outermost filter of all now reads the one fact that case does carry: the *absence* of a
+declaration. For the children of an owned epic with **two or more** open children:
+
+- **Declared** — goes exactly as before; two declared siblings that overlap are the
+  collision filter's business.
+- **Undeclared** — held for up to `undeclaredHoldMinutes` (default 120) while somebody
+  declares it. The Effort Advocate is briefed to do that for every open child, with
+  `beadcause-surface`, which checks each path against the checkout before writing it.
+- **`surface:unknown`**, or undeclared past the bound — **worked alone**: never opened beside
+  a sibling that is in a window or being opened this tick, and no sibling opened beside it.
+
+That is not bc-hrno reversed. Nothing here reads a guess; what holds is a missing decision, the
+same kind `heldByChildren` holds a childless owned epic for. And it is bounded on purpose,
+because bc-nc6o.15 showed what an unbounded reservation becomes: past the limit the bead is
+serialised rather than withheld, and serialised work always moves, because every sibling it
+waits for is in a window that will end. One open child is never held — there is nobody for it
+to collide with. The Work page shows these as "waiting for their files to be declared", with
+each bead's reason in the tooltip.
+
+    beadcause-surface -w beadcause -b bc-x                      # what it declares now
+    beadcause-surface -w beadcause -b bc-x lib/a.js lib/b.js    # declare it, checked
+    beadcause-surface -w beadcause -b bc-x --unknown --why "…"  # work it alone
+
+`bin/file.js` warns, at filing time, about siblings filed under one epic with no `files:` —
+the session filing them is holding the paths, so that is the cheapest moment to declare.
+`advocates.holdUndeclaredSiblings: false` takes the filter out. `node test/surfacehold.mjs`
+covers it.
+
 ### The child that goes ready after its parent's window opened
 
 Every filter so far asks about work *underneath* a bead: is a child ready, is a session in
@@ -5010,8 +5141,8 @@ not withheld work, it is not work, and a line every thirty seconds for the life 
 daemon would teach everyone to scroll past exactly the kind of line that rule needs read.
 The refusal at the door is loud, because that one is a caller being told no.
 
-**The Epic Advocate's door is deliberately left open to containers**, and it is the only
-asymmetry between the three doors into an unattended session. An [EpicAdvocate](#advocates--an-agent-per-repo-whose-job-is-the-queue-reaching-zero)
+**The Effort Advocate's door is deliberately left open to containers**, and it is the only
+asymmetry between the three doors into an unattended session. An [EffortAdvocate](#advocates--an-agent-per-repo-whose-job-is-the-queue-reaching-zero)
 is re-entrant, belongs to its epic for as long as the epic is open, files children *under*
 the root, and never closes it — a standing root is precisely what that agent is for.
 Guarding this door too would point the one agent that looks after standing roots at
@@ -5340,7 +5471,7 @@ by its title. So there are three states, all of them normal:
 |---|---|---|
 | an id that exists | the id, validated against the corpus | `lib/beadreqs.js`, in the bead's notes |
 | something requirement-shaped, no id | a **candidate**: token, name, one definition sentence | the same block, in a separate list |
-| nothing requirement-shaped | the bead is labelled `req-glean` at landing, and the Epic Advocate is asked what shipped | `lib/reqglean.js` |
+| nothing requirement-shaped | the bead is labelled `req-glean` at landing, and the Effort Advocate is asked what shipped | `lib/reqglean.js` |
 
 An id is refused at the door if the corpus does not have it — and the refusal is *said out
 loud* in the next brief, because an advocate that is not told writes the same invented id

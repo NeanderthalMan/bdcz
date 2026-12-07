@@ -3,10 +3,16 @@
  * beadcause draws this itself rather than framing `bd graph --html`, for the three
  * reasons in lib/graph.js. The two that shape this file:
  *
- * - **It grows.** Nodes arrive five at a time, in dependency order, instead of the
- *   whole graph landing at once after a wait. loremia is 108 nodes and takes five
- *   seconds to fetch; a blank screen for five seconds reads as broken, where a
- *   counter that starts at "5 of 108" reads as working.
+ * - **It is one bead's family, drawn once, where it belongs.** `/api/graph?id=` answers
+ *   the bead, its parent, its siblings, its children and what it depends on, each
+ *   tagged with a `role` (lib/graph.js `familyGraph`, bc-1kwl.40). The role *is* the
+ *   layout: parent on top, the bead in a row with its siblings, children below,
+ *   dependencies in a column to its left with arrows into it. `familyLayout` places
+ *   every node in one pass, the view is fitted once, and nothing moves after that but
+ *   a claimed bead's pulse. It used to be a force simulation fed five beads every
+ *   130ms, refitting the camera on every batch — a graph that bounced for seconds
+ *   before you could read it, which is bc-1kwl.41. There is no whole-workspace view
+ *   any more: a graph is always a bead's.
  * - **A node is a way in, not a label.** bd's 130x40 boxes truncate every title.
  *   Tapping one here opens a card you can actually read, and that card opens the
  *   whole bead in a sheet.
@@ -34,8 +40,6 @@
   const bead = params.get('id') || '';
   const token = localStorage.getItem('beadcause.token') || '';
 
-  const BATCH = 5;          // beads added per tick
-  const TICK = 130;         // ms between batches — fast enough to feel alive
   const NODE_W = 132;
   const NODE_H = 40;
   const ZOOM_MIN = 0.15;    // the floor a finger can reach on its own
@@ -46,21 +50,17 @@
   const $ = (id) => document.getElementById(id);
   const main = $('graph-main');
   const titleEl = $('graph-title');
-  const scopeEl = $('scope');
   const growth = $('growth');
   const growthText = $('growth-text');
-  const growthPause = $('growth-pause');
   const emptyEl = $('empty');
   const reticleLabel = $('reticle-label');
   const card = $('card');
   const sheet = $('sheet');
 
-  let scope = bead ? params.get('scope') || 'bead' : 'all';
-  let sim = null;
-  let timer = null;
-  let paused = false;
+  let laid = [];           // the nodes on the canvas, each with the (x, y) the layout gave it
+  let family = null;       // the answer they came from, kept so a resize can lay it out again
   let selected = null;
-  let userMoved = false;   // a pan or pinch stops the auto-fit fighting you
+  let userMoved = false;   // a pan or pinch stops a resize re-fitting the view under you
 
   /* --------------------------------------------------------------- theme */
 
@@ -170,21 +170,20 @@
       .then((r) => r.json())
       .catch(() => ({})));
 
-  function fail(msg) {
-    stop();
+  function fail(msg, head = "Can't draw this graph") {
     growth.hidden = true;
     emptyEl.hidden = false;
-    emptyEl.innerHTML = `<strong>Can't draw this graph</strong>${esc(msg)}`;
+    emptyEl.innerHTML = `<strong>${esc(head)}</strong>${esc(msg)}`;
   }
 
   /* -------------------------------------------------------------- canvas */
 
   const svg = d3.select('#canvas');
-  let g, gLinks, gNodes, zoom;
+  let g, gCaptions, gLinks, gNodes, zoom;
   let loupe, loupeBack, loupeUse, loupeRim, reticle;
   let loupeR = 0;
   let loupeK = 1;
-  let loupeOn = false;      // off until the graph has finished arriving
+  let loupeOn = false;      // off until the family has been drawn and fitted
   let centred = null;       // the bead under the glass
 
   function resetCanvas() {
@@ -194,7 +193,7 @@
       .append('marker')
       .attr('id', 'arrow')
       .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 19)
+      .attr('refX', 8)
       .attr('refY', 0)
       .attr('markerWidth', 5)
       .attr('markerHeight', 5)
@@ -207,11 +206,14 @@
 
     g = svg.append('g').attr('id', 'scene');
     gLinks = g.append('g').attr('class', 'links');
+    // Over the lines, not under: the line up from a bead to its parent can pass a band's
+    // caption, and the caption's halo (.gcap) breaks the line round the words.
+    gCaptions = g.append('g').attr('class', 'captions');
     gNodes = g.append('g').attr('class', 'nodes');
 
     // The loupe is a second rendering of the very same scene — a <use> of it,
     // clipped to a circle. Nothing is laid out twice and nothing has to be kept
-    // in sync: the force simulation ticks the original and the copy follows.
+    // in sync: the copy is whatever the original is.
     loupe = svg.append('g').attr('class', 'loupe').attr('clip-path', 'url(#loupe-clip)').attr('pointer-events', 'none');
     loupeBack = loupe.append('circle').attr('class', 'loupe-back');
     loupeUse = loupe.append('use').attr('href', '#scene');
@@ -223,6 +225,11 @@
     zoom = d3
       .zoom()
       .scaleExtent([ZOOM_MIN, ZOOM_MAX])
+      // A tap that moves a few pixels is still a tap. The nodes used to carry a d3-drag
+      // whose clickDistance(8) did this for them; with nothing to drag, the zoom is what
+      // sees the pointer first, and at its default of 0 a finger that is not perfectly
+      // still would select nothing.
+      .clickDistance(8)
       .on('start', (e) => {
         // Only a gesture counts. Programmatic fitting also fires 'zoom'.
         if (e.sourceEvent) userMoved = true;
@@ -304,18 +311,17 @@
 
   /** The bead whose box contains a screen point, or null. */
   function beadUnder(p) {
-    if (!sim) return null;
     const t = d3.zoomTransform(svg.node());
     const qx = (p[0] - t.x) / t.k;
     const qy = (p[1] - t.y) / t.k;
-    for (const n of sim.nodes())
+    for (const n of laid)
       if (Math.abs(n.x - qx) <= NODE_W / 2 && Math.abs(n.y - qy) <= NODE_H / 2) return n;
     return null;
   }
 
   /** The bead nearest the middle of the screen, if it is under the glass. */
   function beadAtCentre() {
-    if (!sim || !sim.nodes().length) return null;
+    if (!laid.length) return null;
     const t = d3.zoomTransform(svg.node());
     const c = centre();
     const qx = (c[0] - t.x) / t.k;
@@ -323,7 +329,7 @@
     const m = loupeFactor();
     let best = null;
     let bd = Infinity;
-    for (const n of sim.nodes()) {
+    for (const n of laid) {
       // Distance to the box rather than to the centre, so a wide bead you are
       // sitting on top of wins over a nearer neighbouring bead's midpoint.
       const dx = Math.max(Math.abs(n.x - qx) - NODE_W / 2, 0);
@@ -396,13 +402,15 @@
     }
   }
 
-  /** Slide a bead under the glass, keeping the zoom the fit chose. */
+  /** Put a bead under the glass, keeping the zoom the fit chose. At once, not slid
+   * there: it runs as part of the first frame, and a view that drifts after it has
+   * been drawn is the thing bc-1kwl.41 took out. */
   function centreOn(n) {
     if (!n) return;
     const t = d3.zoomTransform(svg.node());
     const c = centre();
     const to = d3.zoomIdentity.translate(c[0] - n.x * t.k, c[1] - n.y * t.k).scale(t.k);
-    svg.transition().duration(620).call(zoom.transform, to);
+    svg.call(zoom.transform, to);
   }
 
   /** Given a scene extent and a viewport, the scale to fit one inside the other, the
@@ -415,7 +423,7 @@
     // fit — the point of this is to get everything *in*, not to magnify.
     const k = Math.min(1, Math.min(w / (x1 - x0), h / (y1 - y0)));
     // `zoom.transform` isn't clamped by scaleExtent but every gesture is, so a
-    // graph big enough to fit below the floor — loremia's 128 beads land at 0.13
+    // graph big enough to fit below the floor — acme's 128 beads land at 0.13
     // on a phone — opens on a view a finger can never get back to: the first
     // pinch out stops at 0.15 and half the graph is off screen for good. Let the
     // floor follow the fit down.
@@ -425,9 +433,11 @@
     return { k, scaleFloor, tx, ty };
   }
 
-  /** Frame everything drawn so far, until the first pan or pinch. */
+  /** Frame the family, once it is drawn — and again on a resize, until the first pan or
+   * pinch. Applied at once rather than eased: the layout is final when this runs, so
+   * there is nothing to animate towards, and an easing camera is movement. */
   function fit() {
-    if (userMoved || !sim || !sim.nodes().length) return;
+    if (userMoved || !laid.length) return;
     const pad = 40;
     // What is actually on screen, not what the box constant says it should be — a
     // long title runs past NODE_W/2 (clip(d.title, 20) at font-size 10.5, ~line 517)
@@ -446,73 +456,238 @@
     const { k, scaleFloor, tx, ty } = fitTransform(x0, y0, x1, y1, w, h, ZOOM_MIN, ZOOM_MAX);
     zoom.scaleExtent([scaleFloor, ZOOM_MAX]);
     const t = d3.zoomIdentity.translate(tx, ty).scale(k);
-    svg.transition().duration(280).call(zoom.transform, t);
+    svg.call(zoom.transform, t);
+  }
+
+  /* -------------------------------------------------------------- layout */
+
+  /**
+   * Where every member of a bead's family goes, from its `role` alone — bc-1kwl.41.
+   *
+   * Three bands, stacked: the parent, then the bead in a row with its siblings, then its
+   * children. Each band is a grid `cols` wide with every row centred on x = 0, so the
+   * parent sits over the row it is the parent of. The dependencies stand in a column to
+   * the left of the widest band, level with the bead, so their arrows come in from one
+   * side and cross nothing.
+   *
+   * The bead takes the middle of the first sibling row, under its parent — or the left
+   * end of it when it has dependencies, so their arrows reach it without passing behind a
+   * sibling. Within a band the order is the ids', numerically, so `.2` comes before `.10`
+   * and a family draws the same way every time it is opened.
+   *
+   * `cols` is the caller's choice (`chooseLayout`, below), because the right width is the
+   * screen's: a desktop holds a bead and ten siblings in one row at full size, a phone
+   * holds them two across in six rows at full size, and either reads without a pinch.
+   *
+   * Pure — no DOM, no d3 — so test/graphlayout.mjs slices it out of this file and runs it.
+   * Answers a position per id, a caption per band, the extent they cover, and how many
+   * rows the bead's own band took (one row means a line from it to its children crosses
+   * nothing).
+   */
+  function familyLayout(nodes, cols, geo = {}) {
+    const W = geo.w ?? 132;
+    const H = geo.h ?? 40;
+    const GAP_X = geo.gapX ?? 14;
+    const GAP_Y = geo.gapY ?? 18;
+    const BAND = geo.band ?? 44; // between bands, with room for the caption over the next
+    const SIDE = geo.side ?? 60; // between the dependency column and the bands
+    const per = Math.max(1, Math.floor(cols) || 1);
+
+    const byRole = { self: [], parent: [], sibling: [], child: [], dependency: [] };
+    for (const n of nodes) (byRole[n.role] || byRole.sibling).push(n);
+    // A family always has its bead. A payload that somehow lost the role gets its first
+    // node as the centre rather than a picture with no middle.
+    if (!byRole.self.length && nodes.length) {
+      const first = nodes[0];
+      for (const r of Object.keys(byRole)) byRole[r] = byRole[r].filter((n) => n !== first);
+      byRole.self.push(first);
+    }
+    const order = (a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+    for (const r of Object.keys(byRole)) byRole[r].sort(order);
+
+    const self = byRole.self[0];
+    const deps = byRole.dependency;
+    const row = byRole.sibling.slice();
+    if (self) row.splice(deps.length ? 0 : Math.floor((Math.min(per, row.length + 1) - 1) / 2), 0, self);
+
+    const pos = new Map();
+    const captions = [];
+    const span = (n) => n * W + (n - 1) * GAP_X;
+    let y = 0;
+    let bands = 0;
+    const band = (items, label) => {
+      if (!items.length) return 0;
+      if (bands++) y += BAND;
+      const top = y;
+      const rows = Math.ceil(items.length / per);
+      for (let r = 0; r < rows; r++) {
+        const line = items.slice(r * per, (r + 1) * per);
+        line.forEach((n, i) => pos.set(n.id, { x: (i - (line.length - 1) / 2) * (W + GAP_X), y: y + H / 2 }));
+        y += H + (r < rows - 1 ? GAP_Y : 0);
+      }
+      captions.push({ label, x: -span(Math.min(per, items.length)) / 2, y: top - 9 });
+      return rows;
+    };
+    band(byRole.parent, byRole.parent.length > 1 ? 'parents' : 'parent');
+    const selfRows = band(row, byRole.sibling.length ? 'this bead and its siblings' : 'this bead');
+    band(byRole.child, byRole.child.length === 1 ? 'child' : 'children');
+
+    if (deps.length && self) {
+      const at = pos.get(self.id);
+      const widest = Math.max(1, ...[byRole.parent, row, byRole.child].map((b) => Math.min(per, b.length)));
+      const x = -span(widest) / 2 - SIDE - W / 2;
+      const top = at.y - ((deps.length - 1) * (H + GAP_Y)) / 2;
+      deps.forEach((n, i) => pos.set(n.id, { x, y: top + i * (H + GAP_Y) }));
+      captions.push({ label: 'depends on', x: x - W / 2, y: top - H / 2 - 9 });
+    }
+
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const p of pos.values()) {
+      x0 = Math.min(x0, p.x - W / 2);
+      x1 = Math.max(x1, p.x + W / 2);
+      y0 = Math.min(y0, p.y - H / 2);
+      y1 = Math.max(y1, p.y + H / 2);
+    }
+    if (!pos.size) x0 = y0 = x1 = y1 = 0;
+    return { pos, captions, extent: [x0, y0, x1, y1], selfRows };
+  }
+
+  /**
+   * The width to lay a family out at: every column count from one up to the biggest band,
+   * and whichever lets the fit draw it largest. A tie goes to the wider one, so a family
+   * that fits at full size either way is drawn in rows rather than in a tower — which is
+   * what puts a bead and ten siblings in one row on a desktop and two across on a phone.
+   * `pad` is the margin `fit` adds round the scene. Pure, and sliced out with the one
+   * above.
+   */
+  function chooseLayout(nodes, w, h, pad = 40) {
+    const count = (r) => nodes.filter((n) => n.role === r).length;
+    const most = Math.max(1, count('parent'), count('sibling') + 1, count('child'));
+    let best = null;
+    for (let c = 1; c <= most; c++) {
+      const L = familyLayout(nodes, c);
+      const [x0, y0, x1, y1] = L.extent;
+      const k = Math.min(1, w / (x1 - x0 + 2 * pad), h / (y1 - y0 + 2 * pad));
+      if (!best || k > best.k + 1e-3 || Math.abs(k - best.k) <= 1e-3) best = { ...L, k, cols: c };
+    }
+    return best;
   }
 
   /* --------------------------------------------------------------- draw */
 
+  /** Where the line from a's centre to b's centre leaves b's box, a hair outside it — so
+   * an arrowhead lands on the edge of the bead it points at, not under it. */
+  function boxEdge(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    if (!dx && !dy) return [b.x, b.y];
+    const t = Math.min(
+      dx ? (NODE_W / 2 + 3) / Math.abs(dx) : Infinity,
+      dy ? (NODE_H / 2 + 3) / Math.abs(dy) : Infinity
+    );
+    return [b.x + dx * t, b.y + dy * t];
+  }
+
+  let captions = [];
+  let selfRows = 1;
+
+  /**
+   * The lines worth drawing. Every link between two members arrives, but the band a bead
+   * is in already says it is the parent's child — ten dashed lines fanning from the
+   * parent to ten siblings would say it again, crossing every row beneath. So
+   * `parent-child` is drawn only where it is the bead's own and crosses nothing: up to
+   * its parent, and down to its children when its row is a single row. Everything else —
+   * a `blocks` edge, wherever its ends are — is drawn, because nothing else says it.
+   */
+  function shownEdge(l) {
+    if (l.type !== 'parent-child') return true;
+    if (l.target.role === 'self') return true;
+    return l.source.role === 'self' && selfRows <= 1;
+  }
+
+  /** Put every node, line and caption where the layout says. No animation: this is the
+   * final picture the moment it runs. */
+  function place() {
+    gNodes.selectAll('g.gn').attr('transform', (d) => `translate(${d.x},${d.y})`);
+    gLinks
+      .selectAll('line')
+      .attr('display', (d) => (shownEdge(d) ? null : 'none'))
+      .each(function (d) {
+        const [x1, y1] = boxEdge(d.target, d.source);
+        const [x2, y2] = boxEdge(d.source, d.target);
+        d3.select(this).attr('x1', x1).attr('y1', y1).attr('x2', x2).attr('y2', y2);
+      });
+    gCaptions
+      .selectAll('text')
+      .data(captions)
+      .join('text')
+      .attr('class', 'gcap')
+      .attr('x', (d) => d.x)
+      .attr('y', (d) => d.y)
+      .text((d) => d.label);
+  }
+
+  /** Lay the family out for this screen, place it, and frame it. */
+  function layout() {
+    if (!laid.length) return;
+    const L = chooseLayout(laid, main.clientWidth, main.clientHeight);
+    for (const n of laid) {
+      const p = L.pos.get(n.id) || { x: 0, y: 0 };
+      n.x = p.x;
+      n.y = p.y;
+    }
+    captions = L.captions;
+    selfRows = L.selfRows;
+    place();
+    fit();
+  }
+
   function paint(nodes, links) {
-    const link = gLinks.selectAll('line').data(links, (d) => `${d.source.id ?? d.source}->${d.target.id ?? d.target}`);
-    link.exit().remove();
-    link
+    gLinks
+      .selectAll('line')
+      .data(links)
       .enter()
       .append('line')
       .attr('class', (d) => `gl ${d.type || ''}`)
       .attr('stroke', css('--line', '#263140'))
       .attr('stroke-width', 1.5)
       .attr('stroke-dasharray', (d) => (d.type === 'parent-child' ? '5,3' : null))
-      .attr('marker-end', 'url(#arrow)')
-      // Fade in with CSS, not d3. A d3 transition here shares the default name
-      // with every other transition on the page — the auto-fit's among them — and
-      // kept being restarted mid-flight, leaving every node stuck at opacity
-      // 0.0004: a graph that was fully drawn and completely invisible.
-      .attr('class', (d) => `gl arrive ${d.type || ''}`);
+      .attr('marker-end', 'url(#arrow)');
 
-    const node = gNodes.selectAll('g.gn').data(nodes, (d) => d.id);
-    node.exit().remove();
-
-    const entered = node
+    const entered = gNodes
+      .selectAll('g.gn')
+      .data(nodes, (d) => d.id)
       .enter()
       .append('g')
       // `now` is a bead an agent has claimed, `moved` one touched inside this
-      // session. Both are styled in style.css rather than here, so a node's state is
-      // one class instead of a pile of attributes to keep in sync — and so the
-      // pulse can be a CSS animation, which the arrive animation already proved is
-      // the only kind that survives on this page.
-      .attr('class', (d) => `gn arrive${d.status === 'in_progress' ? ' now' : ''}${d.moved ? ' moved' : ''}`)
-      // Placed at its seeded (x, y) immediately, not left at the SVG default (0, 0)
-      // until the first tick. fit() reads gNodes' own drawn extent (below), and it
-      // runs synchronously right after this batch is painted — before any tick — so
-      // an untransformed node would drag that extent toward the origin for a frame.
-      .attr('transform', (d) => `translate(${d.x},${d.y})`)
+      // session, `self` the bead this graph was opened for. All styled in style.css
+      // rather than here, so a node's state is one class instead of a pile of
+      // attributes to keep in sync — and so the pulse can be a CSS animation.
+      .attr(
+        'class',
+        (d) =>
+          `gn${d.role === 'self' ? ' self' : ''}${d.status === 'in_progress' ? ' now' : ''}${d.moved ? ' moved' : ''}`
+      )
       .style('cursor', 'pointer')
       .on('click', (e, d) => {
         e.stopPropagation();
         select(d);
-      })
-      .call(
-        d3
-          .drag()
-          // Without this a tap that moves a single pixel is a drag, and d3-drag
-          // then *suppresses* the click that follows — so on a phone, where no
-          // finger is perfectly still, tapping a bead did nothing at all.
-          .clickDistance(8)
-          .on('start', (e, d) => {
-            if (!e.active) sim.alphaTarget(0.25).restart();
-            d.fx = d.x;
-            d.fy = d.y;
-          })
-          .on('drag', (e, d) => {
-            d.fx = e.x;
-            d.fy = e.y;
-          })
-          .on('end', (e, d) => {
-            if (!e.active) sim.alphaTarget(0);
-            d.fx = null;
-            d.fy = null;
-          })
-      );
+      });
 
+    // The bead you opened, ringed. A ring outside the box rather than a heavier outline:
+    // the outline's width is the pulse's channel, and its colour is status.
+    entered
+      .filter((d) => d.role === 'self')
+      .append('rect')
+      .attr('class', 'gn-self')
+      .attr('width', NODE_W + 12)
+      .attr('height', NODE_H + 12)
+      .attr('x', -NODE_W / 2 - 6)
+      .attr('y', -NODE_H / 2 - 6)
+      .attr('rx', 13);
     entered
       .append('rect')
       .attr('class', 'gn-box')
@@ -588,20 +763,15 @@
 
   const clip = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
 
-  /* -------------------------------------------------------------- growth */
-
-  function stop() {
-    if (timer) clearInterval(timer);
-    timer = null;
-  }
+  /* ------------------------------------------------------------ summary */
 
   /** Is any of this live? Decides whether the summary is worth keeping on screen. */
   const inFlight = (all) => all.some((n) => n.status === 'in_progress' || n.moved);
 
   /**
    * The one line this view exists to produce: how big the graph is, and how much of
-   * it is actually moving. It replaces the growth counter in place, because by the
-   * time the count stops being interesting this is what you wanted from it.
+   * it is actually moving. It replaces the loading line in place, because once the
+   * family is drawn this is what you wanted from it.
    */
   function summarise(all) {
     const working = all.filter((n) => n.status === 'in_progress').length;
@@ -613,124 +783,65 @@
   }
 
   /**
-   * Reveal the graph five beads at a time.
+   * Draw the family, all of it, once.
    *
-   * Ordered by bd's layer, so it grows the way the work does — things that can
-   * start now first, then what waits on them — rather than in whatever order the
-   * array happened to be in. A link only joins once both its ends are on screen;
-   * otherwise d3 would throw on a missing node id.
+   * Every node and every line goes on the canvas in this one call, the layout places
+   * them, the view is fitted, and the glass goes up — in the same frame, so the first
+   * picture you see is the last one. Only a resize lays it out again, and only until you
+   * have panned or pinched it yourself.
+   *
+   * The links arrive as ids (lib/graph.js `familyGraph`); they are swapped for the node
+   * objects here so a line can read both ends' positions and roles.
    */
-  function grow(all, allLinks) {
+  function drawFamily(nodes, links) {
     // Fading the untouched is only meaningful when something *was* touched, so the
     // switch for it goes on the container and the rule that dims is scoped to it.
-    gNodes.classed('has-moved', all.some((n) => n.moved));
+    gNodes.classed('has-moved', nodes.some((n) => n.moved));
 
-    const queue = all
-      .slice()
-      .sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || (a.priority ?? 9) - (b.priority ?? 9) || a.id.localeCompare(b.id));
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const edges = (links || [])
+      .map((l) => ({ ...l, source: byId.get(l.source?.id ?? l.source), target: byId.get(l.target?.id ?? l.target) }))
+      .filter((l) => l.source && l.target && l.source !== l.target);
 
-    const shown = [];
-    const shownIds = new Set();
-    const shownLinks = [];
+    laid = nodes;
+    paint(nodes, edges);
+    layout();
 
-    sim = d3
-      .forceSimulation(shown)
-      .force('link', d3.forceLink(shownLinks).id((d) => d.id).distance(95).strength(0.6))
-      .force('charge', d3.forceManyBody().strength(-260))
-      .force('x', d3.forceX((d) => 120 + (d.layer ?? 0) * 165).strength(0.28))
-      .force('y', d3.forceY(0).strength(0.05))
-      .force('collide', d3.forceCollide(NODE_W / 2 + 8))
-      .on('tick', () => {
-        gLinks
-          .selectAll('line')
-          .attr('x1', (d) => d.source.x)
-          .attr('y1', (d) => d.source.y)
-          .attr('x2', (d) => d.target.x)
-          .attr('y2', (d) => d.target.y);
-        gNodes.selectAll('g.gn').attr('transform', (d) => `translate(${d.x},${d.y})`);
-        if (loupeOn) updateLoupe();
-        if (selected) placeCard();
-      })
-      // The layout keeps moving after the last batch, so the fit that ran with it
-      // is already stale by the time it settles — which is how 108 beads ended up
-      // half off the left edge. Re-frame once the simulation is actually still,
-      // then raise the glass; and if this graph was opened for one bead, slide
-      // that bead under it, which is the whole reason you tapped through to here.
-      .on('end', () => {
-        fit();
-        setTimeout(() => {
-          loupeOn = true;
-          updateLoupe();
-          if (bead && !userMoved) {
-            const n = sim.nodes().find((d) => d.id === bead);
-            if (n) centreOn(n);
-          }
-        }, 320);
-      });
-
-    const step = () => {
-      if (paused) return;
-      const batch = queue.splice(0, BATCH);
-      for (const n of batch) {
-        // Seed near the previous layer rather than at the origin, so a new batch
-        // slides in from the right instead of exploding out of the middle.
-        n.x = 120 + (n.layer ?? 0) * 165 + (Math.random() - 0.5) * 40;
-        n.y = (Math.random() - 0.5) * 220;
-        shown.push(n);
-        shownIds.add(n.id);
-      }
-      for (const l of allLinks) {
-        const s = l.source.id ?? l.source;
-        const t = l.target.id ?? l.target;
-        if (shownIds.has(s) && shownIds.has(t) && !shownLinks.includes(l)) shownLinks.push(l);
-      }
-
-      sim.nodes(shown);
-      sim.force('link').links(shownLinks);
-      paint(shown, shownLinks);
-      sim.alpha(0.6).restart();
-      fit();
-
-      growthText.textContent = `${shown.length} of ${all.length}`;
-      if (!queue.length) {
-        stop();
-        growthPause.hidden = true;
-        growthText.textContent = summarise(all);
-        // The counter was only ever a loading state and got out of the way. The
-        // summary is an answer, so it stays — but a graph with nothing live in it has
-        // no answer to keep, and the old behaviour is right for that one.
-        if (!inFlight(all)) setTimeout(() => (growth.hidden = true), 1600);
-      }
-    };
+    loupeOn = true;
+    updateLoupe();
+    // Only when the glass is actually up: then the bead you opened goes under it, which is
+    // the whole reason you tapped through. With the glass down the family is already at a
+    // readable size and the fit has it all in frame — moving it would only push an edge off.
+    const self = nodes.find((n) => n.role === 'self');
+    if (self && loupeFactor() >= LOUPE_MIN_M) {
+      centreOn(self);
+      updateLoupe();
+    }
+    main.dataset.drawn = '1';
 
     growth.hidden = false;
-    growthPause.hidden = all.length <= BATCH;
-    step();
-    if (queue.length) timer = setInterval(step, TICK);
+    growthText.textContent = summarise(nodes);
+    // The summary is an answer, so it stays — but a family with nothing live in it has no
+    // answer to keep, and the line gets out of the way.
+    if (!inFlight(nodes)) setTimeout(() => (growth.hidden = true), 1600);
   }
-
-  growthPause.addEventListener('click', () => {
-    paused = !paused;
-    growthPause.textContent = paused ? 'Resume' : 'Pause';
-  });
 
   /* ---------------------------------------------------------- the card */
 
   /**
    * Which bead the glass is over, for the monitor's mirror.
    *
-   * The graph is the one view where what you are looking at is not what you
-   * navigated to: the page is a workspace, the thing being read is whichever node
-   * was last tapped. Both are published — the workspace so the mirror can draw the
-   * same graph, the id so it can put that bead's full text beside it.
+   * The graph is the one view where what you are looking at is not quite what you
+   * navigated to: the page is a bead's family, the thing being read is whichever node
+   * was last tapped. Both are published — the bead the page is about until something
+   * is tapped, then the tapped one, so the mirror can put its full text beside it.
    */
   function publishView(d) {
     window.beadcause?.presence?.report({
       view: 'graph',
       workspace,
-      id: d?.id || (scope === 'bead' ? bead : ''),
+      id: d?.id || bead,
       key: d ? `${workspace}/${d.id}` : '',
-      scope,
       detail: d?.title || '',
     });
   }
@@ -1066,8 +1177,8 @@
    * The bead's own sheet, rather than the graph around it — the link the gate
    * blockers in the inbox already use (`gateBlockersHtml`, public/app.js).
    *
-   * `&open=1` is the whole point: landing on a force layout mid-animation and
-   * hunting for one node is three taps that were never what the tap meant.
+   * `&open=1` is the whole point: landing on the graph and hunting for one node is a
+   * tap that was never what the tap meant.
    * Inside the drawer these never escape it — drawer.js intercepts any `/graph?`
    * link and re-points the iframe with `location.replace`, so back still closes
    * the drawer exactly once no matter how many beads deep you walked.
@@ -2819,44 +2930,40 @@
   $('graph-close').addEventListener('click', () => window.beadcause.closeView());
 
   async function draw() {
-    stop();
     dismissCard();
     closeSheet();
-    paused = false;
     userMoved = false;
     loupeOn = false;
     centred = null;
-    growthPause.textContent = 'Pause';
+    laid = [];
+    family = null;
+    delete main.dataset.drawn;
     emptyEl.hidden = true;
     growth.hidden = false;
-    growthText.textContent = 'asking bd for the graph…';
-    growthPause.hidden = true;
+    growthText.textContent = 'reading its family…';
     resetCanvas();
 
-    const label = scope === 'bead' && bead ? bead : workspace;
-    titleEl.textContent = label;
+    titleEl.textContent = bead;
     publishView(null);
-    document.title = `${label} · graph`;
-    for (const btn of scopeEl.querySelectorAll('.scope-btn')) btn.classList.toggle('on', btn.dataset.scope === scope);
+    document.title = `${bead} · graph`;
 
     let data;
     try {
-      const q = new URLSearchParams({ workspace });
-      if (scope === 'bead' && bead) q.set('id', bead);
-      data = await api(`/api/graph?${q}`);
+      data = await api(`/api/graph?${new URLSearchParams({ workspace, id: bead })}`);
     } catch (err) {
       return fail(err.message);
     }
 
     // A tracker too slow to read answers 200 with a sentence rather than a 500
-    // (bc-h4y6d, lib/server.js) — it is a reason this graph cannot be drawn, not an
-    // empty workspace, so it must not fall through to "Nothing open here".
+    // (bc-h4y6d, lib/server.js) — and so does a bead with no family in the kept graph,
+    // a closed one among them (bc-1kwl.40). Either is a reason this graph cannot be
+    // drawn, not an empty one, so it must not fall through to "Nothing to draw".
     if (data.unavailable) return fail(data.unavailable);
 
     if (!data.nodes.length) {
       growth.hidden = true;
       emptyEl.hidden = false;
-      emptyEl.innerHTML = `<strong>Nothing open here</strong>${esc(workspace)} has no open issues to draw.`;
+      emptyEl.innerHTML = `<strong>Nothing to draw</strong>${esc(bead)} has no family in ${esc(workspace)}.`;
       return;
     }
 
@@ -2870,37 +2977,37 @@
         ? `Moved = touched since the oldest live session in this workspace started, ${movedWindow} ago`
         : `Moved = touched in the last ${movedWindow} — no session is running here`;
 
-    grow(data.nodes, data.links);
+    family = data;
+    drawFamily(data.nodes, data.links);
   }
 
+  // A resize — a phone turned, a drawer widened — lays the family out again for the new
+  // shape, unless you have already panned or pinched it: then it stays where you put it.
   window.addEventListener('resize', () => {
-    fit();
+    if (!userMoved && family) layout();
     updateLoupe();
+    placeCard();
   });
 
-  if (!workspace) return fail('No workspace given.');
-  if (!token) return fail('This device is not paired. Open the inbox first.');
-
-  if (bead) {
-    scopeEl.hidden = false;
-    scopeEl.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('.scope-btn');
-      if (!btn || btn.dataset.scope === scope) return;
-      scope = btn.dataset.scope;
-      draw();
-    });
+  // There is no whole-workspace graph any more (bc-1kwl.41): a graph is always one bead's
+  // family. A bare /graph — an old bookmark, a hand-typed URL, with or without a ws= —
+  // says where to go instead of drawing nothing.
+  if (!bead) {
+    titleEl.textContent = workspace || 'Graph';
+    return fail("A graph is always one bead's — open it from a bead: its id on any card, row or sheet.", 'Open the graph from a bead');
   }
+  if (!workspace) return fail('No workspace given.');
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') return fail('This device is not paired. Open the inbox first.');
 
   // `&open=1` lands on the bead's own text rather than on the graph it lives in.
   // A link made right after filing something is a link to read the thing you filed,
-  // and finding one node in a force layout mid-animation is three taps that were
-  // never the point.
+  // and finding one node in a graph, however still, is a tap that was never the point.
   //
   // openSheet needs nothing but an id — it fetches the rest from /api/bead — so this
   // does not wait for a node to exist. It waits on draw() only because draw() opens
   // by closing the sheet, and it runs even when draw() failed: a graph that would not
   // load is when having the text anyway is worth most. Dismissing the sheet leaves you
-  // on the graph, scoped to that bead, which is where this link used to stop.
+  // on that bead's family, which is where this link used to stop.
   const drawn = draw();
-  if (bead && params.get('open') === '1') drawn.finally(() => openSheet({ id: bead }));
+  if (params.get('open') === '1') drawn.finally(() => openSheet({ id: bead }));
 })();

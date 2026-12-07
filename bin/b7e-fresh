@@ -70,6 +70,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.js';
 import { ownWorkspace } from '../lib/deploy.js';

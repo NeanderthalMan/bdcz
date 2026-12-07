@@ -25,19 +25,21 @@
 # somebody edits it, and nothing would have shown that they had.
 #
 # So it lives here now, and the path the skill has always named —
-# `~/.claude/skills/ship/prune-retired.sh` — is a **symlink to this file**. Not a copy:
+# `~/.claude/skills/deploy/prune-retired.sh` — is a **symlink to this file**: since
+# bc-tnd4y.5 the skill is `skills/deploy/` in this repo, linked into `~/.claude/skills`,
+# and its `prune-retired.sh` is a relative link to `../../scripts/prune-retired.sh`. Not a copy:
 # a copy is the same arrangement that drifted, one `cp` later. `test/pruneshim.mjs`
 # asserts the symlink is a symlink, so a hand-edited copy put back in its place is a
 # test failure rather than a discovery six weeks on.
 #
-# Still repo-agnostic: it takes any repo's main checkout, and sorrel — which has no
-# daemon, and where this is the only thing that empties the attic — shares the
+# Still repo-agnostic: it takes any repo's main checkout, and any repo with no
+# daemon, where this is the only thing that empties the attic, shares the
 # retirement convention.
 
 set -uo pipefail
 
 # Resolve this script through however many symlinks reach it, because the installed path
-# *is* a symlink and `dirname "$0"` there is `~/.claude/skills/ship`, which is not a
+# *is* a symlink and `dirname "$0"` there is `~/.claude/skills/deploy`, which is not a
 # checkout of anything. `readlink -f` is not portable to every macOS this has to run on,
 # so the loop is written out.
 resolve() {

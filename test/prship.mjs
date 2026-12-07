@@ -302,11 +302,24 @@ console.log('\nship, on the PR board\n');
 
 /* ------------------------------------------------- what the board says it will do */
 
-const board = await get('/api/prs?refresh=1');
+// The ⟳ read is a cold sweep, and `/api/prs` waits only `cache.WAIT_MS` (5s) on it before
+// answering 200 `{ unavailable, repos: [] }` — the honest "busy, the next refresh has it"
+// (bc-19vt.1). Under the parallel gate that sweep routinely takes longer, and every card
+// check below then failed against an empty board: five red checks, `main` held (bc-ugeyg).
+// So read again, without forcing, until the abandoned sweep lands — which is exactly
+// what the phone does — and only then judge the cards.
+let board = await get('/api/prs?refresh=1');
+for (const deadline = Date.now() + 60_000; board.status === 200 && board.json.unavailable && Date.now() < deadline; ) {
+  await sleep(250);
+  board = await get('/api/prs');
+}
 const cardFor = (name) => (board.json.repos || []).find((r) => r.workspace === name);
 const rowFor = (name, n) => (cardFor(name)?.prs || []).find((p) => p.number === n);
 
 await check(() => assert.equal(board.status, 200), 'the board loads');
+await check(
+  () => assert.ok(!board.json.unavailable, String(board.json.unavailable)),
+  'and the sweep landed, so the cards below are judged against a real board');
 await check(
   () => assert.equal(cardFor('demo')?.deployDeclared, true),
   'a repo that declared a deploy says so on the card');
@@ -346,7 +359,9 @@ const settled = await until(() => {
   const rec = records().find((r) => r.id === shipped.json.deploy.id);
   assert.ok(rec && rec.status === 'ok', `still ${rec ? rec.status : 'absent'}`);
   return rec;
-});
+  // 30s, not the default 8: the runner is a detached process, and under the parallel gate
+  // 8s was not enough for it to journal and settle ("still absent", "still deploying").
+}, { ms: 30_000 });
 await check(() => assert.equal(settled.status, 'ok'), 'the runner outlives the request and settles it');
 await check(
   () => assert.ok(fs.existsSync(DEPLOYED), 'the declared command left nothing behind'),

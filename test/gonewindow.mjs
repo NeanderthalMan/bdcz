@@ -145,6 +145,7 @@ async function arena({
   overrides = {},
   dispatch = true,
   psLines = async () => [],
+  closedOnShow = [],
 } = {}) {
   const dir = process.env.BEADCAUSE_CONFIG_DIR;
   await quiesce();
@@ -206,7 +207,9 @@ async function arena({
     ready: async () => (dispatch ? [...world.values()].filter((b) => b.status === 'open') : []),
     listLabel: async () => [],
     listStatus: async () => [],
-    show: async (_ws, id) => world.get(id) || null,
+    // `closedOnShow` is the race bc-xl7n.252 is about: `ready` (the survey) still says open,
+    // and by the time the launch asks the tracker the bead has closed.
+    show: async (_ws, id) => (closedOnShow.includes(id) ? { ...world.get(id), status: 'closed' } : world.get(id) || null),
     children: async (_ws, id) => [...world.values()].filter((b) => b.id.startsWith(`${id}.`)),
     comments: async () => [],
     create: async () => 'new-1',
@@ -594,7 +597,7 @@ await check('and the whole thing switches off, back to the two-hour timeout', as
 /**
  * The park record is keyed by workspace and bead, and four kinds of window park under that
  * key — bc-cigq6. `resumeFor` has one caller and it opens workers, so a record left by an
- * epic advocate can only ever come back into a window briefed to do something else. It
+ * effort advocate can only ever come back into a window briefed to do something else. It
  * also spends the conversation's one trip on the way in, which is what turns the
  * *worker's* own first quiet park into a charged attempt.
  */
@@ -612,11 +615,11 @@ const parkRec = (over = {}) => ({
   ...over,
 });
 
-await check("a worker does not resume an epic advocate's conversation", async () => {
+await check("a worker does not resume an effort advocate's conversation", async () => {
   transcript(GONE_ID);
   const a = await tick({
     beads: [bead('x-1')],
-    parked: { [beadKey('alpha', 'x-1')]: parkRec({ kind: 'epic-advocate' }) },
+    parked: { [beadKey('alpha', 'x-1')]: parkRec({ kind: 'effort-advocate' }) },
   });
   const back = a.opened.find((o) => o.id === 'x-1');
   assert.ok(back, 'the bead is still dispatched — the guard is about the transcript, not the work');
@@ -635,6 +638,27 @@ await check("but it does resume a worker's, which is the whole feature", async (
   const back = a.opened.find((o) => o.id === 'x-1');
   assert.ok(back && back.resume, `a worker's own conversation still comes back — got ${JSON.stringify(back)}`);
   assert.equal(back.resume.rec.sessionId, GONE_ID);
+});
+
+/* ------------------------------------------------- a bead that closed meanwhile */
+
+await check('a parked conversation on a bead that closed after the survey is not resumed, and takes no claim', async () => {
+  transcript(GONE_ID);
+  const a = await tick({
+    beads: [bead('x-1')],
+    parked: { [beadKey('alpha', 'x-1')]: parkRec() },
+    closedOnShow: ['x-1'],
+  });
+  assert.deepEqual(a.opened, [], `no window opened or resumed — got ${JSON.stringify(a.opened)}`);
+  assert.ok(!a.outcomes('x-1').includes('resumed-session'), 'and it did not claim to resume');
+  assert.equal(a.readState().parked[beadKey('alpha', 'x-1')], undefined, 'the dead conversation is dropped');
+  assert.equal((a.readSlots().attempts || {})['x-1'], undefined, 'no attempt charged');
+});
+
+await check('a still-open bead is resumed as before', async () => {
+  transcript(GONE_ID);
+  const a = await tick({ beads: [bead('x-1')], parked: { [beadKey('alpha', 'x-1')]: parkRec() } });
+  assert.ok(a.opened.find((o) => o.id === 'x-1')?.resume, 'resumed');
 });
 
 /* ------------------------------------------------------------------------- end */

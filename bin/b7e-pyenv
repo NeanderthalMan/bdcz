@@ -3,13 +3,13 @@
  * `b7e-pyenv` — which local Python environment already has the packages a probe needs,
  * and which model weights are already sitting in the shared Hugging Face cache.
  *
- *     b7e-pyenv -w loremia --need torch,diffusers,transformers
- *     b7e-pyenv -w loremia --need fal_client
- *     b7e-pyenv -w loremia --model IP-Adapter
- *     b7e-pyenv -w loremia --json
- *     b7e-pyenv -w loremia --dir /path/to/checkout
+ *     b7e-pyenv -w acme --need torch,diffusers,transformers
+ *     b7e-pyenv -w acme --need fal_client
+ *     b7e-pyenv -w acme --model IP-Adapter
+ *     b7e-pyenv -w acme --json
+ *     b7e-pyenv -w acme --dir /path/to/checkout
  *
- * bc-dgx7.180: five loremia sessions (lm-52r.55, lm-52r.61, lm-52r.56, lm-52r.57,
+ * bc-dgx7.180: five acme sessions (lm-52r.55, lm-52r.61, lm-52r.56, lm-52r.57,
  * lm-52r.62) each found this out by hand, a different way each time — one built a venv
  * in a scratchpad that vanished with the session, another `du -sh`'d the Hugging Face
  * cache repeatedly to answer a question this command answers once. `lib/pyenv.js` does
@@ -28,6 +28,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { probeAll, satisfiesAll, hfCacheEntries, defaultRepoRoot } from '../lib/pyenv.js';
 

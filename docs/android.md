@@ -201,6 +201,18 @@ nearest, and inherits a sound nobody chose for it. The suite parses the exports 
 table nor a class — and for a table row naming an emitter that has since been deleted,
 which reads as coverage and is an empty promise.
 
+**"ntfy" in that table means sealed ntfy, and the app is what reads it** (bc-g9qzr).
+With `ntfy.encrypt` on — the default — every push is one AES-256-GCM envelope
+(`lib/ntfyseal.js`) and ntfy.sh holds only `bc1.<ciphertext>`. The key is HKDF of the
+pairing token, so the phone already has it. `WatchService` subscribes to the topic
+itself (`Relay.kt`, server and topic from `/api/relay`, cached for when the daemon is
+the thing that is down) and draws what it opens with `Notifications.relayed`. A
+class-1 push is dropped while `/api/poll` answered in the last 90s, since the poll
+already drew that card with its buttons, and the relayed stand-in is cleared once the
+poll is back. Sealed pushes carry no action buttons, because a button's request would
+sit on the relay in the clear. The official ntfy app and a PWA-only phone see only
+ciphertext; `ntfy.encrypt: false` brings the old readable relay back.
+
 **A recovery is not a sixth class.** It is `CLEAR`: the other half of a state rather than
 an arrival of its own. On the phone it *removes* the card and posts nothing at all
 (`Notifications.stuck` returns before `Tray.add` when `state == "clear"`, and the suite
@@ -580,7 +592,7 @@ every log line it writes. `orphanCensus` runs over every non-closed bead in the 
 the whole population the bead is asking about, not only the slice a launcher would act on
 today.
 
-**Two traps, both paid for by an epic-advocate pass before this file existed, and both
+**Two traps, both paid for by an effort-advocate pass before this file existed, and both
 worth stating rather than re-deriving.** A bead must be tested for root-ness itself,
 before its ancestors are walked — skip that and every root in the tracker reads as
 unrooted, which is how one hand-rolled census reported 42 where the honest number was 11.

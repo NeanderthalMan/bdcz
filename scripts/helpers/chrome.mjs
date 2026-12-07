@@ -52,10 +52,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { chromeEnv, findChrome, sandboxFlags } from '../../lib/chromebin.js';
 import { onExit, killAndRemoveSync } from '../../lib/teardown.js';
 
-/** Where Chrome is on this machine. `CHROME_PATH` first, so a moved install is sayable. */
-export const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+/**
+ * Where Chrome is on this machine: `CHROME_PATH` first, so a moved install is sayable, then
+ * lib/chromebin.js's list — which knows Linux and Playwright's Chromium (bc-p4xiy). Falls
+ * back to the macOS path so a machine with none still names the one it looked for.
+ */
+export const CHROME = findChrome() || process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 /** How long Chrome gets to start, publish a port and open a page before it is a failure. */
 export const LAUNCH_TIMEOUT_MS = 20_000;
@@ -95,6 +100,8 @@ export function chromeArgs(profile, extra = []) {
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
     '--hide-scrollbars',
+    // Only where the kernel forbids the sandbox (Ubuntu's userns restriction) — bc-p4xiy.
+    ...sandboxFlags(),
     ...extra,
     'about:blank',
   ];
@@ -286,7 +293,7 @@ export function killAndRemove(proc, profile, { sigkillAfterMs = SIGKILL_AFTER_MS
  */
 export async function launchChrome(prefix, { chrome = CHROME, args = [], timeoutMs = LAUNCH_TIMEOUT_MS } = {}) {
   const profile = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix));
-  const proc = spawn(chrome, chromeArgs(profile, args), { stdio: 'ignore' });
+  const proc = spawn(chrome, chromeArgs(profile, args), { stdio: 'ignore', env: chromeEnv() });
   // Parked on the process rather than rethrown: `activePort` is what is watching, and it
   // is the only place that knows whether we are still inside the deadline.
   proc.on('error', (e) => {

@@ -390,13 +390,13 @@ await check('a session this daemon opened moments ago is not double-counted on t
   assert.deepEqual(opened, ['bc-1', 'bc-2'], 'bc-1 is on the roster now — its own live line must stop counting as unattended');
 });
 
-await check('a window that is not a coding window at all — a planner, a resolver, an Epic Advocate — is not counted', async () => {
+await check('a window that is not a coding window at all — a planner, a resolver, an Effort Advocate — is not counted', async () => {
   const { opened } = await tick({
     ready: [bead('bc-1')],
     globalMaxWorkers: 1,
     psLines: async () => [
       { pid: 2, args: 'claude -- You are the **epic worker** for **alpha/bc-998**, opened automatically' },
-      { pid: 3, args: 'claude -- You are the Epic Advocate for **alpha/bc-997** in `alpha`' },
+      { pid: 3, args: 'claude -- You are the Effort Advocate for **alpha/bc-997** in `alpha`' },
       { pid: 4, args: 'claude -- You are the MergeAdvocate for **alpha/bc-996** in `alpha`: pull request #1' },
     ],
   });

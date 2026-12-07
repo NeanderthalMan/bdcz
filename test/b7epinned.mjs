@@ -288,6 +288,33 @@ check('a bare basename resolves under lib/ without the full path', () => {
   assert.match(r.stdout, /pinned-fixture\.js/);
 });
 
+/* ================================================================ 6. an apostrophe inside a regex literal */
+
+console.log('\npinnedIn — an apostrophe inside a regex is not a string\n');
+
+const aposTest = (rx) => `
+import assert from 'node:assert';
+const { briefFor } = await import(LIB('pinned-fixture.js'));
+const brief = briefFor('adam');
+assert.match(brief, ${rx});
+const n = 4 / 2; // a comment with a stray ' in it
+assert.match(brief, /four honest endings/);
+assert.match(brief, /this bead stays open/i);
+`;
+const findingsFor = (rx) => {
+  const r = fixture({ 'lib/pinned-fixture.js': LIB_SRC, 'test/apos.mjs': aposTest(rx) });
+  return pinned.pinnedIn(r, 'pinned-fixture.js', fs.readFileSync(path.join(r, 'lib', 'pinned-fixture.js'), 'utf8'))
+    .flatMap((x) => x.findings.map((f) => f.raw))
+    .filter((raw) => /four honest|stays open/.test(raw));
+};
+
+check("/x's/ then a // comment then later regexes gives the same findings as the apostrophe-free form", () => {
+  const withApos = findingsFor("/read this repo's own CLAUDE\\.md/");
+  const without = findingsFor('/read this repo own CLAUDE\\.md/');
+  assert.deepEqual(withApos, without);
+  assert.deepEqual(withApos.sort(), ['/four honest endings/', '/this bead stays open/i']);
+});
+
 /* ================================================================ 5. the real repo's own two founding examples */
 
 console.log("\nthe bead's own two founding examples, still true on this repo today\n");

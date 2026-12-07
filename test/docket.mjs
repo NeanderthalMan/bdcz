@@ -281,6 +281,28 @@ check('a comment on a human-replied bead reads as yours', () => {
   assert.equal(ev.machine, false);
 });
 
+check('a ReviewAdvocate verdict is a review, not chatter (bc-kaxkj)', () => {
+  const verdict = (approved, why) =>
+    `Review round 1\n<!-- beadcause:verdict -->\n\`\`\`json\n${JSON.stringify({ approved, why, comments: [] })}\n\`\`\`\n<!-- /beadcause:verdict -->`;
+  const reviewed = chronicleFrom(
+    line({
+      id: 'm',
+      title: 'merge #12',
+      status: 'open',
+      created_at: '2026-01-01T00:00:00Z',
+      labels: [],
+      comments: [
+        { author: 'beadcause (a@b.c)', created_at: '2026-01-02T00:00:00Z', text: verdict(false, 'no test covers the empty case') },
+        { author: 'beadcause (a@b.c)', created_at: '2026-01-03T00:00:00Z', text: verdict(true, '') },
+      ],
+    })
+  );
+  const evs = eventsOf(familyOf(reviewed, 'm')).filter((e) => e.kind === 'reviewed');
+  assert.deepEqual(evs.map((e) => e.approved), [false, true], 'one event per round, approval carried');
+  assert.equal(evs[0].machine, false, 'a review is what stands between a delivery and the merge');
+  assert.match(evs[0].text, /empty case/, 'the reason, not the raw JSON block');
+});
+
 check('the plan is an event and carries its group names', () => {
   const planned = eventsOf(familyOf(chron, 'bc-ep')).find((e) => e.kind === 'planned');
   assert.equal(planned.machine, false, 'phases are a decision about the epic');

@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+/**
+ * `b7e-hostcan` — which delivery checks this machine cannot satisfy for this diff,
+ * before the gate runs (bc-1kwl.46).
+ *
+ *     b7e-hostcan [--dir <worktree>] [--base <branch>] [--json]
+ *
+ * Three sessions discovered a missing Chrome only after finishing the work — by a failing
+ * `b7e-eyeball`, a hand-run `find`, a `*-check.mjs` that could not start — and then met
+ * deliver.js's exit-8 screenshot refusal. This prints one line per host-dependent need the
+ * diff triggers (`public/` changed; `scripts/*-check.mjs` touched), each `ok` or `missing`,
+ * and for `missing` the `host:mac` label to put on the bead. It never starts a browser;
+ * lib/hostcan.js does the work, resolving Chrome by lib/chromebin.js's rule.
+ *
+ * Exit codes: `0` every need is satisfiable here (or the diff needs none). `1` at least one
+ * is missing. `2` bad usage.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import path from 'node:path';
+import { changedFiles, hostNeeds, renderLines } from '../lib/hostcan.js';
+
+const USAGE = `usage: b7e-hostcan [--dir <worktree>] [--base <branch>] [--json]
+  --dir <path>       the checkout to inspect (default: cwd)
+  --base <branch>    diff against this (default: origin/main, else main)
+  --json             the machine-readable form
+  -h, --help         this text`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const val = (n) => {
+  const i = argv.indexOf(n);
+  return i > -1 ? argv[i + 1] : undefined;
+};
+for (const n of ['--dir', '--base']) {
+  if (argv.includes(n) && !val(n)) {
+    console.error(`b7e-hostcan: ${n} needs a value\n${USAGE}`);
+    process.exit(2);
+  }
+}
+const known = new Set(['--dir', '--base', '--json']);
+const stray = argv.filter((a, i) => !known.has(a) && !known.has(argv[i - 1]));
+if (stray.length) {
+  console.error(`b7e-hostcan: unknown argument ${stray[0]}\n${USAGE}`);
+  process.exit(2);
+}
+
+const dir = path.resolve(val('--dir') || process.cwd());
+const { base, files } = changedFiles(dir, val('--base'));
+const lines = hostNeeds(files, { dir });
+const missing = lines.some((l) => l.verdict === 'missing');
+
+if (argv.includes('--json')) console.log(JSON.stringify({ dir, base, ok: !missing, lines }, null, 2));
+else console.log(renderLines(lines));
+process.exit(missing ? 1 : 0);

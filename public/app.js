@@ -35,6 +35,10 @@
     // until that lands the field is simply absent and this stays empty, which is the
     // same thing an install with no JIRA configured will always see.
     tickets: [],
+    // Plans waiting for you to endorse them (bc-ar647.3), from the inbox payload's `plans`
+    // field — one per epic, off the advocates' last survey. Turned into `plan:` rows at
+    // render time (see `planRows`), on the same terms as `tickets` above.
+    plans: [],
     // And the ones you cancelled, which are deliberately **not** in the array above and
     // are not rows at all: nothing counts them, no chip draws them, the list does not
     // sort them. They exist for one reason (bc-0i27.6) — beadify lives on a ticket's own
@@ -338,16 +342,29 @@
     /** Is a bulk set-aside in flight? One at a time — see `asideTicked`. */
     tickBusy: false,
     /**
-     * Which epic groups on the question list are folded, by `<workspace>/<id>` (or `none`).
-     * bc-yjekg. Persisted, like `p0status`: folding an effort you are not working on this
-     * week is a standing preference, and a list that unfolded it again on every reload would
-     * be the flat list back. Guarded because a private window can refuse the read.
+     * The inbox sweep's own selection, apart from `ticked` — bc-ip8t0.8. A tick there
+     * offers *Set aside*; a tick here offers the group's options, and one set feeding two
+     * bars would put a set-aside button over cards you picked to answer.
      */
-    epicFolds: (() => {
+    sweepTicked: new Set(),
+    /** Which *Defer* or *Close* panel is open: `{ kind, target }`, or null. */
+    sweepPanel: null,
+    /** The last sweep run's outcome, drawn in the sweep's head. `{ text, bad }`. */
+    sweepSaid: null,
+    /** Is a sweep run in flight? One at a time — see `sweepRun`. */
+    sweepBusy: false,
+    /**
+     * Which section of the Inbox is showing, picked on its inner rail. bc-dbecx.
+     * `<workspace>/<id>` for an effort, `none` for questions under no effort, or one of
+     * `@pr`, `@chat`, `@jira`, `@replied` for the rows no effort holds. Persisted: the effort
+     * you were working through is the one to come back to. Guarded because a private window
+     * can refuse the read. A stored id that is no longer in the list falls back to the first.
+     */
+    inboxSection: (() => {
       try {
-        return new Set(JSON.parse(localStorage.getItem('beadcause.epicFolds') || '[]'));
+        return localStorage.getItem('beadcause.inboxSection') || '';
       } catch {
-        return new Set();
+        return '';
       }
     })(),
     /*
@@ -422,6 +439,10 @@
     // button, because a decline can carry direction for the next attempt and typing
     // a paragraph would outlive any arm timer — see declineHtml.
     prDecline: new Set(),
+    // Which delivery cards you have started requesting changes on (bc-ip8t0.12). A mode
+    // for the same reason a decline is one, and because what it adds is the reason list
+    // above the box: "Request changes" used to focus an empty box and nothing else.
+    prChanges: new Set(),
     // The full view's half of a pull request: `pr:<ws>#<n>` → { loading, row, pr, agent,
     // unavailable }. The board row is already in hand from the sweep — what this adds is
     // the description, the datetimes, the authoring agent and a mergeability read at the
@@ -450,6 +471,10 @@
     // reason they are: a 25-second poll rebuilds the list, and a comment you opened
     // to read must not fold up again underneath you.
     thread: new Map(),
+    // Cards whose History section you opened, by key. Shut is the default on every
+    // open, so only the exceptions live here — and out here for the reason `thread`
+    // is: the poll must not fold up a section you opened to read. See historyHtml().
+    history: new Set(),
   };
 
   /* ---------------------------------------------------------------- token */
@@ -490,6 +515,17 @@
       /* the daemon is not answering — fall through to the dialog, which needs nobody */
     }
     asking = false;
+    // The side pages (doc.js, graph.js, prs.js and the rest) cannot see the httpOnly
+    // session cookie either, and each used to refuse with "not paired" when no token was
+    // stored, even in a browser that had signed in with Google (bc-obucr.28). This flag
+    // is what they check for alongside the token. It holds no secret: a stale one only
+    // means a page goes on to its fetch and gets the daemon's 401.
+    try {
+      if (who?.signedIn) localStorage.setItem('beadcause.signedIn', '1');
+      else if (who) localStorage.removeItem('beadcause.signedIn');
+    } catch {
+      /* storage blocked — the pages fall back to asking for a token, as before */
+    }
     if (who?.signedIn) return;
     if (who?.google) {
       const here = location.pathname + location.search + location.hash;
@@ -530,6 +566,7 @@
       // `needCredential` sends that browser back to sign in rather than showing it a
       // box for a token it was never using.
       if (state.token) localStorage.removeItem('beadcause.token');
+      else localStorage.removeItem('beadcause.signedIn');
       state.token = '';
       // Held payloads are somebody's inbox, and as of this refusal not provably
       // yours. Dropped before the sign-in prompt goes up, so nothing warms the next
@@ -555,7 +592,7 @@
   const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  /** `sorrel/sp-hz3.5` is not a valid id attribute; the anchor has to survive it. */
+  /** `acme/ac-hz3.5` is not a valid id attribute; the anchor has to survive it. */
   const cardId = (key) => esc(String(key).replace(/[^\w-]/g, '_'));
 
   /** Local files can't be loaded by the browser directly — route them through the server. */
@@ -622,6 +659,22 @@
     return `/docket?ws=${encodeURIComponent(q.workspace)}&id=${encodeURIComponent(q.id)}`;
   }
 
+  /**
+   * The markdown vendor bundle (/vendor/marked.js, purify.js) is a script tag that can 404 —
+   * a daemon served from a checkout whose public/vendor is missing. Failing soft: the text
+   * as escaped <pre>, and one console error naming the real cause (bc-xl7n.272).
+   */
+  let vendorMissingReported = false;
+  function plainMarkdown(md) {
+    if (!vendorMissingReported) {
+      vendorMissingReported = true;
+      console.error('markdown vendor bundle missing (window.marked / window.DOMPurify): showing plain text — run scripts/vendor.js');
+    }
+    return `<pre class="md-plain">${esc(md)}</pre>`;
+  }
+  const hasMarkdown = () =>
+    !!(window.marked && typeof window.marked.parse === 'function' && window.DOMPurify && typeof window.DOMPurify.sanitize === 'function');
+
   /** What bd handed us: hard-wrapped, so let the paragraph reflow. */
   const FROM_BD = { breaks: false };
 
@@ -645,6 +698,7 @@
       /(^|[^!])\[([^\]]*)\]\(\s*([^)\s]+)\s*\)/g,
       (m, pre, label, href) => (isLocalPath(href) ? `${pre}[${label}](${docUrl(href)})` : m)
     );
+    if (!hasMarkdown()) return plainMarkdown(md);
     const html = window.marked.parse(patched, { breaks, gfm: true });
     return window.DOMPurify.sanitize(html, { ADD_ATTR: ['target', 'rel'] });
   }
@@ -684,7 +738,7 @@
   // a close reason half-typed into an open pull request is exactly as worth keeping as a
   // half-typed answer. See prActionsHtml.
   const TYPING_IN =
-    '[data-role="answer"], [data-role="edit-field"], [data-role="pr-comment"], [data-role="pr-reason"], [data-role="address-input"]';
+    '[data-role="answer"], [data-role="edit-field"], [data-role="pr-comment"], [data-role="pr-reason"], [data-role="verdict-reason"], [data-role="address-input"]';
 
   const isTyping = () => !!document.activeElement?.matches?.(TYPING_IN);
 
@@ -704,7 +758,7 @@
     // as a box, and a select always holds a value — counting those would make this true
     // for as long as a proposal row was unfolded, which would stop the poll repainting
     // the list at all.
-    [...listEl.querySelectorAll('[data-role="answer"], [data-role="pr-comment"], [data-role="pr-reason"]')].some((t) =>
+    [...listEl.querySelectorAll('[data-role="answer"], [data-role="pr-comment"], [data-role="pr-reason"], [data-role="verdict-reason"]')].some((t) =>
       t.value.trim()
     );
 
@@ -821,6 +875,17 @@
   function answeredBeforeHtml(q) {
     const b = q.answeredBefore;
     if (!b) return '';
+    // A reply that settled nothing (bc-b9wn0). The card never left the inbox: a typed
+    // answer on a card where an option starts work is not read as a choice. Saying
+    // "you answered this" over it read as the bead having come back, so this says
+    // what actually happened and what is still owed.
+    if (b.pending) {
+      const pwhen = relTime(b.pending.at);
+      return `<div class="answered-before pending">
+        <strong>✎ Your reply is on the thread${pwhen ? ` (${pwhen})` : ''} — still open, tap an option to settle it</strong>
+        ${b.pending.response ? `<p>${esc(b.pending.response)}</p>` : ''}
+      </div>`;
+    }
     const when = relTime(b.at);
     const times = b.count > 1 ? ` · answered ${b.count} times already` : '';
     return `<div class="answered-before">
@@ -983,14 +1048,15 @@
    * the DOM while collapsed (hidden by CSS) so opening it costs no re-render, and
    * `data-mine` is on the element because the jump below has to find the last one.
    */
-  function commentHtml(c, { shut = false, key = '', i = 0 } = {}) {
+  function commentHtml(c, { shut = false, key = '', i = 0, retired = false } = {}) {
     const mine = fromMe(c);
-    return `<div class="comment${mine ? '' : ' from-agent'}${shut ? ' shut' : ''}"${
+    return `<div class="comment${mine ? '' : ' from-agent'}${shut ? ' shut' : ''}${retired ? ' retired' : ''}"${
       mine ? ' data-mine="1"' : ''
     } data-comment="${esc(commentId(key, c, i))}">
       <button class="who" type="button" data-act="comment" aria-expanded="${!shut}">
         <span class="caret" aria-hidden="true"></span>
         <span class="who-name">${esc(c.author || 'you')} · ${esc(relTime(c.created_at))}</span>
+        ${retired ? '<span class="retired-tag">retired question</span>' : ''}
         <span class="peek">${esc(peek(c.text))}</span>
       </button>
       <div class="md">${renderMarkdown(c.text || '')}</div>
@@ -1105,19 +1171,24 @@
     // other pill's rows change shape at all; see `tickable`.
     const tick = !open && tickable(q) ? tickHtml(q) : '';
     if (!open && !bulk && !tick) return '';
+    // Open, the way out is a "← Back" hard left with the ⋮ beside it (bc-clds0). The ⋮
+    // used to sit hard right with its menu hanging leftward off it, and on a card filling
+    // the inbox panel that menu ran under the left nav. Anchored left, it opens rightward
+    // into the card instead — see `.card-nav .menu`.
+    const nav = open
+      ? `<div class="card-nav">
+        <button class="collapse back" data-act="collapse" data-key="${esc(q.key)}" aria-label="Back to the list">← Back</button>
+        <div class="menu-wrap">
+          <button class="kebab${on ? ' on' : ''}" data-act="menu" data-key="${esc(q.key)}"
+            aria-haspopup="true" aria-expanded="${on}" aria-label="More actions">⋮</button>
+          ${on ? menuHtml(q.key) : ''}
+        </div>
+      </div>`
+      : '';
     return `<div class="card-top${tick ? ' has-tick' : ''}">
+      ${nav}
       ${tick}
       ${bulk}
-      ${
-        open
-          ? `<div class="menu-wrap">
-        <button class="kebab${on ? ' on' : ''}" data-act="menu" data-key="${esc(q.key)}"
-          aria-haspopup="true" aria-expanded="${on}" aria-label="More actions">⋮</button>
-        ${on ? menuHtml(q.key) : ''}
-      </div>
-      <button class="collapse" data-act="collapse" data-key="${esc(q.key)}">↑ Collapse</button>`
-          : ''
-      }
     </div>`;
   }
 
@@ -1620,6 +1691,11 @@
         <span class="pr-title">${esc(d.title || d.branch)}</span>
       </a>
       <div class="pr-branch"><code>${esc(d.branch)}</code> → <code>${esc(d.base)}</code></div>
+      ${
+        // Only on this app's own pull requests — the server decides, because only it knows
+        // which repo it runs from (bc-sj8k.5, `demoLinkFor` in lib/demomode.js).
+        q.demo ? `<a class="pr-demo" href="${esc(q.demo)}">🎬 Open in DemoMode</a>` : ''
+      }
       ${deliveryBoardHtml(q)}
       ${prSummaryHtml(q, d)}
       <div class="pr-stats">${prStatsHtml(live)}</div>
@@ -1632,7 +1708,8 @@
           ${armed ? 'Tap again to confirm · ' : ''}${esc(mergeLabel(d, live))}
         </button>
         ${shipHtml(q, d, live)}
-        <button class="secondary" data-act="pr-changes" data-key="${esc(q.key)}">Request changes</button>
+        <button class="secondary" data-act="pr-changes" data-key="${esc(q.key)}"
+          aria-pressed="${state.prChanges.has(q.key)}">Request changes</button>
         <button class="linkish danger" data-act="pr-decline" data-key="${esc(q.key)}">Decline it</button>
       </div>`
       }
@@ -1643,7 +1720,7 @@
    * The repo's deploy, if it has one — offered here, on the card, or not at all.
    *
    * Merging is the same act in every repo; deploying is not. beadcause restarts under
-   * launchd, sorrel runs `fly deploy`, most repos have no declaration at all — so the
+   * launchd, a web app runs `fly deploy`, most repos have no declaration at all — so the
    * option only exists when the worker that filed this card found one, and the button
    * says what that deploy will actually run rather than promising "deploy" and meaning
    * something different per repo. See lib/deploy.js and `deployHint`.
@@ -1693,10 +1770,14 @@
       <p class="decline-why">The pull request closes and <code>${esc(d.branch)}</code> is abandoned.
         ${d.bead ? `<strong>${esc(d.bead)}</strong> goes back in the queue` : 'The work stays open'} for a fresh start —
         declining this attempt is not declining the work.</p>
-      <p class="decline-why">Say what to do instead in the box below, if you know. It is optional, and it is the
-        difference between a session that starts again and a session that starts again the same way.</p>
+      <p class="decline-why">Pick why, then say what to do instead in the box below if you know. The box is
+        optional, and it is the difference between a session that starts again and a session that starts again
+        the same way.</p>
+      ${rejectChipsHtml(`decline:${q.key}`)}
       <div class="pr-actions">
-        <button class="primary danger" data-act="pr-decline-go" data-key="${esc(q.key)}">Decline #${d.number}</button>
+        <button class="primary danger" data-act="pr-decline-go" data-key="${esc(q.key)}" data-needs-pick="decline:${esc(
+          q.key
+        )}"${rejectCode(`decline:${q.key}`) === '' ? ' disabled' : ''}>Decline #${d.number}</button>
         <button class="linkish" data-act="pr-decline-cancel" data-key="${esc(q.key)}">Cancel</button>
       </div>
     </div>`;
@@ -1844,9 +1925,12 @@
     if (!d) return;
     const box = listEl.querySelector(`.card[data-key="${CSS.escape(key)}"] [data-role="answer"]`);
     const note = (box?.value || '').trim();
+    const code = rejectCode(`decline:${key}`);
+    if (code === '') return toast('Pick why first', 'refused');
     state.prDecline.delete(key);
+    verdictPicked.delete(`decline:${key}`);
     disarm();
-    submit(key, note ? `DECLINE: ${note}` : `DECLINE: close #${d.number} — this approach is not the one.`, {
+    submit(key, `DECLINE: ${withReason(code, note || `close #${d.number} — this approach is not the one.`)}`, {
       close: true,
     });
   }
@@ -1932,9 +2016,11 @@
    * Before bc-qzng7.2 a held bead was reachable only by tapping Questions, then Held, and
    * then only under a scope that fetched agent-side rows. With the Questions pill and
    * the scope switch both gone, Inbox has to say on its own that beads are waiting for
-   * your endorsement, and it says it as a count and a door: /endorse already does the
-   * deciding (group-select, Endorse all), and the inbox does not copy those buttons.
-   * See `heldRowHtml` for why the copy would be the dangerous kind.
+   * your endorsement. Since bc-ip8t0.7 it says it twice: this row is the count and the
+   * door to /endorse, which still does the bulk deciding (group-select, Endorse all,
+   * adjust, discuss); and each bead is a card in the rail's "Held for you" section
+   * (`heldCardHtml`), endorsed or declined one at a time with the plan card's own
+   * buttons. The inbox still does not copy the bulk controls — see `heldRowHtml`.
    *
    * The count comes from `/api/unendorsed`, the same endpoint /endorse reads, because
    * Inbox's own sweep is the human one and never fetches held beads. It is asked for at
@@ -1951,6 +2037,9 @@
       const data = await api('/api/unendorsed');
       held.beads = Array.isArray(data?.beads) ? data.beads : [];
       held.at = Date.now();
+      // A bead answered here stays hidden until a payload stops naming it — see `answeredHeld`.
+      const named = new Set(held.beads.map((b) => `${b.workspace}/${b.id}`));
+      for (const k of answeredHeld) if (!named.has(k)) answeredHeld.delete(k);
       render(true);
     } catch {
       // Keep the last count. The next load asks again.
@@ -1959,8 +2048,7 @@
     }
   }
 
-  const heldInSpace = () =>
-    state.space === 'all' ? held.beads.length : held.beads.filter((b) => spaceForWorkspace(b.workspace) === state.space).length;
+  const heldInSpace = () => heldHere().length;
 
   /** The row itself, on the unnarrowed Inbox only — a Kind narrowing is a list of one kind. */
   function heldDoorHtml() {
@@ -1970,7 +2058,7 @@
     if (!n) return '';
     return `<a class="triage-held inbox-held" href="/endorse">
       <span class="triage-held-n">${n} ${n === 1 ? 'bead is' : 'beads are'} held for your endorsement</span>
-      <span class="triage-held-go">review →</span>
+      <span class="triage-held-go">in bulk →</span>
     </a>`;
   }
 
@@ -1990,7 +2078,7 @@
    * only while Work is on screen. A failure keeps the last line up.
    */
   const WORK_MS = 30000;
-  const work = { data: null, at: 0, inFlight: false };
+  const work = { data: null, at: 0, inFlight: false, advocates: null };
 
   async function loadWork() {
     if (window.beadcause?.inboxFilter?.current?.() !== 'epics') return;
@@ -1999,6 +2087,8 @@
     try {
       work.data = await api('/api/work');
       work.at = Date.now();
+      if (Array.isArray(work.data?.advocates)) work.advocates = work.data.advocates;
+      workMark();
       render(true);
     } catch {
       // Keep the last line. The next render asks again.
@@ -2031,22 +2121,139 @@
     if (svc && !svc.ok) out.push(`hot-swap is not live (${svc.code || 'launchd'})`);
     const r = work.data?.router;
     if (r && !r.ok) out.push(r.summary || `the router reports ${r.code || 'a problem'}`);
+    // bc-ip8t0.24: edits not reaching the file-claim register — lib/claudehooks.js.
+    const hook = work.data?.claimHook;
+    if (hook && hook.ok === false) out.push(hook.summary || 'the file-claim hook is not reaching the daemon');
+    // bc-ip8t0.2: a repo whose agent work merges with nobody reading it — auto-endorse,
+    // auto-merge and review off together (`unreviewedLoop`, lib/spaces.js). The plumbing
+    // is working exactly as configured, but the screen that says "what is moving" is the
+    // one place that must not let a loop with no reviewer in it look like ordinary health.
+    const loose = (Array.isArray(work.data?.workspaces) ? work.data.workspaces : []).filter(
+      (w) =>
+        w.unreviewed &&
+        (state.space === 'all' || spaceForWorkspace(w.name) === state.space) &&
+        (state.workspace === 'all' || w.name === state.workspace)
+    );
+    if (loose.length) {
+      out.push(
+        `nobody reviews agent work in ${loose.map((w) => w.name).join(', ')} — agent-filed beads are endorsed, worked and merged on green checks with review off`
+      );
+    }
     return out;
   }
 
+  /** Is this repo in the space and repo the picker is on? */
+  const workInScope = (name) =>
+    (state.space === 'all' || spaceForWorkspace(name) === state.space) &&
+    (state.workspace === 'all' || name === state.workspace);
+
+  /**
+   * What is stuck, one clause per repo and cause (bc-ip8t0.9) — read off the advocate
+   * snapshot that rides every `/api/poll` wake and every `/api/work` answer, so it costs
+   * no request of its own. Three causes, the three the console shows only once opened:
+   *
+   *   - **capped** — ready beads and every session slot already taken, so nothing more
+   *     starts until a window finishes;
+   *   - **a dead worker** — a window that exited while still holding its slot;
+   *   - **given up** — beads the advocate stopped retrying after `attemptCap` windows.
+   *
+   * A paused or switched-off advocate is not stuck: somebody chose that, and the console
+   * says so on its card.
+   */
+  function workStuck() {
+    const rows = Array.isArray(work.advocates) ? work.advocates : [];
+    const out = [];
+    for (const a of rows) {
+      if (!a || !a.workspace || !workInScope(a.workspace) || a.paused || a.draining) continue;
+      const workers = Array.isArray(a.workers) ? a.workers : [];
+      const dead = workers.filter((w) => w.ended).length;
+      const coders = workers.filter((w) => !w.planning && !w.ended).length;
+      const given = Array.isArray(a.givenUp) ? a.givenUp.length : 0;
+      if (a.error) out.push({ ws: a.workspace, kind: 'error', text: `${a.workspace}: cannot read its tracker` });
+      if (dead) {
+        out.push({ ws: a.workspace, kind: 'dead', text: `${a.workspace}: ${dead} worker window${dead === 1 ? ' has' : 's have'} exited` });
+      }
+      if (a.queue > 0 && a.limit > 0 && coders >= a.limit) {
+        out.push({
+          ws: a.workspace,
+          kind: 'capped',
+          text: `${a.workspace}: ${a.queue} ready and no free slot (${coders} of ${a.limit} busy)`,
+        });
+      }
+      if (given) {
+        out.push({ ws: a.workspace, kind: 'given', text: `${a.workspace}: ${given} given up on after ${a.attemptCap || '?'} attempts` });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The Work pill's warning mark — the app's one badge is on Inbox, so a repo that is
+   * capped, stuck or has a dead worker used to say nothing until Advocates was opened
+   * (finding 4.2 of docs/ux-review.md). Pushed to the row the way the Inbox count is,
+   * and cleared the same way.
+   */
+  function workMark() {
+    const stuck = workStuck();
+    window.beadcause?.views?.warn?.('epics', stuck.length ? stuck.map((x) => x.text).join('\n') : '');
+  }
+
+  /** What is waiting on you: the Inbox count and the beads held for your endorsement. */
+  function workNeeds() {
+    const inbox = Number(window.beadcause?.inboxFilter?.counted?.('home')) || 0;
+    return { inbox, held: heldInSpace() };
+  }
+
+  /**
+   * Work's first screen (bc-ip8t0.9): three rows that answer what needs me, what is stuck
+   * and what is running, in that order, before the board. The plumbing still surfaces
+   * here on its own only when it is wrong (`workTrouble`), and the four doors stay, as a
+   * labelled row under the three answers.
+   */
   function workHealthHtml() {
     const h = workHealth();
     const trouble = workTrouble();
+    const stuck = workStuck();
+    const needs = workNeeds();
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     const line = h
       ? `${plural(h.running, 'session', 'sessions')} running · ${h.ready} ready · ${h.blocked} blocked`
       : 'Asking the advocates…';
-    return `<div class="work-health${trouble.length ? ' bad' : ''}">
-      <span class="work-health-line">${esc(line)}</span>
-      <a class="work-health-go" href="#advocates">details ›</a>
-      <a class="work-health-go" href="#releases">releases ›</a>
-      <a class="work-health-go" href="#advocates?tab=mirror">mirror ›</a>
-      ${trouble.map((t) => `<span class="work-health-trouble">⚠ ${esc(t)}</span>`).join('')}
+    const needLine =
+      needs.inbox || needs.held
+        ? [needs.inbox ? `${needs.inbox} in Inbox` : '', needs.held ? `${needs.held} held for endorsement` : '']
+            .filter(Boolean)
+            .join(' · ')
+        : 'Nothing — Inbox is clear';
+    const row = (cls, label, body, go) =>
+      `<div class="work-now ${cls}"><span class="work-now-k">${label}</span><span class="work-now-v">${body}</span>${go || ''}</div>`;
+    return `<div class="work-health${trouble.length || stuck.length ? ' bad' : ''}">
+      <p class="work-health-what">What needs you, what is stuck, and what is running.</p>
+      ${row(
+        `needs${needs.inbox || needs.held ? ' on' : ''}`,
+        'Needs you',
+        esc(needLine),
+        needs.inbox
+          ? '<button type="button" class="work-now-go" data-act="kind-tag" data-kind="home">Inbox ›</button>'
+          : needs.held
+            ? '<a class="work-now-go" href="/endorse">Endorse ›</a>'
+            : ''
+      )}
+      ${row(
+        `stuck${stuck.length || trouble.length ? ' on' : ''}`,
+        'Stuck',
+        stuck.length || trouble.length
+          ? [...stuck.map((x) => x.text), ...trouble].map((t) => `<span class="work-health-trouble">⚠ ${esc(t)}</span>`).join('')
+          : 'Nothing',
+        stuck.length ? '<a class="work-now-go" href="#advocates">See ›</a>' : ''
+      )}
+      ${row('running', 'Running', `<span class="work-health-line">${esc(line)}</span>`, '<a class="work-now-go" href="#advocates">Sessions ›</a>')}
+      <nav class="work-doors" aria-label="More on Work">
+        <a class="work-health-go" href="#efforts" title="Every effort, started or not, with its progress and timeline">All efforts</a>
+        <a class="work-health-go" href="#advocates" title="The advocates running sessions, their queues and the plumbing">Advocates</a>
+        <a class="work-health-go" href="#releases" title="What has merged and where it has shipped">Releases</a>
+        <a class="work-health-go" href="#advocates?tab=mirror" title="Follow what your phone has open, on a bigger screen">Mirror</a>
+      </nav>
     </div>`;
   }
 
@@ -2119,7 +2326,7 @@
           key: `pr:${p.key}`,
           pr: p,
           workspace: p.workspace,
-          // Which *repo* — `beadcause`, or `northwind/atrium-service`. Carried on the row
+          // Which *repo* — `beadcause`, or `globex/atrium-service`. Carried on the row
           // rather than read off `row.pr` at each call site, because it is what every act on
           // this pull request is addressed by and a number alone is only unique inside a repo.
           // Falls back to the workspace, which is what it is for a workspace that is one repo.
@@ -2211,7 +2418,7 @@
     return `<article class="card pr-card open" id="card-${cardId(row.key)}" data-key="${esc(row.key)}"
       data-stage="${esc(p.stage)}">
       <div class="card-top">
-        <button class="collapse" data-act="collapse" data-key="${esc(row.key)}">↑ Collapse</button>
+        <button class="collapse back" data-act="collapse" data-key="${esc(row.key)}" aria-label="Back to the list">← Back</button>
       </div>
       <div class="card-head">
         <div class="work-row pr-row">${card.bodyHtml(p, { titleHref: p.url, repo: true })}</div>
@@ -2409,13 +2616,16 @@
           : 'no bead is touched'
       }. Putting the work back in the queue is <em>Decline</em> on its card in this inbox, which knows
       which bead the session named.</p>
-      <p class="pr-quiet">Say why in the box. It is optional, and it is the only thing that will explain
-      this to whoever opens the closed pull request next.</p>
-      <textarea data-role="pr-reason" rows="2" placeholder="Why this is not the one…">${esc(
+      <p class="pr-quiet">Pick why, and add a sentence if there is more to it. The sentence is optional; it
+      is the only thing that will explain this to whoever opens the closed pull request next.</p>
+      ${rejectChipsHtml(`close:${row.key}`)}
+      <textarea data-role="pr-reason" rows="2" placeholder="Anything to add (optional)…">${esc(
         state.prDraft?.get(`${row.key}|reason`) || ''
       )}</textarea>
       <div class="row">
-        <button class="primary danger" data-act="pr-close-go" data-key="${esc(row.key)}" ${busy ? 'disabled' : ''}>Close #${p.number}</button>
+        <button class="primary danger" data-act="pr-close-go" data-key="${esc(row.key)}" data-needs-pick="close:${esc(row.key)}" ${
+          busy || rejectCode(`close:${row.key}`) === '' ? 'disabled' : ''
+        }>Close #${p.number}</button>
         <button class="linkish" data-act="pr-close-cancel" data-key="${esc(row.key)}">Cancel</button>
       </div>`;
   }
@@ -2435,7 +2645,7 @@
     const before = state.prDetail.get(row.key);
     state.prDetail.set(row.key, { loading: true, pr: before?.pr || null, agent: before?.agent || null, unavailable: null });
     paintPrCard(row.key);
-    /* `key` is the repo — `beadcause`, or `northwind/atrium-service` (bc-l853.6) — and it
+    /* `key` is the repo — `beadcause`, or `globex/atrium-service` (bc-l853.6) — and it
        is what makes the number mean something: two repos in one workspace both have a #1.
        `workspace` rides along so a daemon that predates the key still answers. */
     const q = `key=${encodeURIComponent(row.repoKey || row.pr?.repoKey || row.workspace)}&workspace=${encodeURIComponent(
@@ -2592,6 +2802,18 @@
    *   where the draft is cleared — so a refused comment keeps its words and a delivered one
    *   does not.
    */
+  /**
+   * How a PR act's note should be toasted once its card has gone: `false` for good news,
+   * `'refused'` (red, nothing filed) for a 404 or 409 — the board declining to act on a
+   * pull request it no longer shows, or that is already merged/closed/draft — and `true`
+   * (red, filed as a P0) for anything else: a 400, a 5xx, a network failure. Those are
+   * real faults. bc-xl7n.300.
+   */
+  function prSaidToastKind(note) {
+    if (note.kind !== 'bad') return false;
+    return note.status === 404 || note.status === 409 ? 'refused' : true;
+  }
+
   async function actOnPr(row, path, body, said) {
     state.prBusy = row.key;
     state.prSaid.set(row.key, { kind: 'ok', text: 'Asking GitHub…' });
@@ -2612,7 +2834,9 @@
     } catch (err) {
       // GitHub's own sentence travels intact through lib/pr.js, so this is usually the
       // most useful thing on the screen: a failing check, a required review, a conflict.
-      state.prSaid.set(row.key, { kind: 'bad', text: err.message });
+      // The status stays on the note: once the card is gone the toast below has to tell a
+      // refusal from a fault, and the text alone cannot.
+      state.prSaid.set(row.key, { kind: 'bad', text: err.message, status: err.status });
     } finally {
       state.prBusy = null;
       paintPrCard(row.key);
@@ -2626,7 +2850,7 @@
       if (!listEl.querySelector(`.card[data-key="${CSS.escape(row.key)}"]`)) {
         const note = state.prSaid.get(row.key);
         state.prSaid.delete(row.key);
-        if (note) toast(note.text, note.kind === 'bad');
+        if (note) toast(note.text, prSaidToastKind(note));
       }
     }
   }
@@ -3321,6 +3545,9 @@
    */
   function freeformHtml(q) {
     const declining = q.delivery && state.prDecline.has(q.key);
+    // Requesting changes offers the reasons above the box (bc-ip8t0.12). Declining has
+    // its own row, in `declineHtml`, next to the sentence about what declining does.
+    const changing = q.delivery && !declining && state.prChanges.has(q.key);
     // Only the plain answer path. A delivery's buttons are about a pull request and
     // carry their own machinery, and `closeGate` already on the card means a refusal
     // has just been reported in full above — a second telling under it would be the
@@ -3334,6 +3561,8 @@
     const picked = pickedOption(q);
     const boxPlaceholder = declining
       ? 'Optional — what should the next attempt do instead?'
+      : changing
+      ? 'Optional — say or type what needs changing…'
       : q.delivery
       ? 'What needs changing before this can merge…'
       : commentOnly
@@ -3352,6 +3581,7 @@
       ${gateNoteHtml(q)}
       ${gated ? gateWhyHtml(q, gated) : ''}
       ${declining ? '' : suggestedHtml(q)}
+      ${changing ? `<p class="decline-head">Why does #${q.delivery.number} need changes?</p>${rejectChipsHtml(`changes:${q.key}`)}` : ''}
       <textarea data-role="answer" placeholder="${boxPlaceholder}" rows="3">${esc(getDraft(q.key))}</textarea>
       <div class="row">
         ${
@@ -3746,10 +3976,11 @@
    * it, in the same words the advocate console uses.
    *
    * A link rather than a label, and deep-linked to this bead, for the reason the console's
-   * pill is one: it used to be a number with no way through it. The verdicts themselves
-   * stay on public/endorse.js — four buttons that rewrite six fields do not belong on a card
-   * whose whole premise is that it is read-only (see `agentCardHtml`), and the decision
-   * *is* reading the bead, which is the page built for it.
+   * pill is one: it used to be a number with no way through it. The verdicts are not
+   * drawn on this card — its whole premise is that it is read-only (see `agentCardHtml`).
+   * A held bead is endorsed or declined one at a time from the Inbox's "Held for you"
+   * section (`heldCardHtml`, bc-ip8t0.7), and adjusted, discussed or decided in bulk on
+   * /endorse.
    */
   const heldPillHtml = (q) =>
     q.held
@@ -3849,7 +4080,8 @@
    *
    * The consequence is worth stating because it looks like a gap and is not: under
    * `Held` nothing is tickable, so the bar never appears there — the row above the list
-   * is the way to act on that half, and it leads to the page built for it.
+   * leads to /endorse for bulk, and the unnarrowed Inbox's "Held for you" section
+   * decides them one at a time (bc-ip8t0.7).
    */
   const tickable = (q) =>
     onQuestions() && Boolean(q) && !q.agent && !q.session && !q.pr && !q.jira && !q.delivery;
@@ -4047,18 +4279,152 @@
     // that isn't reading.
     parts.push(cardFootHtml(q));
 
+    // The foot: ← Back on the left, under the one at the top, and ↑ Top on the right
+    // (bc-jel9q). Top is for the reader who reached the end and wants the question or
+    // the ⋮ again without leaving the card; Back was the only button down here, and it
+    // threw the card away to get there.
     parts.push(`<div class="collapse-row">
-      <button class="collapse" data-act="collapse" data-key="${esc(q.key)}">↑ Collapse</button>
+      <button class="collapse back" data-act="collapse" data-key="${esc(q.key)}" aria-label="Back to the list">← Back</button>
+      <button class="collapse top" data-act="top" data-key="${esc(q.key)}" aria-label="Back to the top of the card">↑ Top</button>
     </div>`);
 
     return parts.join('');
   }
 
+  /**
+   * The paragraph an open card leads with: why you are being asked, or ''.
+   *
+   * The agent's `context:` when it wrote one. Without it, the bead's description, which
+   * is then the nearest thing the card has to a reason — and which `historyHtml` leaves
+   * out, so it is never drawn twice. Returned as markdown, not HTML, so `historyHtml` can
+   * tell which of the two it was.
+   */
+  function briefLead(q) {
+    if (q.decision?.context) return q.decision.context;
+    return (q.sections || []).find((s) => s.field === 'description')?.markdown || '';
+  }
+
+  /**
+   * A comment `b7e-recard` left: an old decision block, kept word for word so the answer
+   * recorded against it can still be read. Nothing in it is live, so History says so on
+   * its author line instead of letting a retired set of options pass for the current one.
+   * The opening is the literal bin/b7e-recard writes, with or without a reason.
+   */
+  const isRetiredBlock = (c) => /^\*\*Retired by `b7e-recard`/.test(String(c?.text || '').trimStart());
+
+  /**
+   * One section, shut by default, holding everything on a card that is not the decision
+   * in front of you: where the bead sits (the docket, the dependency graph), the bead's
+   * own body (description when it is not the lead, design, notes), and every comment
+   * older than the current exchange — retired decision blocks marked as such.
+   *
+   * **The summary says what is inside before you open it** — how many earlier comments,
+   * how many times it has been asked, how old the bead is — so whether to open it is a
+   * decision you can make from the outside.
+   *
+   * **Shut on every open, unless you opened it on this card**, which is `state.history`:
+   * the poll rebuilds the list every 25 seconds, and a section you opened to read folding
+   * up under you is the loss `state.thread` exists to prevent for a single comment. The
+   * `history` act flips the class in place for the same reason — never a render(), with
+   * a draft in the box below. The comments inside keep their own collapse, so a long
+   * history opens to one peek line per comment rather than a wall.
+   */
+  function historyHtml(q, { lead, latest }) {
+    const inner = [];
+
+    /* The way to the rest of the story (bc-it26z). The docket is about the epic the bead
+     * sits in — the beads decided before it, what has landed, what is asking elsewhere in
+     * the same family — so it is unconditional. The graph draws what *this bead* is wired
+     * to, so on a question that blocks nothing it is a single lonely node and is withheld.
+     * Both are the past and the surroundings rather than the decision, so they live here. */
+    inner.push(
+      `<div class="docs"><a class="graph-link" href="${esc(docketUrl(q))}" target="_blank" rel="noopener noreferrer">
+        <span>The docket<span class="path">where this sits in its effort · what happened, in order</span></span>
+      </a></div>`
+    );
+    if (q.dependentCount) {
+      inner.push(
+        `<div class="docs"><a class="graph-link" href="${esc(graphUrl(q))}" target="_blank" rel="noopener noreferrer">
+          <span>What this is blocking<span class="path">${q.dependentCount} issue${
+            q.dependentCount === 1 ? '' : 's'
+          } · dependency graph</span></span>
+        </a></div>`
+      );
+    }
+
+    const leadIsDescription = !q.decision?.context && !!lead;
+    for (const s of q.sections || []) {
+      if (s.field === 'description' && leadIsDescription) continue;
+      inner.push(`<div class="section-label">${esc(s.field)}</div>`);
+      inner.push(`<div class="md">${renderMarkdown(s.markdown, FROM_BD)}</div>`);
+    }
+
+    const comments = q.comments || [];
+    const none = new Set();
+    const earlier = comments
+      .map((c, i) =>
+        latest.has(i)
+          ? ''
+          : commentHtml(c, { shut: isShut(q.key, c, i, none), key: q.key, i, retired: isRetiredBlock(c) })
+      )
+      .filter(Boolean);
+    if (earlier.length) {
+      inner.push('<div class="section-label">Earlier in the thread</div>');
+      inner.push(`<div class="comments">${earlier.join('')}</div>`);
+    }
+
+    // Answered before means this is at least the second time of asking. A reply still
+    // pending on the thread is not an answer, so it does not count.
+    const before = q.answeredBefore && !q.answeredBefore.pending ? q.answeredBefore.count || 1 : 0;
+    const asked = before ? before + 1 : 0;
+    const age = relTime(q.createdAt);
+    const facts = [
+      earlier.length ? `${earlier.length} earlier comment${earlier.length === 1 ? '' : 's'}` : '',
+      asked ? `asked ${asked}×` : '',
+      age ? `created ${age}` : '',
+    ].filter(Boolean);
+    const open = state.history.has(q.key);
+    return `<div class="history${open ? '' : ' shut'}">
+      <button class="history-toggle" type="button" data-act="history" data-key="${esc(q.key)}" aria-expanded="${open}">
+        <span class="caret" aria-hidden="true"></span>
+        <span class="history-name">History</span>
+        ${facts.length ? `<span class="history-facts">${esc(facts.join(' · '))}</span>` : ''}
+      </button>
+      <div class="history-body">${inner.join('')}</div>
+    </div>`;
+  }
+
+  /**
+   * An open card's brief, in two zones: what you are deciding, then History, shut.
+   *
+   * It used to be one column, in this order: the agent's `context:`, exhibits, the
+   * docket and graph links, the whole bead body (description, design, notes), the whole
+   * thread, and the card foot repeating the head. What you needed to decide shared that
+   * column with everything that ever happened to the bead, and nothing marked where one
+   * ended. Now the visible zone holds only what bears on *this* answer:
+   *
+   * - **The why.** The agent's `context:` when it wrote one, because that is the agent
+   *   saying what matters now; the bead's description only when there is no `context:`,
+   *   so a card is never left with nothing to read. See `briefLead`.
+   * - **The exhibits** the agent attached for this decision: diagrams, images, clips,
+   *   films, docs, links.
+   * - **The current exchange**: the last thing each side said, open
+   *   (`openThreadIndexes`), plus the ghost bubble for an agent at work.
+   *
+   * Everything else goes in one History section (`historyHtml`), shut on every open
+   * unless you opened it on this card. The card foot is gone from here: it repeated the
+   * head to say which bead the answer box belongs to, and with history folded away the
+   * head is no longer screens above the box. The agent card still draws it.
+   *
+   * Proposal and merge cards share this: their own controls are drawn above the options,
+   * outside the brief, and this is the reading under them.
+   */
   function briefHtml(q) {
     const d = q.decision;
     const parts = [];
+    const lead = briefLead(q);
 
-    if (d?.context) parts.push(`<div class="md">${renderMarkdown(d.context, FROM_BD)}</div>`);
+    if (lead) parts.push(`<div class="md">${renderMarkdown(lead, FROM_BD)}</div>`);
 
     for (const src of d?.diagrams || []) {
       parts.push(`<div class="diagram" data-src="${esc(src)}">drawing…</div>`);
@@ -4088,6 +4454,24 @@
       );
     }
 
+    /* Films to watch (bc-iebag). Until this the card refused video outright, so a cut was
+     * shown as a GIF preview with no sound, or as a studio path in prose. `playsinline` so
+     * iOS plays it in the card instead of seizing the screen; `preload="metadata"` so the
+     * first frame and the length are there without fetching the whole file — /api/asset
+     * answers the range. */
+    if (d?.video?.length) {
+      parts.push(
+        `<div class="clips">${d.video
+          .map(
+            (film) =>
+              `<figure class="clip film"><figcaption>${esc(film.label)}</figcaption><video controls playsinline preload="metadata" src="${esc(
+                assetUrl(film.path)
+              )}"></video></figure>`
+          )
+          .join('')}</div>`
+      );
+    }
+
     if (d?.docs?.length) {
       parts.push(
         `<div class="docs">${d.docs
@@ -4101,37 +4485,6 @@
       );
     }
 
-    /* The way to the rest of the story (bc-it26z).
-     *
-     * Unconditional, unlike the graph link below it, and the difference is what each one
-     * promises. The graph draws what *this bead* is wired to, so on a question that
-     * blocks nothing it is a single lonely node and is rightly withheld. The docket is
-     * about the epic the bead sits in, and a bead that is under something always has an
-     * arc behind it — the beads decided before it, what has landed, what is asking you
-     * elsewhere in the same family. A bead under nothing gets a family of one, which is
-     * itself the answer to "what else is this part of" and is a page that says so.
-     *
-     * Drawn in the brief rather than behind the kebab because the kebab is "the three
-     * ways out of a card that aren't reading it" (see `menuHtml`) and this is reading —
-     * it is the context the card could not fit, which is the whole of why it exists. */
-    parts.push(
-      `<div class="docs"><a class="graph-link" href="${esc(docketUrl(q))}" target="_blank" rel="noopener noreferrer">
-        <span>The docket<span class="path">where this sits in its effort · what happened, in order</span></span>
-      </a></div>`
-    );
-
-    // Only when something is actually waiting on this answer. A question that
-    // blocks nothing draws as a single lonely node, which is worse than no link.
-    if (q.dependentCount) {
-      parts.push(
-        `<div class="docs"><a class="graph-link" href="${esc(graphUrl(q))}" target="_blank" rel="noopener noreferrer">
-          <span>What this is blocking<span class="path">${q.dependentCount} issue${
-            q.dependentCount === 1 ? '' : 's'
-          } · dependency graph</span></span>
-        </a></div>`
-      );
-    }
-
     if (d?.links?.length) {
       parts.push(
         `<div class="links">${d.links
@@ -4140,36 +4493,37 @@
       );
     }
 
-    for (const s of q.sections || []) {
-      if (s.field !== 'description') parts.push(`<div class="section-label">${esc(s.field)}</div>`);
-      parts.push(`<div class="md">${renderMarkdown(s.markdown, FROM_BD)}</div>`);
-    }
-
-    // The same agent state as the card head, repeated at the END of the thread.
-    // The banner is correct but it's above a long brief, so after typing a comment
-    // you're at the bottom and never see it — which reads as nothing happening.
+    // The current exchange: the last thing each side said, open, in the order it was
+    // said, then the ghost bubble for an agent at work — the same state as the card
+    // head, repeated at the end, because after typing a comment you are down here and
+    // a banner above a long brief reads as nothing happening.
+    const comments = q.comments || [];
+    const latest = openThreadIndexes(comments);
     const working = pendingActivity(q);
-
-    if (q.comments?.length || working) {
-      parts.push('<div class="section-label">Thread</div>');
+    if (latest.size || working) {
+      parts.push('<div class="section-label">Latest</div>');
       parts.push(
-        `<div class="comments">${threadHtml(q)}${working ? pendingHtml(working) : ''}</div>`
+        `<div class="comments">${comments
+          .map((c, i) => (latest.has(i) ? commentHtml(c, { shut: isShut(q.key, c, i, latest), key: q.key, i }) : ''))
+          .join('')}${working ? pendingHtml(working) : ''}</div>`
       );
     }
 
-    // The answer box used to come next, at the very end of this brief — the thread
-    // running straight into the box you answer it in. It is a sibling of the brief
-    // now, pinned to the bottom of the card (see freeformHtml), so the thread runs
-    // into the *edge* of that box instead and the run-on is kept by position rather
-    // than by order. What follows here is the tail of the scrolling body only.
-
-    parts.push(cardFootHtml(q));
+    // Then everything else, shut. The answer box is a sibling of this brief, pinned to
+    // the bottom of the card (see freeformHtml), so what follows is the tail of the
+    // scrolling body only.
+    parts.push(historyHtml(q, { lead, latest }));
 
     // A second way out, at the end of the brief — under the one in the top corner,
     // which after a long brief with diagrams and a thread is several screens above
-    // you. Both sit hard right, so collapsing is the same corner either way.
+    // you. It brings a ↑ Top with it — see below.
+    // The foot: ← Back on the left, under the one at the top, and ↑ Top on the right
+    // (bc-jel9q). Top is for the reader who reached the end and wants the question or
+    // the ⋮ again without leaving the card; Back was the only button down here, and it
+    // threw the card away to get there.
     parts.push(`<div class="collapse-row">
-      <button class="collapse" data-act="collapse" data-key="${esc(q.key)}">↑ Collapse</button>
+      <button class="collapse back" data-act="collapse" data-key="${esc(q.key)}" aria-label="Back to the list">← Back</button>
+      <button class="collapse top" data-act="top" data-key="${esc(q.key)}" aria-label="Back to the top of the card">↑ Top</button>
     </div>`);
 
     return parts.join('');
@@ -4610,6 +4964,343 @@
   /** Tickets cancelled here that the server has not yet been seen to agree are gone. */
   const cancelledTickets = new Set();
 
+  /* --------------------------------------------- one verdict, two cards (bc-ip8t0.7)
+
+     Endorsing a plan and endorsing a held bead are the same decision — may unattended
+     work go on this? — and until bc-ip8t0.7 they had three shapes: inline buttons on a
+     plan card, a count and a link for beads, and a third door under Questions → Held.
+     Now both cards draw their answer with `verdictOptionsHtml`, so they look the same
+     and behave the same:
+
+     - **Endorse** is one tap. It is idempotent all the way down (lib/verdict.js), and the
+       worst a stray tap does is queue work you meant to queue eventually.
+     - **Decline** arms on the first tap and asks why; the send stays disabled until there
+       is a reason. When the shared reason list exists (`sharedReasons`, bc-ip8t0.12) the
+       reason is one of its chips, with the box for anything to add; until then the box
+       is the reason.
+     - The third option is the way into the detail rather than an answer.
+
+     /endorse stays the page for bulk work — group-select, Endorse all, adjust, discuss —
+     and the held section's own heading says so. The state below is shared by both cards
+     and keyed by card key; a plan's is `plan:ws/epic` and a bead's `held:ws/id`, so the
+     two can never collide. Each is kept on every keystroke, like an answer box, because
+     a poll repaints the card. */
+  const verdictBusy = new Set();
+  const verdictSaid = new Map();
+  const verdictArmed = new Set();
+  /** The words typed into an armed Decline. */
+  const verdictReason = new Map();
+  /** Which of the shared reasons is chosen, by id, when there is a list to choose from. */
+  const verdictPicked = new Map();
+
+  /**
+   * The shared decline reasons, when that list exists — `[{ id, label }]`, or `[]`.
+   *
+   * bc-ip8t0.12 is what makes the list: one short fixed set every rejection in the app
+   * records a reason from. This reads it off `window.beadcause.reasons` (an array, or a
+   * `list(kind)` function) and nothing else, so the day that lands the chips appear on
+   * both cards with no change here. Anything malformed reads as no list, which falls
+   * back to the typed reason rather than to a Decline that can never be sent.
+   */
+  function sharedReasons() {
+    const r = typeof window === 'undefined' ? null : window.beadcause?.reasons;
+    let list = null;
+    try {
+      list = typeof r?.list === 'function' ? r.list('decline') : r?.list ?? r;
+    } catch {
+      list = null;
+    }
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((x) =>
+        typeof x === 'string' ? { id: x, label: x } : { id: String(x?.id ?? x?.label ?? ''), label: String(x?.label ?? x?.id ?? '') }
+      )
+      .filter((x) => x.id && x.label);
+  }
+
+  /**
+   * The reason a Decline would send, or null when it may not be sent yet.
+   *
+   * With a list, a chip is required and the box adds to it; without one, the box is the
+   * reason and must not be empty. `code` travels alongside so a server that learns to
+   * count by cause has it; today's routes read `reason` alone.
+   */
+  function declineReason(key) {
+    const typed = String(verdictReason.get(key) || '').trim();
+    const reasons = sharedReasons();
+    if (!reasons.length) return typed ? { text: typed, code: null } : null;
+    const chosen = reasons.find((r) => r.id === verdictPicked.get(key));
+    if (!chosen) return null;
+    return { text: typed ? `${chosen.label} — ${typed}` : chosen.label, code: chosen.id };
+  }
+
+  /**
+   * The reason chips for a rejection that is not a verdict card — requesting changes on a
+   * delivery, declining one, closing a pull request (bc-ip8t0.12).
+   *
+   * `pick` names the choice (`changes:<key>`, `decline:<key>`, `close:<key>`) and is kept
+   * in `verdictPicked` beside the verdict cards' own, so a poll that repaints the card
+   * draws the chip still lit. A tap is `reject-reason-pick`, which paints in place rather
+   * than rendering: these sit next to a box that may have a half-typed sentence in it.
+   * Anything carrying `data-needs-pick` with the same value is enabled by a pick.
+   */
+  function rejectChipsHtml(pick) {
+    const reasons = sharedReasons();
+    if (!reasons.length) return '';
+    const picked = verdictPicked.get(pick) || '';
+    return `<div class="chip-row verdict-reasons" role="group" aria-label="Why">${reasons
+      .map(
+        (r) => `<button type="button" class="chip" data-act="reject-reason-pick" data-pick="${esc(pick)}" data-reason="${esc(
+          r.id
+        )}" aria-pressed="${r.id === picked}">${esc(r.label)}</button>`
+      )
+      .join('')}</div>`;
+  }
+
+  /**
+   * The id picked for `pick`: a string, `''` when there is a list and nothing on it is
+   * chosen yet (so the send must wait), or `null` on a page with no list at all — which
+   * sends as it always did rather than never.
+   */
+  function rejectCode(pick) {
+    if (!sharedReasons().length) return null;
+    return verdictPicked.get(pick) || '';
+  }
+
+  /** `[approach] the sentence` — the cause in front of the note, as lib/rejectreasons.js reads it. */
+  const withReason = (code, note) => (code ? `[${code}]${note ? ` ${note}` : ''}` : note);
+
+  /** Forget everything a card was holding, once its verdict has gone through. */
+  function forgetVerdict(key) {
+    verdictArmed.delete(key);
+    verdictReason.delete(key);
+    verdictPicked.delete(key);
+    verdictSaid.delete(key);
+  }
+
+  /**
+   * Endorse, Decline (with its reason when armed), and the card's own way in.
+   *
+   * `kind` names the acts (`plan-endorse`, `held-decline`, …), because what is posted
+   * differs; `data` is the attributes those acts read. Everything else is the same markup
+   * for both cards — that sameness is the point of bc-ip8t0.7.
+   */
+  function verdictOptionsHtml(o) {
+    const { key, kind, data, endorseHint, declineHint, sendHint, placeholder, open = '' } = o;
+    const busy = verdictBusy.has(key);
+    const dis = busy ? ' disabled' : '';
+    let decline;
+    if (verdictArmed.has(key)) {
+      const reasons = sharedReasons();
+      const picked = verdictPicked.get(key) || '';
+      const chips = reasons.length
+        ? `<div class="chip-row verdict-reasons" role="group" aria-label="Why">${reasons
+            .map(
+              (r) => `<button type="button" class="chip" data-act="verdict-reason-pick" data-key="${esc(key)}" data-reason="${esc(
+                r.id
+              )}" aria-pressed="${r.id === picked}">${esc(r.label)}</button>`
+            )
+            .join('')}</div>`
+        : '';
+      decline = `<div class="verdict-decline">
+          ${chips}
+          <textarea data-role="verdict-reason" data-key="${esc(key)}" rows="2" placeholder="${esc(
+            reasons.length ? 'Anything to add (optional)…' : placeholder
+          )}">${esc(verdictReason.get(key) || '')}</textarea>
+          <button class="option confirm" data-act="${kind}-decline" ${data}${busy || !declineReason(key) ? ' disabled' : ''}>
+            <span class="label">Decline with this reason</span>
+            <span class="hint">${esc(sendHint)}</span>
+          </button>
+          <button class="linkish" data-act="verdict-decline-cancel" data-key="${esc(key)}">Cancel</button>
+        </div>`;
+    } else {
+      decline = `<button class="option" data-act="${kind}-decline" ${data}${dis}>
+          <span class="label">Decline</span>
+          <span class="hint">${esc(declineHint)}</span>
+        </button>`;
+    }
+    return `<div class="options">
+        <button class="option rec" data-act="${kind}-endorse" ${data}${dis}>
+          <span class="label">Endorse</span>
+          <span class="hint">${esc(endorseHint)}</span>
+        </button>
+        ${decline}
+        ${open}
+      </div>`;
+  }
+
+  /* ------------------------------------------------- beads held for you, inline */
+
+  /**
+   * Held beads decided by key here and not yet seen gone from `/api/unendorsed`. The
+   * queue is re-read at most once a minute, and a read already in flight when the tap
+   * lands can still carry the bead; without this it would come back under the thumb
+   * that answered it. `loadHeld` lets a key go once a payload no longer names it.
+   */
+  const answeredHeld = new Set();
+
+  /** The held beads this Inbox is looking at: the picked space and repo, minus answered. */
+  const heldHere = () =>
+    held.beads.filter(
+      (b) =>
+        b?.workspace &&
+        b?.id &&
+        b.held !== false &&
+        !answeredHeld.has(`${b.workspace}/${b.id}`) &&
+        (state.space === 'all' || spaceForWorkspace(b.workspace) === state.space) &&
+        (!state.workspace || state.workspace === 'all' || b.workspace === state.workspace)
+    );
+
+  /** As rows for the Inbox rail. `held:` keeps the key clear of the bead's own `ws/id`. */
+  const heldRows = () =>
+    heldHere().map((b) => ({
+      key: `held:${b.workspace}/${b.id}`,
+      heldBead: b,
+      workspace: b.workspace,
+      id: b.id,
+      title: b.title || b.id,
+    }));
+
+  /** The first few lines of what the agent wrote, as plain text — the card is a teaser. */
+  const heldExcerpt = (b) => {
+    const t = String(b.description || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[#>*_`]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return t.length > 240 ? `${t.slice(0, 239).trimEnd()}…` : t;
+  };
+
+  /**
+   * A bead held for your endorsement, as an Inbox card — bc-ip8t0.7.
+   *
+   * The plan card's shape and the plan card's buttons, so the two read as one decision.
+   * Decline here is /endorse's Revoke: it closes the bead with your reason on it, and the
+   * bead keeps its marker, so what was found and what you thought of it both stay on the
+   * record. The ⚑ line is bc-wi3s's lesson from /endorse: an open question naming this
+   * bead is the commonest reason not to endorse it, and it must not lose a race with a
+   * tap that cannot see it. "Read it in full" is /endorse deep-linked to the bead, where
+   * adjust, discuss and ask-for-changes live.
+   */
+  function heldCardHtml(q) {
+    const b = q.heldBead;
+    const said = verdictSaid.get(q.key);
+    const line = [b.type, b.priority != null ? `P${b.priority}` : '', b.from?.id ? `from ${b.from.id}` : '']
+      .filter(Boolean)
+      .join(' · ');
+    const excerpt = heldExcerpt(b);
+    const asks = Array.isArray(b.questions) ? b.questions.length : 0;
+    const data = `data-key="${esc(q.key)}" data-ws="${esc(b.workspace)}" data-id="${esc(b.id)}"`;
+    return `<article class="card plan-card verdict-card held-card" id="card-${cardId(q.key)}" data-key="${esc(q.key)}">
+      <div class="card-head">
+        <p class="subtitle">🗳 Held for your endorsement · ${esc(b.workspace)} · ${esc(b.id)}</p>
+        <p class="q">${esc(q.title)}</p>
+        ${line ? `<p class="subtitle">${esc(line)}</p>` : ''}
+        ${excerpt ? `<p class="held-excerpt">${esc(excerpt)}</p>` : ''}
+        ${
+          asks
+            ? `<p class="subtitle bad">⚑ ${asks} open question${asks === 1 ? ' names' : 's name'} this bead — read it in full first</p>`
+            : ''
+        }
+        ${said ? `<p class="subtitle${said.bad ? ' bad' : ''}">${esc(said.text)}</p>` : ''}
+      </div>
+      ${verdictOptionsHtml({
+        key: q.key,
+        kind: 'held',
+        data,
+        endorseHint: 'An agent may pick it up; it leaves the endorsement queue',
+        declineHint: 'Say why; the bead is closed with your reason on it',
+        sendHint: 'The bead is closed, and keeps its marker and your reason',
+        placeholder: 'Why — the bead is closed with this on it…',
+        open: `<a class="option discuss" href="/endorse?bead=${encodeURIComponent(b.key || `${b.workspace}/${b.id}`)}">
+          <span class="label">Read it in full</span>
+          <span class="hint">Adjust, discuss or ask for changes on /endorse</span>
+        </a>`,
+      })}
+    </article>`;
+  }
+
+  /* ------------------------------------------------- plans waiting for you */
+
+  /**
+   * A plan waiting for your endorsement, as an Inbox row — bc-ar647.3.
+   *
+   * Adam, 2026-11-28: "yes in the inbox and via an effort card". The rows ride the payload's
+   * `plans` field (lib/server.js `plansWaitingRows`, off each advocate's survey) and are made
+   * rows here, the way `jiraRows` makes tickets rows. `key` is namespaced `plan:` so it can
+   * never collide with the epic's own `workspace/id` if the epic is also asking something.
+   *
+   * It is a **Questions** row (no `held`, no `session`, no `pr`), so `inHome` counts it: the
+   * Inbox pill and the space picker's `(N)` include it with no rule of their own.
+   *
+   * `answeredPlans` is what an Endorse or Decline tapped here suppresses until the payload
+   * agrees — keyed by revision, so a plan revised in the meantime is a new row, not a
+   * suppressed one. The advocate rebuilds `plansWaiting` on its next survey, which is up to a
+   * tick after the write; without this the card would sit there under the tap that answered it.
+   */
+  const answeredPlans = new Set();
+  const planAnswerKey = (p) => `${p.workspace}/${p.epic}@${p.revision}`;
+
+  const planRows = () =>
+    (state.plans || [])
+      .filter((p) => p?.workspace && p?.epic && !answeredPlans.has(planAnswerKey(p)))
+      .map((p) => ({
+        key: `plan:${p.workspace}/${p.epic}`,
+        planWaiting: p,
+        workspace: p.workspace,
+        id: p.epic,
+        title: p.title || p.epic,
+        space: p.space || spaceForWorkspace(p.workspace),
+      }));
+
+  /** "3 groups · 4 PRs · beadcause" — the one line the card says about the plan. */
+  function planSummaryLine(p) {
+    const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+    const parts = [n(Number(p.groups) || 0, 'group', 'groups')];
+    if (Number.isFinite(p.prs)) parts.push(n(p.prs, 'PR', 'PRs'));
+    const repos = p.repos || [];
+    if (repos.length) parts.push(repos.length <= 2 ? repos.join(', ') : `${repos.length} repos`);
+    return parts.join(' · ');
+  }
+
+  /**
+   * The card. No `data-act="toggle"`: there is no bead question behind it to expand, and
+   * **Open plan** is the way into the detail — the plan view (bc-ar647.2) where it exists,
+   * the epic's docket where it does not yet.
+   */
+  function planCardHtml(q) {
+    const p = q.planWaiting;
+    const said = verdictSaid.get(q.key);
+    const waiting = (p.pending || []).length;
+    const partial = waiting && waiting < (Number(p.groups) || 0);
+    const data = `data-key="${esc(q.key)}" data-ws="${esc(p.workspace)}" data-epic="${esc(p.epic)}" data-rev="${esc(
+      p.revision
+    )}"`;
+    return `<article class="card plan-card verdict-card" id="card-${cardId(q.key)}" data-key="${esc(q.key)}">
+      <div class="card-head">
+        <p class="subtitle">📋 Plan waiting for you · ${esc(p.workspace)} · ${esc(p.epic)}</p>
+        <p class="q">${esc(q.title)}</p>
+        <p class="subtitle">${esc(planSummaryLine(p))}${
+          partial ? ` — ${waiting} of its groups changed since you endorsed it` : ''
+        }</p>
+        ${said ? `<p class="subtitle${said.bad ? ' bad' : ''}">${esc(said.text)}</p>` : ''}
+      </div>
+      ${verdictOptionsHtml({
+        key: q.key,
+        kind: 'plan',
+        data,
+        endorseHint: 'Its groups may dispatch, and its beads leave the endorsement queue',
+        declineHint: 'Say why; the planner is re-opened to revise the plan',
+        sendHint: 'Nothing dispatches; the planner is re-opened to revise it',
+        placeholder: 'Why — the planner is re-opened with this…',
+        open: `<button class="option discuss" data-act="plan-open" ${data}>
+          <span class="label">Open plan</span>
+          <span class="hint">Read its groups, prompts and pull requests first</span>
+        </button>`,
+      })}
+    </article>`;
+  }
+
   /**
    * The cancelled ones, as the same rows — the contents of the fold and nothing else.
    *
@@ -4739,7 +5430,7 @@
     if (t.status) bits.push(String(t.status));
     return `<article class="card jira-card open" data-key="${esc(row.key)}">
       <div class="card-top">
-        <button class="collapse" data-act="collapse" data-key="${esc(row.key)}">↑ Collapse</button>
+        <button class="collapse back" data-act="collapse" data-key="${esc(row.key)}" aria-label="Back to the list">← Back</button>
       </div>
       <div class="card-head">
         <div class="work-row">
@@ -5672,9 +6363,10 @@
    * The spaces, the configured repos and the stored filter — the last of them because
    * this payload is also how a change made on the laptop reaches the phone.
    *
-   * **No numbers**, and there is no longer anywhere for one to go: the picker drew a
-   * pill and a `· N` tail per row, and bc-ka5y.1 took both out. What is left is the
-   * shape of the thing — which repos, in which spaces, and which one is selected.
+   * **No numbers here** — they ride `publishSpaceCounts` below, which runs off the
+   * rendered rows rather than off the payload. bc-ka5y.1 took the old `· N` tails out
+   * because they counted something other than the list; bc-ce19i put a `(N)` back that
+   * is the Inbox pill's own number for that pick.
    */
   function publishSpaces(data) {
     window.beadcause?.space?.adopt({
@@ -5685,6 +6377,34 @@
       filter: data.filter,
     });
     publishAccount(data);
+  }
+
+  /**
+   * The space picker's `(N)` per row — bc-ce19i.
+   *
+   * N is what the Inbox pill would read with that row picked: the rows before the space
+   * filter, narrowed to yours exactly as `forPills` is (`assignedToMe`), and counted by
+   * `inHome` — the test `survey` sums the pill by. Tallied by `spaceOf` and `workspace`,
+   * the same two keys `inSpace` and `inRepo` filter on, so a row the filter keeps under a
+   * pick is a row counted under it. A picked bead is ignored on purpose: the picker
+   * answers "what is waiting in that space", not "what of this one bead is".
+   */
+  function publishSpaceCounts(rows) {
+    const f = window.beadcause?.inboxFilter;
+    const space = window.beadcause?.space;
+    if (!f?.inHome || !space?.counts) return;
+    // A repo whose sweep failed has no rows (or only what it last said), so its count is
+    // not a fact — the picker marks it `?` rather than let `(0)` read as "nothing waiting".
+    const unknown = (state.trouble || []).map((t) => t?.workspace).filter(Boolean);
+    const tally = { total: 0, spaces: {}, workspaces: {}, unknown };
+    for (const q of assignedToMe(rows)) {
+      if (!f.inHome(q)) continue;
+      tally.total += 1;
+      const s = spaceOf(q);
+      tally.spaces[s] = (tally.spaces[s] || 0) + 1;
+      if (q.workspace) tally.workspaces[q.workspace] = (tally.workspaces[q.workspace] || 0) + 1;
+    }
+    space.counts(tally);
   }
 
   /**
@@ -6414,6 +7134,9 @@
     return rows.filter((q) => {
       if (q.session) return true;
       if (q.jira) return true;
+      // A plan waiting on a person is waiting on the owner, whoever the board says owns
+      // the epic's children (bc-ar647.3).
+      if (q.planWaiting) return true;
       if (state.open?.has(q.key)) return true;
       if (q.pr) {
         const named = q.pr.beads || [];
@@ -6421,6 +7144,8 @@
         return named.some((b) => Boolean(assigned[`${q.workspace}/${b?.id || b}`]));
       }
       if (assigned[q.key]) return true;
+      // Under an epic nobody has claimed (bc-ip8t0.8): not a colleague's, so not hidden.
+      if (board.ownerless?.[q.key]) return true;
       return Boolean(unhomed[q.key]);
     });
   }
@@ -7286,7 +8011,7 @@
    * the board moves as a unit: the counts on every card come from one sweep, so rebuilding
    * them one at a time would be four DOM writes where the data arrived as one.
    *
-   * `waitingOn` is drawn only when it is there. It is the EpicAdvocate's sentence to write
+   * `waitingOn` is drawn only when it is there. It is the EffortAdvocate's sentence to write
    * (bc-rfnr.3) and is null until that lands — a placeholder saying "nothing" would be a
    * claim, where an absent line is honestly nothing yet.
    *
@@ -7846,6 +8571,9 @@
         }
         <div class="section-label">The plan</div>
         ${p0AdvPlanHtml(c, detail)}
+        <button type="button" class="p0-adv-planview" data-act="plan-view" data-ws="${esc(c.workspace)}" data-bead="${esc(
+          c.id
+        )}">📋 The whole plan — stages, prompts, pull requests</button>
         <div class="section-label">Its own sessions</div>
         <div class="p0-adv-haps">${p0SessionRowsHtml(ws, c.id, { session: s.live }, arc).join('')}</div>
         <div class="section-label">What ran on each child</div>
@@ -8043,9 +8771,14 @@
    */
   function epicsEmptyHtml() {
     const where = state.workspace !== 'all' ? state.workspace : state.space !== 'all' ? state.space : '';
-    return `<div class="empty"><strong>No efforts started</strong>Nothing of yours is started${
+    // bc-7brj4: the copy used to say "＋ above", but ＋ moved into the view bar (New, at
+    // the bottom of a phone and down the left rail on a desk), so there was nothing above
+    // to find. The state's way out is a button in the state itself now, opening the same
+    // picker ＋ does, so the sentence never has to say where on the screen anything is.
+    return `<div class="empty"><strong>No efforts started</strong>None of your efforts${
       where ? ` in ${esc(where)}` : ''
-    }. ＋ above picks one of your own efforts and starts it.</div>`;
+    } is started yet. Start one and it shows up here with its sessions and progress.
+      <button type="button" class="empty-act" data-act="work-start">Start an effort</button></div>`;
   }
 
   function p0SectionHtml() {
@@ -8096,77 +8829,194 @@
   }
 
   /**
-   * The waiting questions, under a heading for the effort each belongs to. bc-yjekg.
+   * The waiting questions, split by the effort each belongs to. bc-yjekg, bc-dbecx.
    *
    * A card says what it is asking and not what it is for, so a flat list of a hundred
    * reads as a hundred unrelated things. `rootboard.epics` (see `rowEpics` in
    * lib/server.js) names the top of the tree each row hangs from, for every row and
-   * whoever owns the epic; this draws one heading per epic and the cards beneath it.
+   * whoever owns the epic; this makes one section per epic, for `railChunks` to draw.
    *
-   * **The order is still the server's.** Groups come in the order of their first card,
-   * and the server sends cards by priority then age — so the epic holding the most urgent
-   * question is the first heading, and within a group nothing moves.
-   *
-   * Headings are chunks of their own (`@epic:` keys, beside the other `@` panes) rather
-   * than wrappers round the cards, so the reconciler still keys and keeps each card. A
-   * folded group draws its heading alone — except a card that is open, which is a
-   * full-screen sheet built out of its row and must have one. With no epic known for any
-   * row (an older server, or a tracker with no epics in it) this is the flat list it was.
+   * **The order is still the server's.** Sections come in the order of their first card,
+   * and the server sends cards by priority then age — so the effort holding the most
+   * urgent question is the first on the rail, and within one nothing moves. "No effort"
+   * is last whatever its first card's priority: it is the remainder, not an effort. With
+   * no epic known for any row (an older server, a tracker with no epics) it is one section.
    */
-  function epicChunks(rows) {
+  const UNHOMED_SECTION = 'Unhomed questions';
+
+  function epicSections(rows) {
     const epics = state.rootboard?.epics || {};
-    if (!rows.some((q) => epics[q.key])) return rows.map((q) => ({ key: q.key, html: cardHtml(q) }));
+    const known = rows.some((q) => epics[q.key]);
     const groups = new Map();
     for (const q of rows) {
       const e = epics[q.key];
       const id = e ? `${e.workspace}/${e.id}` : 'none';
-      if (!groups.has(id)) groups.set(id, { id, epic: e || null, rows: [] });
+      if (!groups.has(id)) {
+        groups.set(id, {
+          id,
+          epic: e || null,
+          // bc-or3e3: a question no effort holds is a defect to fix, not a remainder, so
+          // it says so — `rowEpics` already tried its parent tree and its own links.
+          label: e ? e.title : known ? UNHOMED_SECTION : 'Questions',
+          rows: [],
+          draw: cardHtml,
+        });
+      }
       groups.get(id).rows.push(q);
     }
-    // "No epic" last, whatever its first card's priority: it is the remainder, not an effort.
-    const order = [...groups.values()].sort((a, b) => (a.id === 'none') - (b.id === 'none'));
-    const out = [{ key: '@epic-bar', html: epicBarHtml(order.map((g) => g.id)) }];
-    for (const g of order) {
-      const folded = state.epicFolds.has(g.id);
-      out.push({ key: `@epic:${g.id}`, html: epicHeadHtml(g, folded) });
-      for (const q of g.rows) if (!folded || state.open.has(q.key)) out.push({ key: q.key, html: cardHtml(q) });
-    }
-    return out;
+    return [...groups.values()].sort((a, b) => (a.id === 'none') - (b.id === 'none'));
   }
 
-  function epicHeadHtml(g, folded) {
-    const e = g.epic;
-    const n = g.rows.length;
+  /**
+   * The Inbox as an inner rail of sections on the left and one section's rows beside it.
+   * bc-dbecx — Adam: "instead of one long list, show a second, inner side bar on the left
+   * showing the list of the efforts, and then let's just show one effort and its
+   * questions at a time".
+   *
+   * **Which section shows.** The one holding an open card first: a card is opened from
+   * places other than this list (a deep link, the monitor, the next-question chain), and
+   * its sheet is built out of its row, so the row has to be drawn. Then the one picked on
+   * the rail (`state.inboxSection`, remembered). Then the first — so a picked effort that
+   * has since been answered out of the list drops you on the next one rather than on
+   * nothing.
+   *
+   * **Chunks, not a wrapper.** The rail, the heading and each row are chunks of their own
+   * (`@rail`, `@section`, then the rows' own keys), so the reconciler still keys and keeps
+   * each card — a half-typed answer survives a poll exactly as it did in the flat list.
+   * The two columns are CSS grid on `#list` (`.list:has(> .inbox-rail)`), and the rail
+   * spans every row beside it, which is why it carries the count of them.
+   *
+   * With one section or none there is nothing to choose between, and it is the flat list.
+   */
+  /**
+   * The held cards when the rest of the list is empty — bc-ip8t0.7. The rail is drawn only
+   * over a list with something in it, so on a quiet Inbox the cards follow the empty
+   * notice (which carries the door row, the way to /endorse) on their own.
+   */
+  const heldChunksAlone = (view) =>
+    view === 'home' ? heldRows().map((q) => ({ key: q.key, html: heldCardHtml(q) })) : [];
+
+  function railChunks(sections) {
+    if (!sections.length) return [];
+    if (sections.length === 1 && sections[0].chunks) return sections[0].chunks();
+    if (sections.length === 1) return sections[0].rows.map((q) => ({ key: q.key, html: sections[0].draw(q) }));
+    const holdsOpen = sections.find((s) => s.rows.some((q) => state.open.has(q.key)));
+    const cur = holdsOpen || sections.find((s) => s.id === state.inboxSection) || sections[0];
+    // The sweep (bc-ip8t0.8) draws its own chunks — grouped, with a bar per group — and
+    // carries its head among them, so it has no `sectionHeadHtml` of its own.
+    if (cur.chunks) {
+      const own = cur.chunks();
+      return [{ key: '@rail', html: railHtml(sections, cur.id, own.length) }, ...own];
+    }
+    const rows = cur.rows.map((q) => ({ key: q.key, html: cur.draw(q) }));
+    return [
+      { key: '@rail', html: railHtml(sections, cur.id, rows.length + 1) },
+      { key: '@section', html: sectionHeadHtml(cur) },
+      ...rows,
+    ];
+  }
+
+  /* ------------------------------------------------------------- the Today band
+
+     bc-ip8t0.6. Urgency used to be a sort order and nothing more, and with 42% of the
+     inbox at P0 or P1 the order had stopped saying where to look. The daemon now marks
+     each question with why it is today's, or with nothing (`today` off lib/today.js);
+     this draws the marked ones as a short band above everything else and labels the rest
+     as ambient. The band holds only those three reasons, so it stays short by
+     construction rather than by a cap that would hide a P0. */
+
+  /** Why a row is in the band, in the words the band's heading uses. */
+  const TODAY_WORDS = { p0: 'P0', merge: 'to merge', blocking: 'holding up work' };
+  const TODAY_ORDER = ['p0', 'merge', 'blocking'];
+
+  /** The band's rows: marked by the daemon, not a plan card (it has its own section). */
+  function todayRows(beads) {
+    const rank = (q) => TODAY_ORDER.indexOf(q.today);
+    return beads
+      .filter((q) => TODAY_ORDER.includes(q.today) && !q.planWaiting)
+      .map((q, i) => [q, i])
+      .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1])
+      .map(([q]) => q);
+  }
+
+  /**
+   * The band's chunks: its heading, its cards, and — only when there is anything below —
+   * the line that says the rest can wait. No band at all when nothing is today's; a
+   * heading reading "nothing urgent" over a list would be one more thing to read.
+   */
+  function todayChunks(rows, more) {
+    if (!rows.length) return [];
+    const counts = TODAY_ORDER.map((r) => [r, rows.filter((q) => q.today === r).length]).filter(([, n]) => n);
+    const said = counts.map(([r, n]) => `<span class="today-why today-${r}">${n} ${esc(TODAY_WORDS[r])}</span>`).join('');
+    return [
+      {
+        key: '@today',
+        html: `<header class="today-head">
+        <h2 class="today-title">Today</h2>
+        <span class="today-meta">${said}</span>
+      </header>`,
+      },
+      ...rows.map((q) => ({ key: q.key, html: cardHtml(q) })),
+      ...(more
+        ? [
+            {
+              key: '@ambient',
+              html: `<div class="ambient-head" role="separator"><span>Everything else</span><span class="ambient-note">ambient — none of it is today's</span></div>`,
+            },
+          ]
+        : []),
+    ];
+  }
+
+  function railHtml(sections, cur, span) {
+    const item = (s) => {
+      const on = s.id === cur;
+      const where = s.epic ? `<span class="rail-where">${esc(s.epic.workspace)} · ${esc(s.epic.id)}</span>` : '';
+      return `<button type="button" class="rail-item${on ? ' on' : ''}${s.epic ? '' : ' plain'}" data-act="inbox-section"
+        data-section="${esc(s.id)}"${on ? ' aria-current="true"' : ''}>
+        <span class="rail-label">${esc(s.label)}</span>${where}
+        <span class="rail-n">${s.rows.length}</span>
+      </button>`;
+    };
+    const efforts = sections.filter((s) => !s.id.startsWith('@'));
+    const rest = sections.filter((s) => s.id.startsWith('@'));
+    // Counts real efforts only: "Unhomed questions" is on the list, but it is not one.
+    const n = efforts.filter((s) => s.epic).length || efforts.length;
+    return `<nav class="inbox-rail" aria-label="Inbox sections" style="grid-row: span ${span}">
+      <div class="rail-in">
+        ${
+          efforts.length
+            ? `<div class="rail-head">${n} ${n === 1 ? 'effort' : 'efforts'}</div>${efforts
+                .map(item)
+                .join('')}`
+            : ''
+        }
+        ${rest.length ? `<div class="rail-head">Everything else</div>${rest.map(item).join('')}` : ''}
+      </div>
+    </nav>`;
+  }
+
+  /** The heading over the one section showing: which effort, where it lives, how many. */
+  function sectionHeadHtml(s) {
+    const e = s.epic;
     const prio = Number.isFinite(Number(e?.priority)) && e?.priority !== null ? Number(e.priority) : null;
     const pills = e
       ? `<span class="pill">${esc(e.workspace)}</span>
         <a class="pill id" href="${esc(graphUrl({ workspace: e.workspace, id: e.id }))}">${esc(e.id)}</a>
         ${prio !== null ? `<span class="pill p${prio}">P${prio}</span>` : ''}`
       : '';
-    // The pills beside the button rather than in it: the id is a link into the graph
-    // drawer, and a link inside a button is a tap that does two things.
-    return `<section class="epic-group${folded ? ' folded' : ''}">
-      <button class="epic-fold" data-act="epic-fold" data-epic="${esc(g.id)}" aria-expanded="${!folded}">
-        <span class="epic-caret" aria-hidden="true">${folded ? '▸' : '▾'}</span>
-        <span class="epic-title">${esc(e ? e.title : 'No effort')}</span>
-      </button>
-      <span class="epic-meta">${pills}<span class="epic-n">${n} waiting</span></span>
-    </section>`;
-  }
-
-  /**
-   * The line above the groups: how many efforts, and one tap to fold or open them all.
-   * Folding everything is what turns the list into the big picture — every effort with
-   * its count, on one screen — and unfolding one from there is how you get to work.
-   */
-  function epicBarHtml(ids) {
-    const allFolded = ids.every((id) => state.epicFolds.has(id));
-    return `<div class="epic-bar">
-      <span>${ids.length} ${ids.length === 1 ? 'effort' : 'efforts'}</span>
-      <button class="link" data-act="epic-fold-all" data-fold="${allFolded ? '0' : '1'}">${
-        allFolded ? 'Unfold all' : 'Fold all'
-      }</button>
-    </div>`;
+    const unhomed =
+      s.id === 'none' && s.label === UNHOMED_SECTION
+        ? `<p class="section-note">No effort holds these — filed with no parent, and nothing they link to settles one. Adopt each under the effort it is for.</p>`
+        : s.id === '@held'
+          ? `<p class="section-note">Nothing may work these until you endorse them. One at a time here; <a href="/endorse">/endorse</a> has group-select and Endorse all.</p>`
+          : '';
+    return `<header class="section-head">
+      <h2 class="section-title">${esc(s.label)}</h2>
+      <span class="section-meta">${pills}<span class="section-n">${s.rows.length} ${
+        s.epic || s.id === 'none' ? 'waiting' : s.rows.length === 1 ? 'item' : 'items'
+      }</span></span>${unhomed}
+    </header>`;
   }
 
   function render(force = false) {
@@ -8214,6 +9064,7 @@
       ...boardRows.filter((row) => !foldedIntoDelivery.has(row.key)),
       ...chatRows(),
       ...jiraRows(),
+      ...planRows(),
     ];
     const inSpace = state.space === 'all' ? rows : rows.filter((q) => spaceOf(q) === state.space);
     const inRepo =
@@ -8308,6 +9159,7 @@
     // there is no state in which the row sum is the honest answer for it. Home takes the
     // sum, and takes it from `survey`, which derives it rather than being handed it.
     const surveyed = surveyKinds(forPills, cards);
+    publishSpaceCounts(rows);
     /*
       An open card outranks the kind filter, and since bc-fwp2c it has to.
 
@@ -8407,12 +9259,15 @@
       const chats = forPills
         .filter((q) => q.session)
         .sort((a, b) => String(b.session.updatedAt).localeCompare(String(a.session.updatedAt)));
-      if (chats.length) {
-        chunks.push({
-          key: '@work-chats',
-          html: `<h2 class="p0-kind work-chats">Chats <span class="p0-kind-n">${chats.length}</span></h2>`,
-        });
-        for (const q of chats) chunks.push({ key: q.key, html: chatRowHtml(q) });
+      // Drawn with none too: the view bar's 💬 Chat scrolls to this heading, and with no
+      // heading to land on the tap did nothing at all (bc-j0lki).
+      chunks.push({
+        key: '@work-chats',
+        html: `<h2 class="p0-kind work-chats">Chats <span class="p0-kind-n">${chats.length}</span></h2>`,
+      });
+      for (const q of chats) chunks.push({ key: q.key, html: chatRowHtml(q) });
+      if (!chats.length) {
+        chunks.push({ key: '@work-chats-none', html: '<div class="empty">No chats yet — ＋ New starts one.</div>' });
       }
     }
     const missed = troubleHtml();
@@ -8456,6 +9311,7 @@
       if (!roots && !stage) chunks.push({ key: '@empty', html: epicsEmptyHtml() });
     } else if (!rows.length) {
       chunks.push({ key: '@empty', html: emptyHtml() });
+      for (const c of heldChunksAlone(view)) chunks.push(c);
     } else if (!visible.length) {
       const where = state.workspace !== 'all' ? state.workspace : state.space !== 'all' ? state.space : '';
       // Which of the two filters emptied it. The kind filter is the lit pill above, so an
@@ -8468,6 +9324,10 @@
           beadPicked() ? beadNudge() : kinded ? kindNudge() : widenNudge()
         }${boardTrouble()}</div>`,
       });
+      // The door row is held back above while the list is empty; here the cards need it.
+      const door = heldDoorHtml();
+      if (door && heldRows().length) chunks.push({ key: '@held', html: door });
+      for (const c of heldChunksAlone(view)) chunks.push(c);
     } else {
       // Anything you've already replied to sinks to the bottom. It is not waiting on
       // you any more — an agent has it — so it must not sit between you and the
@@ -8488,7 +9348,10 @@
       // either and no pane key can, so a reconcile cannot mistake one for another. Which
       // is what lets a row be left alone on every poll where its own HTML did not change
       // — the spark starting or a count moving is the whole of what rebuilds a chat row.
-      const beads = byChosenOrder(visible.filter((q) => !q.pr && !q.session && !q.jira));
+      const beads = byChosenOrder(visible.filter((q) => !q.pr && !q.session && !q.jira)).filter((q) => !q.planWaiting);
+      // Plans waiting for you (bc-ar647.3), first: one tap there answers what would
+      // otherwise be a question per bead in the endorsement queue.
+      const plans = visible.filter((q) => q.planWaiting);
       const prs = visible
         .filter((q) => q.pr)
         .sort(
@@ -8508,13 +9371,36 @@
       const tickets = visible
         .filter((q) => q.jira)
         .sort((a, b) => String(b.jira.updated || '').localeCompare(String(a.jira.updated || '')));
-      const waiting = beads.filter((q) => !q.awaitingAgent);
-      const replied = beads.filter((q) => q.awaitingAgent);
-      for (const c of epicChunks(waiting)) chunks.push(c);
-      for (const q of prs) chunks.push({ key: q.key, html: prCardHtml(q) });
-      for (const q of chats) chunks.push({ key: q.key, html: chatRowHtml(q) });
-      for (const q of tickets) chunks.push({ key: q.key, html: jiraRowHtml(q) });
-      for (const q of replied) chunks.push({ key: q.key, html: cardHtml(q) });
+      // The Today band (bc-ip8t0.6): the rows the daemon marked `today` — a P0, a merge
+      // card, a question live work is parked behind (lib/today.js says why those three
+      // and no others). Lifted out of the sections rather than copied, so every card is
+      // drawn once and opens in place; whatever is left below is ambient and says so.
+      const today = todayRows(beads);
+      const todayKeys = new Set(today.map((q) => q.key));
+      for (const c of todayChunks(today, beads.length > today.length || prs.length + chats.length + tickets.length > 0))
+        chunks.push(c);
+      const ambient = beads.filter((q) => !todayKeys.has(q.key));
+      const waiting = ambient.filter((q) => !q.awaitingAgent);
+      const replied = ambient.filter((q) => q.awaitingAgent);
+      // One section at a time, picked on the inner rail (bc-dbecx): each effort's waiting
+      // questions, then the rows no effort holds, each kind its own entry.
+      const sections = [
+        { id: '@plans', label: 'Plans waiting for you', rows: plans, draw: planCardHtml },
+        // Held beads (bc-ip8t0.7), beside the plans because it is the same decision.
+        // Unnarrowed Inbox only, like the door row above: a Kind narrowing is a list of
+        // one kind, and these are drawn off `/api/unendorsed`, not off that list.
+        { id: '@held', label: 'Held for you', rows: view === 'home' ? heldRows() : [], draw: heldCardHtml },
+        ...epicSections(waiting),
+        { id: '@pr', label: 'Pull requests', rows: prs, draw: prCardHtml },
+        { id: '@chat', label: 'Chats', rows: chats, draw: chatRowHtml },
+        { id: '@jira', label: 'Tickets', rows: tickets, draw: jiraRowHtml },
+        { id: '@replied', label: 'Replied — with an agent', rows: replied, draw: cardHtml },
+        // The sweep (bc-ip8t0.8): every question older than the age picked in its head,
+        // grouped by the answers they offer. A view over rows the sections above already
+        // hold, so it adds nothing to any count — it is the same cards, sorted for ending.
+        ...sweepSection(beads),
+      ].filter((s) => s.rows.length || s.keep);
+      for (const c of railChunks(sections)) chunks.push(c);
     }
     // Outside the branch above, and that is on purpose: an inbox with nothing waiting in
     // it can still hold a ticket you cancelled last week and want back, and a fold that
@@ -8756,36 +9642,130 @@
    * no longer waits for the write. It puts a job on this and returns, so the list,
    * the composer and the next card are live again in the same frame.
    *
-   * Nothing draws it. The queue needs no chrome of its own because the flight already
-   * is that chrome: an answer whose write is still out is a bead visibly held at the
-   * mark being pulled in, and three of them queued is three beads in three lanes.
-   * A counter in the top bar would say the same thing again, in a bar that has no
-   * room for it.
+   * The flight is most of its chrome: an answer whose write is still out is a bead
+   * visibly held at the mark being pulled in, and three of them queued is three beads
+   * in three lanes. What the flight cannot say is anything after a reload — so the
+   * band above the list (`#owed`, `drawOwed` below) says how many are still owed once
+   * one has been waiting long enough to be worth a word, and at once for any carried
+   * over from a page that closed before the daemon answered (bc-ip8t0.11).
+   *
+   * **Every write is kept on the phone until the daemon answers it.** `add` is given
+   * the route and body as a record, which the queue writes to localStorage on the tap
+   * and drops when the write settles. Created paused: whatever a previous page left
+   * is put back on the queue now, so its cards stay out of the list, and sent once
+   * the first load proves the daemon will have it (`load()` calls `resume`). Each
+   * write carries a nonce the daemon remembers (lib/submitonce.js), so a replay of an
+   * answer that did land before the tab died is answered from the first copy and
+   * written nowhere.
    *
    * A page that dropped the file still answers questions — the fallback runs the job
    * immediately instead of queueing it, which is the behaviour of every build before
    * this one minus the serialisation. Same bargain as absorb.js and dictate.js: a
    * missing script degrades the flourish, never the function.
    */
-  const submits = window.beadcause?.submitQueue?.create() || {
+  const owedEl = $('#owed');
+  let owedTimer = null;
+  /** How long a write may be out before the band bothers to mention it. */
+  const OWED_QUIET_MS = 1500;
+  function drawOwed(items) {
+    if (!owedEl) return;
+    clearTimeout(owedTimer);
+    if (!items.length) {
+      owedEl.hidden = true;
+      owedEl.textContent = '';
+      return;
+    }
+    const n = items.length;
+    const what = `${n} ${n === 1 ? 'answer' : 'answers'}`;
+    const kept = items.some((i) => i.replay);
+    owedEl.textContent = kept
+      ? `${what} from before the page closed — sending now`
+      : `${what} still sending — kept on this phone until the server has ${n === 1 ? 'it' : 'them'}`;
+    // A write that lands in half a second is the flight's to show, not this band's.
+    if (kept || !owedEl.hidden) owedEl.hidden = false;
+    else owedTimer = setTimeout(() => (owedEl.hidden = !submits.size()), OWED_QUIET_MS);
+  }
+
+  const submits = window.beadcause?.submitQueue?.create({ onChange: drawOwed, paused: true }) || {
     add: (_key, run) => {
       run().catch(() => {});
       return null;
     },
+    restore: () => [],
+    resume: () => {},
     size: () => 0,
     sending: () => false,
     has: () => false,
   };
 
+  /** The header that makes one write once, however many times it is sent. */
+  const onceHeaders = (once) => (once ? { 'x-beadcause-once': once } : {});
+
+  /**
+   * Send one write a previous page accepted and never heard back about.
+   *
+   * There is no card state to restore and no flight to land: that page is gone. What
+   * is left is the record — route, body, which bead, which kind of write — and the two
+   * things this page owes the reader about it: that it went (a toast, and the card
+   * staying off the list), or that it did not (a red toast, and the card back on the
+   * list with whatever draft was in its box, since the draft is cleared only on
+   * success). `replayed` is the daemon saying the first copy had already landed.
+   */
+  const replayRun = (r) => async (once) => {
+    try {
+      const res = await api(r.path, { method: 'POST', headers: onceHeaders(once), body: JSON.stringify(r.body) });
+      state.inFlight.delete(r.key);
+      if (r.kind === 'comment') {
+        const q = byKey(r.key);
+        if (q) q.awaitingAgent = true;
+      } else {
+        state.questions = state.questions.filter((x) => x.key !== r.key);
+        state.requests = (state.requests || []).filter((x) => x.key !== r.key);
+        state.open.delete(r.key);
+        window.BeadcauseNative?.answered?.(r.key);
+      }
+      clearDraft(r.key);
+      const said = r.kind === 'dismiss' ? `${r.id} set aside` : r.kind === 'comment' ? `Comment added on ${r.id}` : `Answered ${r.id}`;
+      toast(res?.replayed ? `${said} — it had gone before the page closed` : `${said} — sent after the page reopened`);
+      render(true);
+    } catch (err) {
+      // No status is no answer — offline, or the daemon down — and a 401 is a sign-in
+      // to redo. Neither is the daemon refusing the write, so the copy stays on the
+      // phone for the next load and the card stays out of the list until then.
+      if (!err.status || err.status === 401) {
+        toast(`${r.id}: kept on this phone — it will be sent when the page next reaches the server`, true);
+        throw Object.assign(new Error('not reached'), { keep: true });
+      }
+      state.inFlight.delete(r.key);
+      toast(`${r.id}: the answer kept from before the page closed was not written — ${err.message || 'refused'}`, true);
+      // The card was held off the list while this was owed. Ask again rather than
+      // guess, so it comes back exactly as the tracker has it, draft and all.
+      load();
+    }
+  };
+
+  // And if no load ever succeeds — a warm boot onto a daemon that is down — the queue
+  // still opens on its own, so an answer tapped on a cached card is not held for good.
+  setTimeout(() => submits.resume(), 10000);
+  try {
+    for (const r of submits.restore(replayRun)) {
+      // Out of the list while owed, the same as a card answered on this page: drawing
+      // it would invite answering it twice.
+      if (r.kind !== 'comment') state.inFlight.add(r.key);
+    }
+  } catch {
+    // Storage that misbehaves in some way the queue did not anticipate costs the
+    // replay, never the page.
+  }
+
   /**
    * Do not let the tab close over a write that has not gone.
    *
-   * The queue lives in this page and nowhere else: a phone backgrounded and reaped
-   * mid-drain takes every answer still on it, and the acceptance for this whole
-   * change is that none is lost. The browser will not show our words — it has said
-   * for years that it will not — so this is the generic "leave site?" sheet, which is
-   * the entire vocabulary available. It is asked for only while something is
-   * genuinely owed, because a page that always asks is a page nobody reads.
+   * Kept beside the stored copy rather than replaced by it: on a desktop browser this
+   * still fires, and a write that goes now is better than one that goes next time the
+   * page is opened. On a phone the browser reaping a backgrounded tab skips it, which
+   * is the case the stored copy covers. The browser will not show our words, so this
+   * is the generic "leave site?" sheet, asked only while something is genuinely owed.
    */
   window.addEventListener('beforeunload', (ev) => {
     if (!submits.size()) return;
@@ -8931,40 +9911,41 @@
     // it, which may be several answers later — so nothing in here may assume the card
     // it is about is still the one on screen, and every path out of it ends by saying
     // so on the row rather than only in a toast that has long since gone.
-    const job = async () => {
+    // What the write is, worked out on the tap and kept: it is what goes on the wire,
+    // and it is also what the phone holds onto (public/submitqueue.js) so that a tab
+    // reaped before the daemon answers sends the same write again on the next load.
+    const route = dismiss ? '/api/dismiss' : close ? '/api/respond' : '/api/comment';
+    const payload =
+      dismiss
+        ? // Whatever was in the box, if anything. Sent as `reason` rather than as
+          // `response` so it can never be mistaken for an answer by a route that
+          // reads markers out of one — a dismissal must not merge a pull request.
+          { workspace: q.workspace, id: q.id, reason: text }
+        : close
+        ? {
+            workspace: q.workspace,
+            id: q.id,
+            response: text,
+            // Explicit, rather than leaving the server to read the numbers back
+            // out of the sentence: the text is for you, the array is for it.
+            ...(create ? { create } : {}),
+            // Which button was pressed, for the one thing the sentence cannot
+            // say: whether this answer commissions work rather than settling it.
+            // Sent as the id and read back off the bead server-side — the card
+            // in front of you may be a poll old, and only the bead knows.
+            ...(option ? { option } : {}),
+            // And your rewrites, keyed by the same numbers. The server puts each
+            // one back through the parser's own normaliser before anything is
+            // created, so a priority you typed into the wrong box is clamped
+            // there rather than failing at `bd create` with half the proposal filed.
+            ...(edits ? { edits } : {}),
+          }
+        : // Which agent picks this up. Absent or unknown resolves to the
+          // default server-side, so an old phone still gets an answer.
+          { workspace: q.workspace, id: q.id, text, agent: state.agent || undefined };
+    const job = async (once) => {
       try {
-        const res = await api(dismiss ? '/api/dismiss' : close ? '/api/respond' : '/api/comment', {
-          method: 'POST',
-          body: JSON.stringify(
-            dismiss
-              ? // Whatever was in the box, if anything. Sent as `reason` rather than as
-                // `response` so it can never be mistaken for an answer by a route that
-                // reads markers out of one — a dismissal must not merge a pull request.
-                { workspace: q.workspace, id: q.id, reason: text }
-              : close
-              ? {
-                  workspace: q.workspace,
-                  id: q.id,
-                  response: text,
-                  // Explicit, rather than leaving the server to read the numbers back
-                  // out of the sentence: the text is for you, the array is for it.
-                  ...(create ? { create } : {}),
-                  // Which button was pressed, for the one thing the sentence cannot
-                  // say: whether this answer commissions work rather than settling it.
-                  // Sent as the id and read back off the bead server-side — the card
-                  // in front of you may be a poll old, and only the bead knows.
-                  ...(option ? { option } : {}),
-                  // And your rewrites, keyed by the same numbers. The server puts each
-                  // one back through the parser's own normaliser before anything is
-                  // created, so a priority you typed into the wrong box is clamped
-                  // there rather than failing at `bd create` with half the proposal filed.
-                  ...(edits ? { edits } : {}),
-                }
-              : // Which agent picks this up. Absent or unknown resolves to the
-                // default server-side, so an old phone still gets an answer.
-                { workspace: q.workspace, id: q.id, text, agent: state.agent || undefined }
-          ),
-        });
+        const res = await api(route, { method: 'POST', headers: onceHeaders(once), body: JSON.stringify(payload) });
         clearDraft(key);
         if (close) {
           // The card left the list on the tap; this is only the belt to that braces —
@@ -9096,7 +10077,7 @@
         showNote(key);
       }
     };
-    submits.add(key, job);
+    submits.add(key, job, { path: route, body: payload, kind: dismiss ? 'dismiss' : close ? 'answer' : 'comment', id: q.id });
   }
 
   /**
@@ -9198,6 +10179,197 @@
     if (!bad.length) say(`Set aside ${done} — each comes back when what it is waiting on clears.`);
     else if (!done) say(`None went through. ${bad[0].id}: ${bad[0].error}`, true);
     else say(`Set aside ${done}. ${bad.length} did not — ${bad[0].id}: ${bad[0].error}`, true);
+  }
+
+  /* ------------------------------------------------------------- the sweep
+
+     bc-ip8t0.8. What the sweep *is* — which rows, how they group, how they draw — is
+     public/inboxsweep.js; this is the half that owns state and writes. */
+
+  const sweepMod = () => window.beadcause?.inboxSweep || null;
+
+  /**
+   * The sweep as a rail section, or nothing. Kept on the rail while it is the section
+   * you are on even when the age you just picked leaves it empty — otherwise picking
+   * `90d` would take the age chips away with the rows, and there would be no way back
+   * to `7d` but another section and a hunt.
+   */
+  function sweepSection(beads) {
+    const m = sweepMod();
+    if (!m) return [];
+    const days = m.age();
+    const rows = m.stale(beads, days);
+    const keys = new Set(rows.map((q) => q.key));
+    for (const k of [...state.sweepTicked]) if (!keys.has(k)) state.sweepTicked.delete(k);
+    const here = state.inboxSection === '@sweep';
+    if (!rows.length && !here) return [];
+    return [
+      {
+        id: '@sweep',
+        label: `Sweep · over ${days}d`,
+        rows,
+        keep: here && beads.some(m.sweepable),
+        chunks: () => m.chunks(rows, { days, ticked: state.sweepTicked, panel: state.sweepPanel, said: state.sweepSaid }),
+      },
+    ];
+  }
+
+  /** The rows the sweep is drawing right now, for resolving a tap's target. */
+  function sweepRows() {
+    const m = sweepMod();
+    return m ? m.stale(state.questions || []) : [];
+  }
+
+  /**
+   * End every card in `rows` the same way — one request per bead, serial, reported as it
+   * goes. `asideTicked`'s shape, for its reasons: one route per write rather than a plural
+   * one, a row that leaves before its write and comes back carrying the refusal, and a
+   * failure that does not stop the nine behind it.
+   *
+   * `how` is `{ route, body(q), verb }`: what to post for each card and the past tense
+   * the head says when it is done.
+   */
+  async function sweepRun(rows, how) {
+    if (!rows.length || state.sweepBusy) return;
+    state.sweepBusy = true;
+    state.sweepPanel = null;
+    const total = rows.length;
+    let done = 0;
+    const bad = [];
+    const say = (text, isBad = false) => {
+      state.sweepSaid = { text, bad: isBad };
+      render(true);
+    };
+    say(`${how.doing} 0 of ${total}…`);
+    for (const q of rows) {
+      const key = q.key;
+      const at = state.questions.indexOf(q);
+      state.inFlight.add(key);
+      q.failed = null;
+      if (at >= 0) state.questions.splice(at, 1);
+      state.sweepTicked.delete(key);
+      state.ticked.delete(key);
+      state.open.delete(key);
+      say(`${how.doing} ${done} of ${total}…`);
+      try {
+        await api(how.route, { method: 'POST', body: JSON.stringify(how.body(q)) });
+        done += 1;
+        window.BeadcauseNative?.answered?.(key);
+      } catch (err) {
+        const reason = err.message || 'the write did not go through';
+        bad.push({ id: q.id, error: reason });
+        q.failed = { reason, from: 'sweep', landed: null, unsure: false };
+        if (at >= 0 && !state.questions.includes(q)) state.questions.splice(Math.min(at, state.questions.length), 0, q);
+        state.sweepTicked.add(key);
+      } finally {
+        state.inFlight.delete(key);
+      }
+    }
+    state.sweepBusy = false;
+    if (!bad.length) say(`${how.verb} ${done}.`);
+    else if (!done) say(`None went through. ${bad[0].id}: ${bad[0].error}`, true);
+    else say(`${how.verb} ${done}. ${bad.length} did not — ${bad[0].id}: ${bad[0].error}`, true);
+  }
+
+  /** The three endings, as `sweepRun` takes them. */
+  const sweepAnswer = (optionId) => ({
+    route: '/api/respond',
+    doing: 'Answering',
+    verb: 'Answered',
+    body: (q) => {
+      const o = (q.decision?.options || []).find((x) => x.id === optionId);
+      return { workspace: q.workspace, id: q.id, response: o?.response || o?.label || optionId, option: optionId };
+    },
+  });
+  const sweepDefer = (until) => ({
+    route: '/api/dismiss',
+    doing: 'Deferring',
+    verb: `Deferred to ${until}:`,
+    body: (q) => ({ workspace: q.workspace, id: q.id, reason: '', until }),
+  });
+  const sweepClose = (reason) => ({
+    route: '/api/sweep',
+    doing: 'Closing',
+    verb: 'Closed',
+    body: (q) => ({ workspace: q.workspace, id: q.id, action: 'close', reason }),
+  });
+  const sweepShape = () => ({
+    route: '/api/sweep',
+    doing: 'Sending back',
+    verb: 'Sent back for shaping:',
+    body: (q) => ({ workspace: q.workspace, id: q.id, action: 'shape' }),
+  });
+
+  /**
+   * One tap on the sweep. Returns true when it was the sweep's, so the list's click
+   * handler can stop there.
+   */
+  async function sweepTap(act, btn) {
+    const m = sweepMod();
+    if (!m || !act.startsWith('sw-')) return false;
+    const target = btn.dataset.target || '';
+    const targets = () => m.resolve(target, sweepRows(), state.sweepTicked);
+    if (act === 'sw-age') {
+      m.setAge(btn.dataset.days);
+      state.sweepPanel = null;
+      state.sweepSaid = null;
+      render(true);
+    } else if (act === 'sw-tick') {
+      const k = btn.dataset.key;
+      if (state.sweepTicked.has(k)) state.sweepTicked.delete(k);
+      else state.sweepTicked.add(k);
+      if (state.sweepPanel?.target?.startsWith('g:')) state.sweepPanel = null;
+      state.sweepSaid = null;
+      render(true);
+    } else if (act === 'sw-tick-group') {
+      const g = m.groups(sweepRows()).find((x) => x.id === btn.dataset.group);
+      if (g) {
+        const all = g.rows.every((q) => state.sweepTicked.has(q.key));
+        for (const q of g.rows) {
+          if (all) state.sweepTicked.delete(q.key);
+          else state.sweepTicked.add(q.key);
+        }
+      }
+      state.sweepSaid = null;
+      render(true);
+    } else if (act === 'sw-open') {
+      // The title opens the card in its own section, where the full answer box is.
+      const k = btn.dataset.key;
+      if (byKey(k)) {
+        state.inboxSection = '';
+        await expand(k);
+      }
+    } else if (act === 'sw-defer' || act === 'sw-close') {
+      const kind = act === 'sw-defer' ? 'defer' : 'close';
+      const same = state.sweepPanel?.kind === kind && state.sweepPanel?.target === target;
+      state.sweepPanel = same ? null : { kind, target };
+      render(true);
+    } else if (act === 'sw-answer') {
+      await sweepRun(targets(), sweepAnswer(btn.dataset.option));
+    } else if (act === 'sw-defer-to') {
+      await sweepRun(targets(), sweepDefer(btn.dataset.until));
+    } else if (act === 'sw-close-why') {
+      await sweepRun(targets(), sweepClose(btn.dataset.reason));
+    } else if (act === 'sw-close-typed') {
+      const box = btn.closest('.sweep-panel')?.querySelector('[data-role="sw-why"]');
+      const why = (box?.value || '').trim();
+      if (!why) {
+        box?.focus();
+        return true;
+      }
+      await sweepRun(targets(), sweepClose(why));
+    } else if (act === 'sw-shape') {
+      await sweepRun(targets(), sweepShape());
+    }
+    return true;
+  }
+
+  /** A date picked in a *Defer* panel is the second tap — it defers on the pick. */
+  async function sweepDatePicked(input) {
+    const m = sweepMod();
+    const until = String(input.value || '');
+    if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(until)) return;
+    await sweepRun(m.resolve(input.dataset.target, sweepRows(), state.sweepTicked), sweepDefer(until));
   }
 
   /**
@@ -9543,6 +10715,13 @@
     const key = btn.dataset.key;
     const act = btn.dataset.act;
 
+    // The inbox sweep's controls (bc-ip8t0.8), all `sw-` and all handled in `sweepTap`.
+    if (act?.startsWith('sw-')) {
+      ev.preventDefault();
+      await sweepTap(act, btn);
+      return;
+    }
+
     // A row's kind tag narrows Inbox to that kind (bc-qzng7.2, `kindTagHtml`). Stops
     // here so the tap does not also open the card it sits on.
     if (act === 'kind-tag') {
@@ -9551,26 +10730,21 @@
       return;
     }
 
-    // Fold or unfold one epic's questions (bc-yjekg, `epicChunks`). A plain render: the
-    // heading carries no key, so nothing below this has anything to act on.
-    if (act === 'epic-fold' || act === 'epic-fold-all') {
-      if (act === 'epic-fold-all') {
-        const ids = [...listEl.querySelectorAll('[data-act="epic-fold"]')].map((b) => b.dataset.epic);
-        for (const id of ids) btn.dataset.fold === '1' ? state.epicFolds.add(id) : state.epicFolds.delete(id);
-      } else {
-        const id = btn.dataset.epic;
-        if (state.epicFolds.has(id)) state.epicFolds.delete(id);
-        else state.epicFolds.add(id);
-      }
+    // Show one section of the Inbox — an effort's questions, or one kind of row no effort
+    // holds — picked on the inner rail (bc-dbecx, `railChunks`). Back to the top of the
+    // list, because where you were in the last section says nothing about this one.
+    if (act === 'inbox-section') {
+      state.inboxSection = btn.dataset.section || '';
       try {
-        localStorage.setItem('beadcause.epicFolds', JSON.stringify([...state.epicFolds]));
+        localStorage.setItem('beadcause.inboxSection', state.inboxSection);
       } catch {}
       render(true);
+      listEl.scrollTop = 0;
       return;
     }
 
     /**
-     * Put an Epic Advocate on this epic — the one button on the board's cards.
+     * Put an Effort Advocate on this epic — the one button on the board's cards.
      *
      * First, and keyed on its own `data-bead` rather than on `data-key`: the board cards are
      * not inbox rows and have no bead key, so every branch below this one would read
@@ -9638,6 +10812,12 @@
      */
     if (act === 'p0-unstart') {
       await setOnBoard(btn, false);
+      return;
+    }
+
+    // The empty Work board's own button (bc-7brj4) — the same picker ＋ opens there.
+    if (act === 'work-start') {
+      showEpicPick();
       return;
     }
 
@@ -9822,6 +11002,11 @@
      * holding it would be a promise about a screen you are leaving. Same rule as
      * `p0-answer` above it.
      */
+    // The plan view (bc-ar647.2) is its own sheet over this one — public/planview.js.
+    if (act === 'plan-view') {
+      window.beadcause?.planView?.open(btn.dataset.ws, btn.dataset.bead);
+      return;
+    }
     if (act === 'p0-adv' || act === 'p0-adv-close') {
       closeMenu();
       closeAgentMenu();
@@ -9917,6 +11102,159 @@
         // `token rejected` has already put the sign-in prompt up — see api().
         if (err.message !== 'token rejected') toast(err.message, true);
       }
+      return;
+    }
+
+    /**
+     * The buttons a plan card and a held-bead card share — bc-ar647.3, bc-ip8t0.7. See
+     * `verdictOptionsHtml` for why the two are one shape.
+     *
+     * **Endorse** is one tap, for the endorsement queue's reason: it is idempotent, and the
+     * worst a stray tap does is let work you meant to read dispatch.
+     *
+     * **Decline** arms on the first tap and sends on the second, with a reason, because
+     * unlike endorse it is not what you would have done anyway and there is no undo button
+     * on the card. Cancel disarms; a chip picks the shared reason when there is a list.
+     */
+    if (act === 'verdict-decline-cancel') {
+      verdictArmed.delete(key);
+      render(true);
+      return;
+    }
+
+    if (act === 'verdict-reason-pick') {
+      const id = btn.dataset.reason || '';
+      if (verdictPicked.get(key) === id) verdictPicked.delete(key);
+      else verdictPicked.set(key, id);
+      render(true);
+      return;
+    }
+
+    /**
+     * A plan: it sends the revision the card was drawn from, so a plan rewritten since is a
+     * 409 and nothing is written. Its beads are endorsed with it server-side; `applied`
+     * takes them off this page's held list straight away, so the same decision is not
+     * offered again bead by bead.
+     */
+    if (act === 'plan-endorse' || act === 'plan-decline') {
+      if (verdictBusy.has(key)) return;
+      const decline = act === 'plan-decline';
+      if (decline && !verdictArmed.has(key)) {
+        verdictArmed.add(key);
+        render(true);
+        return;
+      }
+      const why = decline ? declineReason(key) : null;
+      if (decline && !why) return;
+      const reason = why?.text || '';
+      verdictArmed.delete(key);
+      verdictBusy.add(key);
+      verdictSaid.delete(key);
+      render(true);
+      const ws = btn.dataset.ws;
+      const epic = btn.dataset.epic;
+      const revision = btn.dataset.rev;
+      try {
+        const res = await api(decline ? '/api/plan/decline' : '/api/plan/endorse', {
+          method: 'POST',
+          body: JSON.stringify(decline ? { workspace: ws, epic, revision, reason, reasonCode: why.code } : { workspace: ws, epic, revision }),
+        });
+        forgetVerdict(key);
+        answeredPlans.add(`${ws}/${epic}@${revision}`);
+        if (!decline) {
+          const lifted = new Set((res.applied || []).map((id) => `${ws}/${id}`));
+          for (const k of lifted) answeredHeld.add(k);
+          held.beads = held.beads.filter((b) => !lifted.has(`${b.workspace}/${b.id}`));
+          state.questions = state.questions.filter((q) => !(q.held && lifted.has(q.key)));
+        }
+        const n = (res.applied || []).length;
+        toast(
+          decline
+            ? `Declined ${epic}'s plan — the planner is re-opened with your reason`
+            : `Endorsed ${epic}'s plan${n ? ` — ${n} bead${n === 1 ? '' : 's'} endorsed with it` : ''}${
+                res.failed?.length ? `, ${res.failed.length} refused` : ''
+              }${res.skipped?.length ? ` (${res.skipped.length} ship bead${res.skipped.length === 1 ? '' : 's'} left to the deploy)` : ''}`,
+          Boolean(res.failed?.length)
+        );
+      } catch (err) {
+        // A 409 is a plan revised under the card: say so, and leave it for the next payload
+        // to redraw with the new revision.
+        if (err.message !== 'token rejected') verdictSaid.set(key, { text: err.message, bad: true });
+      } finally {
+        verdictBusy.delete(key);
+        render(true);
+      }
+      return;
+    }
+
+    /**
+     * A held bead: the endorsement queue's own routes, for one id — `/api/bead/endorse`,
+     * and `/api/bead/revoke` for Decline, which closes it with the reason. Both answer per
+     * bead (lib/verdict.js `verdictBody`), so a refusal is read off the row, not only off
+     * the status. What happened is toasted rather than pinned because the card is gone
+     * when it worked; a failure is pinned to the card, which is still there.
+     */
+    if (act === 'held-endorse' || act === 'held-decline') {
+      if (verdictBusy.has(key)) return;
+      const decline = act === 'held-decline';
+      if (decline && !verdictArmed.has(key)) {
+        verdictArmed.add(key);
+        render(true);
+        return;
+      }
+      const why = decline ? declineReason(key) : null;
+      if (decline && !why) return;
+      verdictArmed.delete(key);
+      verdictBusy.add(key);
+      verdictSaid.delete(key);
+      render(true);
+      const ws = btn.dataset.ws;
+      const id = btn.dataset.id;
+      try {
+        let res;
+        try {
+          res = await api(decline ? '/api/bead/revoke' : '/api/bead/endorse', {
+            method: 'POST',
+            body: JSON.stringify(
+              decline ? { workspace: ws, ids: [id], reason: why.text, reasonCode: why.code } : { workspace: ws, ids: [id] }
+            ),
+          });
+        } catch (err) {
+          // A per-bead refusal is a non-2xx that still carries the row saying why.
+          res = err.body?.results ? err.body : null;
+          if (!res) throw err;
+        }
+        const row = (res.results || []).find((r) => r.id === id) || (res.results || [])[0];
+        if (!row?.ok) throw new Error(row?.error || res.failed?.[0]?.error || 'That did not go through.');
+        forgetVerdict(key);
+        answeredHeld.add(`${ws}/${id}`);
+        held.beads = held.beads.filter((b) => !(b.workspace === ws && b.id === id));
+        state.questions = state.questions.filter((q) => !(q.held && q.key === `${ws}/${id}`));
+        toast(
+          decline
+            ? row.revoked === false
+              ? `${id} was already closed`
+              : `Declined ${id} — closed with your reason`
+            : row.endorsed === false
+              ? `${id} was already endorsed`
+              : `Endorsed ${id} — an agent may pick it up`
+        );
+      } catch (err) {
+        if (err.message !== 'token rejected') verdictSaid.set(key, { text: err.message, bad: true });
+      } finally {
+        verdictBusy.delete(key);
+        render(true);
+      }
+      return;
+    }
+
+    if (act === 'plan-open') {
+      verdictArmed.delete(key);
+      const ws = btn.dataset.ws;
+      const epic = btn.dataset.epic;
+      const view = window.beadcause?.planView;
+      if (view?.open) view.open(ws, epic);
+      else window.open(docketUrl({ workspace: ws, id: epic }), '_blank', 'noopener');
       return;
     }
 
@@ -10189,6 +11527,18 @@
       it, and rebuilding the list to hide a paragraph would cost both. The choice is
       recorded in state.thread so the next poll paints it back the way you left it.
     */
+    /* Open or shut a card's History section — the same DOM surgery as a comment, for
+       the same reason: the answer box under it may hold a draft and the caret. */
+    if (act === 'history') {
+      const box = btn.closest('.history');
+      if (!box) return;
+      const shut = box.classList.toggle('shut');
+      btn.setAttribute('aria-expanded', String(!shut));
+      if (shut) state.history.delete(key);
+      else state.history.add(key);
+      return;
+    }
+
     if (act === 'comment') {
       const box = btn.closest('.comment');
       if (!box) return;
@@ -10313,6 +11663,20 @@
     // from the foot of a tall brief otherwise removes several screens of content
     // from above you and leaves the scroll position pointing at whatever card
     // happens to have slid up into it.
+    // ↑ Top at the foot of a long brief (bc-jel9q): back to the head of the same card,
+    // which stays open. Whatever scrolls between the button and the card goes to 0 —
+    // on a phone that is the brief inside the sheet, on a wide screen the panel — and
+    // the card's own top is brought into view for the scroller outside it.
+    if (act === 'top') {
+      const card = btn.closest('.card');
+      for (let el = btn.parentElement; el; el = el.parentElement) {
+        if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior: 'smooth' });
+        if (el === card) break;
+      }
+      card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
     if (act === 'collapse') {
       closeMenu();
       closeAgentMenu();
@@ -10501,6 +11865,8 @@
      */
     if (act === 'pr-changes') {
       state.open.add(key);
+      state.prDecline.delete(key);
+      state.prChanges.add(key);
       disarm();
       render(true);
       const box = listEl.querySelector(`.card[data-key="${CSS.escape(key)}"] [data-role="answer"]`);
@@ -10508,7 +11874,26 @@
         box.focus();
         box.setSelectionRange(box.value.length, box.value.length);
       }
-      toast('Say what needs changing — it goes on the PR and back to the session');
+      return;
+    }
+
+    /**
+     * A reason chip on a delivery or a pull request (bc-ip8t0.12). Painted in place: the
+     * chips sit above a box that may be mid-sentence, and a render here would be one more
+     * chance to lose it. The second tap on the lit chip unpicks it.
+     */
+    if (act === 'reject-reason-pick') {
+      const pick = btn.dataset.pick || '';
+      const id = btn.dataset.reason || '';
+      if (verdictPicked.get(pick) === id) verdictPicked.delete(pick);
+      else verdictPicked.set(pick, id);
+      const now = verdictPicked.get(pick) || '';
+      for (const chip of listEl.querySelectorAll('[data-act="reject-reason-pick"]')) {
+        if (chip.dataset.pick === pick) chip.setAttribute('aria-pressed', String(chip.dataset.reason === now));
+      }
+      for (const go of listEl.querySelectorAll('[data-needs-pick]')) {
+        if (go.dataset.needsPick === pick) go.disabled = !now;
+      }
       return;
     }
 
@@ -10521,6 +11906,7 @@
      */
     if (act === 'pr-decline') {
       state.prDecline.add(key);
+      state.prChanges.delete(key);
       state.open.add(key);
       disarm();
       render(true);
@@ -10618,9 +12004,12 @@
       const el = listEl.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
       if (el) keepPrDrafts(el, key);
       const reason = (state.prDraft.get(`${key}|reason`) || '').trim();
+      const reasonCode = rejectCode(`close:${key}`);
+      if (reasonCode === '') return toast('Pick why first', 'refused');
       state.prClose.delete(key);
-      await actOnPr(row, '/api/pr/close', { reason }, (res) => {
+      await actOnPr(row, '/api/pr/close', { reason, reasonCode }, (res) => {
         state.prDraft.delete(`${key}|reason`);
+        verdictPicked.delete(`close:${key}`);
         return `Closed #${row.pr.number}${res.reason ? ' with a reason' : ' — no reason given'}.${
           (res.beads || []).length ? ` ${res.beads.join(', ')} left as ${res.beads.length === 1 ? 'it was' : 'they were'}.` : ''
         }`;
@@ -11056,7 +12445,19 @@
       const card = btn.closest('.card');
       const box = card.querySelector('[data-role="answer"]');
       const text = box.value.trim();
-      if (!text) return toast('Write something first', 'refused');
+      const dq = byKey(key);
+      // A change request carries its cause (bc-ip8t0.12), and with one the sentence is
+      // optional. Without one, the list is put in front of you rather than the send
+      // refused with nothing to do about it.
+      const changeCode = act === 'answer' && dq?.delivery ? rejectCode(`changes:${key}`) : null;
+      if (changeCode === '') {
+        if (!state.prChanges.has(key)) {
+          state.prChanges.add(key);
+          render(true);
+        }
+        return toast('Pick why it needs changes first', 'refused');
+      }
+      if (!text && !changeCode) return toast('Write something first', 'refused');
       /**
        * On a delivery, typed prose that closes the question *is* a change request.
        *
@@ -11071,7 +12472,11 @@
        */
       const q = byKey(key);
       const asChanges = act === 'answer' && q?.delivery;
-      submit(key, asChanges ? `CHANGES: ${text}` : text, {
+      if (asChanges) {
+        state.prChanges.delete(key);
+        verdictPicked.delete(`changes:${key}`);
+      }
+      submit(key, asChanges ? `CHANGES: ${withReason(changeCode, text)}` : text, {
         close: act === 'answer',
         // Which choice this sentence is making, when it is making one. The words may
         // have been edited into a qualified version of it and the server never tries
@@ -11091,6 +12496,16 @@
     // `change` as well as `input`, because the `<select>`s only fire the former. Into
     // public/proposal.js's map, which answers true when the keystroke was its own.
     if (props.onInput(ev)) return;
+
+    // The reason typed into an armed Decline, plan or bead (bc-ip8t0.7). The send button
+    // follows it here rather than on a repaint, which would rebuild the box under the caret.
+    const vr = ev.target.closest('[data-role="verdict-reason"]');
+    if (vr) {
+      verdictReason.set(vr.dataset.key, vr.value);
+      const go = vr.closest('.verdict-decline')?.querySelector('[data-act$="-decline"]');
+      if (go) go.disabled = !declineReason(vr.dataset.key);
+      return;
+    }
 
     // A handle typed into the 📮 panel, into `state.addressDraft` on every keystroke.
     // Not out of the DOM at the tap, for the adjust editor's reason: the poll rebuilds this
@@ -11132,6 +12547,10 @@
   });
 
   listEl.addEventListener('change', (ev) => {
+    if (ev.target.matches?.('[data-role="sw-date"]')) {
+      sweepDatePicked(ev.target);
+      return;
+    }
     props.onInput(ev);
   });
 
@@ -11334,6 +12753,15 @@
     // bc-0i27.6 sends `tickets` and not this — and taking the fold's rows away on that
     // payload would be the mixed-fleet flicker the comment above is written against.
     if (Array.isArray(data.cancelledTickets)) state.cancelledTickets = data.cancelledTickets;
+    // Plans waiting for you (bc-ar647.3), taken whole on `tickets`' terms — and each plan
+    // answered from this page stops being suppressed on the first payload that no longer
+    // lists that revision, which is also what lets a *revised* plan come straight back.
+    if (Array.isArray(data.plans)) {
+      state.plans = data.plans;
+      for (const k of answeredPlans) {
+        if (!data.plans.some((p) => planAnswerKey(p) === k)) answeredPlans.delete(k);
+      }
+    }
     // And the stranded records, on the same terms again and for the same reason: a
     // daemon that predates bc-0i27.19 sends neither, and a phone talking to one through
     // a cached service worker must keep the fold it already has rather than emptying it.
@@ -11429,6 +12857,9 @@
       seqIs(data.seq);
       keep(asked, data);
       adopt(data);
+      // The daemon has answered once, so it will have whatever a previous page left
+      // owed. A no-op on every load after the first.
+      submits.resume();
       // This is where the timer hands over: the sweep that just ran is also the thing
       // that told us where in the log we are, so the next refresh can be the log
       // waking us rather than another sweep. A no-op when the log is already being
@@ -11964,7 +13395,7 @@
    */
   const COMPOSE_SAYS = {
     chat: {
-      label: 'Start a chat session — talk through what the next bead should be',
+      label: 'Start a chat — talk through what the next bead should be',
       controls: 'compose-pick',
     },
     epic: {
@@ -12016,7 +13447,7 @@
     // Chats moved onto Work with bc-qzng7.3, and their create came with them: the first
     // row of this panel starts one, above the efforts you could put on the board.
     row.innerHTML =
-      '<button type="button" class="p0-cand compose-chat" data-act="compose-chat">💬 Start a chat session</button>' +
+      '<button type="button" class="p0-cand compose-chat" data-act="compose-chat">💬 Start a chat</button>' +
       p0CandsHtml(p0Cards(state.rootboard?.startable));
     composeEpicsEl.hidden = false;
     composeEl.setAttribute('aria-expanded', 'true');
@@ -12442,6 +13873,12 @@
       // view is maintained from, and `MAINTAINED` is where what that means per path is
       // argued.
       warmViews(data, events, resync);
+      // The advocate snapshot rides every wake (bc-ip8t0.9): the Work pill's warning mark
+      // and Work's "Stuck" row are read off it, so neither needs a request of its own.
+      if (Array.isArray(data?.advocates)) {
+        work.advocates = data.advocates;
+        workMark();
+      }
       // Null means the park timed out with nothing but presence traffic — the quiet
       // case, and the whole point: no sweep ran on the daemon and nothing repaints
       // here. An empty array would mean "the inbox is empty", which is why the two
@@ -12511,7 +13948,9 @@
   });
   schedulePoll();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // Automation (headless checks) gets no worker: a precache failing against a daemon that is
+  // still warming up is noise, not a finding.
+  if ('serviceWorker' in navigator && !navigator.webdriver) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
   // What the page exposes to its host. The Android shell calls `refresh` when you
   // come back from the notification shade or a document, so the list is fresh

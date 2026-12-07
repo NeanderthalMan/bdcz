@@ -25,7 +25,7 @@
  *    red checks into a refusal. Unknown falls back to the strict rule, which is the
  *    direction that stops merges rather than letting them through.
  *
- * The gate is asserted as a pure function, the way test/epicadvocate.mjs asserts the
+ * The gate is asserted as a pure function, the way test/effortadvocate.mjs asserts the
  * planner's brief: what is under test is the decision an unattended queue makes about
  * merging to `main`, and a test must be able to reach every branch of it without a
  * network, a checkout or a pull request.
@@ -70,7 +70,7 @@ check('it is a sixth kind, with a foundation and a mark of its own', () => {
   const m = mark(MERGE_ADVOCATE);
   assert.ok(m?.name && m?.emoji, 'lib/foundation.js says a new kind must fail this rather than draw as 🤖');
   assert.notEqual(m.emoji, mark('advocate').emoji, 'it draws the same pill as the repo advocate');
-  assert.notEqual(m.emoji, mark('epic-advocate').emoji, 'it draws the same pill as the P0 advocate');
+  assert.notEqual(m.emoji, mark('effort-advocate').emoji, 'it draws the same pill as the P0 advocate');
 });
 
 check('IT CANNOT CLOSE A BEAD, AND THAT ABSENCE IS THE POINT', () => {
@@ -263,6 +263,16 @@ check('the queue is every open merge-bead assigned to it, oldest id first', () =
   assert.deepEqual(queued.map((q) => q.issue.id), ['bc-m1', 'bc-m2']);
 });
 
+check('a P0 merge-bead goes first, then the rest oldest id first — bc-7uw3j', () => {
+  const { queued } = queueFor([bead('bc-m1', { priority: 1 }), bead('bc-m3', { priority: 0 }), bead('bc-m2', { priority: 1 })]);
+  assert.deepEqual(queued.map((q) => q.issue.id), ['bc-m3', 'bc-m1', 'bc-m2']);
+});
+
+check('a bead with no priority sorts as P1, the filing default, not ahead of a P0', () => {
+  const { queued } = queueFor([bead('bc-m1'), bead('bc-m2', { priority: 0 })]);
+  assert.deepEqual(queued.map((q) => q.issue.id), ['bc-m2', 'bc-m1']);
+});
+
 check('and nothing else: not closed, not unassigned, not another agent’s', () => {
   const rows = [
     bead('bc-m1', { status: 'closed' }),
@@ -340,6 +350,12 @@ check('it is told to say on the pull request what it is about to do, before it t
   );
 });
 
+check('the closing record is asked for on the merge-bead by command, not left to "it"', () => {
+  // bc-lca3m.36: "a comment on it" read as the pull request on haiku and sonnet alike.
+  const text = mergeAdvocatePrompt('beadcause', { id: 'bc-m1' }, spec, { attempts: 1 }, { owner: 'Adam' });
+  assert.match(text, /comment on bc-m1 \(`bd comment bc-m1 /, 'the closing record does not name the bead to comment on');
+});
+
 check('and a second attempt is asked for what stopped the first, rather than for a risk note', () => {
   // The two openings are not the same window. On attempt 1 the useful thing to say in
   // advance is which of the worker's risks it will read hardest; on attempt 2 the useful
@@ -365,7 +381,7 @@ check('an approval-gated repo says so, or a perfect resolution reads as a failur
 /* ---------------------------------------------------------------- the door */
 
 check('AND THE DOOR OPENS IT AS ITSELF, WHICH IS THE WHOLE ARGUMENT FOR THE KIND', () => {
-  // The same check test/epicadvocate.mjs makes about its own door, for the same reason:
+  // The same check test/effortadvocate.mjs makes about its own door, for the same reason:
   // this is the half no brief can show. A window opened without `agent` runs with the
   // worker's reach — `bd close` and `gh pr merge` both in it — over somebody else's
   // branch, which is exactly the position bc-r941 exists to take the merge out of. And

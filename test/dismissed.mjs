@@ -193,7 +193,7 @@ function load({ session = new Map(), storage = 'ok' } = {}) {
       // `repaint` is the console asking a queue to draw itself again when its chat
       // comes to the front — unreachable from the launcher, and cheaper to answer here
       // than to leave as a TypeError for whoever first writes a test that opens one.
-      sendQueue: { create: () => ({ attach() {}, say() {}, sync() {}, repaint() {} }) },
+      sendQueue: { create: () => ({ attach() {}, say() {}, sync() {}, repaint() {}, restore() {} }) },
     },
   };
 

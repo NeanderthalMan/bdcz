@@ -114,6 +114,11 @@
     workspaces: [],
     /** `{ workspace: [repo, …] }`, only for the workspaces that hold more than one. */
     repos: {},
+    /** Every project under `projectRoot` and every bead-space outside it — `{ name,
+     *  project, beadspace }` — what an account's project list is picked from (bc-kxnox).
+     *  Empty on a daemon older than it, and the form falls back to `workspaces`. */
+    projects: [],
+    projectRoot: null,
     /** What the chip says when no account is configured: this Mac's own address. */
     me: null,
     known: false,
@@ -320,9 +325,22 @@
     if (!dlg.open) dlg.showModal();
   };
 
+  /**
+   * Straight to the project list of the account in force — the space picker's "Add or
+   * remove projects" row (bc-kxnox). With no account configured there is no list to
+   * edit, so it opens the picker, whose ＋ is where one starts.
+   */
+  async function showProjects() {
+    await load();
+    const here = state.accounts.find((a) => a.active) || null;
+    if (!here) return showPicker();
+    paintForm(here);
+    if (!dlg.open) dlg.showModal();
+  }
+
   /** "3 repos", "everything" — what a row says it can see, in the fewest words. */
   const scopeOf = (a) =>
-    a.everything ? 'every workspace' : `${a.workspaces.length} workspace${a.workspaces.length === 1 ? '' : 's'}`;
+    a.everything ? 'every project' : `${a.workspaces.length} project${a.workspaces.length === 1 ? '' : 's'}`;
 
   function paintPicker() {
     const rows = state.accounts
@@ -377,10 +395,14 @@
     // asymmetry is the point: what you tick here is what this account *takes*, and a form
     // that opened with everything already taken would make the common mistake — one
     // account owning the lot and the other owning nothing — the default one.
-    const chosen = new Set(account ? (account.everything ? state.workspaces : account.workspaces) : []);
+    // `listed` before `workspaces`: it is the list as written, which can name a project
+    // with no bead-space yet, and a box drawn unticked for one would drop it on Save.
+    const chosen = new Set(
+      account ? (account.everything ? candidates().map((c) => c.name) : account.listed || account.workspaces) : []
+    );
     const repos = account?.repos || {};
-    const wsRows = state.workspaces
-      .map((w) => {
+    const wsRows = candidates()
+      .map(({ name: w, note }) => {
         const inner = (state.repos[w] || [])
           .map(
             (r) => `
@@ -397,6 +419,7 @@
           <label class="accountform-pick">
             <input type="checkbox" data-ws value="${esc(w)}" ${chosen.has(w) ? 'checked' : ''}>
             <strong>${esc(w)}</strong>
+            ${note ? `<span class="accountform-note">${esc(note)}</span>` : ''}
           </label>
           ${inner ? `<div class="accountform-repos">${inner}</div>` : ''}
         </li>`;
@@ -415,9 +438,9 @@
         <span>Name</span>
         <input type="text" id="accountform-label" value="${esc(account?.label || '')}" placeholder="Personal">
       </label>
-      <p class="accountpick-lede">Which workspaces this account can see. Everything left
-        unticked belongs to your other accounts and will not appear anywhere while this one
-        is in force.</p>
+      <p class="accountpick-lede">Which projects this account can see${
+        state.projectRoot ? ` — every project in ${esc(state.projectRoot)} is listed` : ''
+      }. Only the ticked ones appear anywhere while this account is in force.</p>
       <ul class="accountform-list">${wsRows}</ul>
       <div class="accountpick-actions">
         <button type="button" class="accountpick-add" id="accountform-save">Save</button>
@@ -446,7 +469,7 @@
       // An account owning no workspace at all is a screen with nothing on it and no
       // control that widens — the daemon would store it happily, which is exactly why the
       // refusal belongs here, next to the ticks.
-      if (!workspaces.length) return fail('Pick at least one workspace for this account.');
+      if (!workspaces.length) return fail('Pick at least one project for this account.');
       const picked = {};
       for (const [ws, all] of Object.entries(state.repos)) {
         if (!workspaces.includes(ws)) continue;
@@ -461,6 +484,18 @@
       }
       post('/api/accounts', 'POST', { email, label, workspaces, repos: picked });
     }
+  }
+
+  /**
+   * What the form offers: the projects the daemon listed, or — from a daemon older than
+   * that list — the bead-spaces, as before. `note` says what is unusual about a row.
+   */
+  function candidates() {
+    if (!state.projects.length) return state.workspaces.map((name) => ({ name, note: '' }));
+    return state.projects.map((p) => ({
+      name: p.name,
+      note: !p.beadspace ? 'no bead-space yet — appears once it has one' : !p.project ? 'outside the project folder' : '',
+    }));
   }
 
   const fail = (msg) => {
@@ -550,6 +585,8 @@
     if (Array.isArray(data.accounts)) state.accounts = data.accounts;
     if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
     if (data.repos && typeof data.repos === 'object') state.repos = data.repos;
+    if (Array.isArray(data.projects)) state.projects = data.projects;
+    if (data.projectRoot !== undefined) state.projectRoot = data.projectRoot || null;
     if (typeof data.me === 'string') state.me = data.me;
     state.known = true;
     paint();
@@ -590,6 +627,8 @@
     current: () => state.account,
     accounts: () => state.accounts.slice(),
     open: showPicker,
+    /** The account in force's project list, for the space picker's row (bc-kxnox). */
+    projects: showProjects,
     /** The words the Settings screen's account row shows. */
     who,
     /** Called whenever the roster or the active account moves. */

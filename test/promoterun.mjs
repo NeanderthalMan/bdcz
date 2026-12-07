@@ -450,6 +450,18 @@ await check('three repos: every one of them through UAT before any of them reach
   assert.equal(run.repo, '', 'the flattened single-repo fields are empty rather than naming one of three');
 });
 
+await check('a deploy that never ran is written down as untouched, and one that ran is not (bc-xl7n.295)', async () => {
+  const bd = fakeBd({ row: manyBead() });
+  const driver = manyDriver({ deployToUat: { beta: { state: FAILED, detail: 'nothing was run', untouched: true } } });
+  await carry(bd, WS, 'p-1', driver, { actor: 'release-agent' });
+  assert.equal(rowFor(bd, 'beta').untouched, true);
+  assert.equal('untouched' in rowFor(bd, 'alpha'), false, 'a repo that deployed carries no such key');
+
+  const bd2 = fakeBd({ row: manyBead() });
+  await carry(bd2, WS, 'p-1', manyDriver({ deployToUat: { beta: { state: PASSED, image: 'x', untouched: true } } }), { actor: 'release-agent' });
+  for (const repo of REPOS) assert.equal('untouched' in rowFor(bd2, repo), false, `${repo}: a pass is never untouched`);
+});
+
 await check('one repo failing in production leaves the other two promoted and the bead open', async () => {
   const bd = fakeBd({ row: manyBead() });
   const run = await carry(bd, WS, 'p-1', manyDriver({ testInProd: { beta: { state: FAILED, checks: [{ name: 'prod:beta', state: FAILED, detail: 'HTTP 500' }] } } }), {

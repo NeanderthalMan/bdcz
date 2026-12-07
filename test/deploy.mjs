@@ -459,6 +459,22 @@ await check('the list drops what worked and keeps the tail of what did not', () 
   assert.equal(briefDeploy(null), null);
 });
 
+await check('a failed deploy command says, in the error, the last thing it printed (bc-xl7n.295)', async () => {
+  const r = repo('whyfail');
+  const cmd = node('console.log("building"); console.error("deploy_atlas: Fly auth expired — Fix: fly auth login"); console.error(""); process.exit(3)');
+  const cfg = config({ whyfail: { command: cmd, graceMs: 0, pull: false } }, { whyfail: r.checkout });
+  const rec = await settled(startDeploy(cfg, 'whyfail', {}).id);
+  assert.equal(rec.status, 'failed');
+  assert.match(rec.error, /^the deploy command failed \(exit 3\) — its last line: deploy_atlas: Fly auth expired — Fix: fly auth login$/);
+});
+
+await check('a failed deploy command that printed nothing keeps the bare exit code', async () => {
+  const r = repo('quietfail');
+  const cfg = config({ quietfail: { command: node('process.exit(2)'), graceMs: 0, pull: false } }, { quietfail: r.checkout });
+  const rec = await settled(startDeploy(cfg, 'quietfail', {}).id);
+  assert.equal(rec.error, 'the deploy command failed (exit 2)');
+});
+
 await check('a kickstart of a label whose plist is nowhere is refused, not run', async () => {
   // The one failure a deploy could report as success: `launchctl kickstart <label>`
   // restarts whatever is loaded under that label, and nothing in the three steps above

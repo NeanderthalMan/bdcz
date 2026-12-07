@@ -120,10 +120,15 @@ audio:
   repaired before the card is drawn, though quoting them yourself is clearer:
   a bare markdown link (`- [x](y)` is a YAML flow sequence), and **a colon inside a
   sentence** — `response: … fetches them from gdrive4t: at build …` reads as a nested
-  mapping and costs the *whole* block, question and every option with it. The repair
-  runs only after the ordinary parse has failed, and only on the keys that carry
-  prose (`question`, `context`, `label`, `title`, `response`, `answer`, `hint`,
-  `detail`, `id`), so a block that already parses is never rewritten.
+  mapping and costs the *whole* block, question and every option with it.
+  **Rule: if a value contains a colon, wrap it in double quotes** —
+  `description: "One crop-edit round: whole hide coat, …"`. The repair does exactly
+  that for you, on **any key** (it once covered only a list of prose keys, and
+  dv-5eu.255 lost a decision to a `description:`), in every bead-YAML parser —
+  `decision`, `delivery`, `proposal`, `amendment`, draft, curate, skills, samejob,
+  the merge-queue notes and the `beadcause-propose`/`plan`/`file`/`filed`/`plancheck`
+  inputs (`lib/yamlforgive.js`). It runs only after the ordinary parse has failed and
+  never touches a block scalar's body, so a block that already parses is never rewritten.
 - **Write the prose as paragraphs; the hard wrap doesn't survive.** bd stores a
   description, notes, design or acceptance hard-wrapped at about 78 columns, and
   on a phone each of those lines wraps again — so anything that came out of bd
@@ -282,6 +287,15 @@ the chip's width is what paid for bringing the picker up beside the mark. The ad
 not go anywhere — it is the second line of **Switch account**, which is the row that
 changes it, so the two things you ever want it for are now the same tap target. See
 [the top bar](inbox.md#the-top-bar-says-who-is-asking-not-what-the-app-is-called).
+
+**The list is picked from your projects, not only your trackers** (bc-kxnox). The form
+behind ✎ offers every checkout under `projectRoot` — `~/projects/`, say — plus any
+bead-space that lives outside it, and only what is ticked appears anywhere while that
+account is in force. A project with no bead-space yet can be ticked now and shows up the
+day it gets one. The quick way in is the last-but-one row of the space picker, **☰ Add or
+remove projects**, which opens that list for the account you are in: a bead-space you
+cannot find in the picker is one this list does not have. "＋ Add a bead-space" says the
+same when you try to add one that is only hidden.
 
 **Nothing is on until there are two.** An install with no `accounts` behaves exactly as
 it did before they existed — every predicate answers "in scope", and the menu simply
@@ -837,14 +851,14 @@ reach them without a server:
   the sentence says `npm run onboard`.
 
 **Every add and every link ends by asking which of its epics are yours** (bc-9i62w). The
-epic board and the Epic Advocate are both keyed off the `owner:` label, so a tracker whose
+epic board and the Effort Advocate are both keyed off the `owner:` label, so a tracker whose
 epics nobody owns is one the app can show you and do nothing with. The moment it arrives is
 the one moment all of its epics are new to you at once, so that is when the dialog asks.
 It lists the bead-space's open epics and P0s (for a bead-repo, the ones in the bead-space
 it was attached to), and each row has two boxes:
 
 - **Mine** puts your `owner:` label on it;
-- **Advocate** also opens an Epic Advocate on it now, and ticks Mine with it, because an
+- **Advocate** also opens an Effort Advocate on it now, and ticks Mine with it, because an
   advocate answers to its owner.
 
 **None of them is the default and a real answer.** Nothing is ticked, and the button says
@@ -892,7 +906,7 @@ weekend.
 
 So a space's settings are **`/config`**, which is now the **This space** page of the
 [Settings screen](navigating.md#settings--the-space-its-advocate-and-everything-else)
-(bc-qzng7.1) — reached by tapping the space name, whose first row is ⚙ Settings, and no
+(bc-qzng7.1) — reached from the ⚙ beside the space name (bc-qzng7.13), and no
 longer a pill. The per-repo rows below became their own page, **Repos in this space**. The
 diagram is the card as it was when it had a pill, the ninth on the row:
 

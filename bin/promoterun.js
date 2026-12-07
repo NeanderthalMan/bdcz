@@ -18,7 +18,7 @@
  * really has, `deploy` and `test` beside `environments: 1` — precisely so this file does not
  * need to know what a pipeline is. The repo ships one driver: **`lib/singledriver.js`**
  * (bc-y8k4.6), which runs the deploy a repo declares in `cfg.deploys` and the checks it
- * declares beside it, for beadcause, sorrel and anything else whose only deploy is
+ * declares beside it, for beadcause and anything else whose only deploy is
  * production. For anything else — UAT then production, through a pipeline beadcause knows
  * nothing about — `--driver pipeline` runs the hook the workspace's bead repo declares in
  * `.beadcause/pipeline.json` (lib/pipelinehook.js, bc-y8k4.3): an external program, one call

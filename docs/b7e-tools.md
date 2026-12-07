@@ -26,6 +26,12 @@ Plus one line in `package.json`'s `bin` map and its mirror in `package-lock.json
 `b7e-register` writes and which `.gitattributes` gives `merge=jsonmerge` (bc-g95u9, a
 structural merge that replaced union) so two branches adding a line resolve themselves. That is the whole of it.
 
+One line inside the new `bin/` file is not optional: its first import is
+`import '../lib/skillcall.js';`, which records the call — skill, session, bead, agent — for
+the Skills view's calls, distinct sessions, last call and dead-skill counts (bc-dgx7.6).
+`b7e-scaffold` writes it; `test/skillcall.mjs` fails the repo on a command without it,
+because a command nothing records is one the view would call dead while it is working.
+
 It was not always. Until bc-fmk4v a tool also appended its section to the end of *this*
 file and its grant argument to the end of `lib/tooldecl.js`, and both were one shared
 anchor: of the 48 open pull requests on 2026-09-19, **13 conflicted in `docs/b7e-tools.md`
@@ -114,6 +120,42 @@ removing a tool is visible either way, because the file itself is new or gone �
 a `@grant` line *inside* an existing tool is not, so it selects that tool's own suite rather
 than `test/tooldecl.mjs`. The full gate covers it, and the file says so in its own header.
 
+### A bead-space's own tools — `.beadcause/tools.json`
+
+A tool whose subject is one space's domain belongs to that space, and until bc-irzp7 it
+could not be built there: a `b7e-*` tool needs this repo's `bin/`, its allowlist and its
+test runner. So a repo can now carry tools of its own, under a namespace of its own, and
+beadcause treats them as it treats `b7e-*` without knowing what any of them does. The
+declaration sits beside `checks.json`, in the repo that owns the tools:
+
+```json
+{ "namespace": "x3y", "dir": "tools/x3y/bin", "docs": "tools/x3y/README.md" }
+```
+
+- **`namespace`** is the command prefix: every `<namespace>-*` file in `dir` is a tool,
+  and nothing else in it is. By convention it is the space's numeronym (beadcause is
+  `b7e`: b, seven letters, e). `b7e`, `beadcause` and `bd` are refused, so a space cannot
+  shadow a core command.
+- **`dir`** is where the tools are, relative to the repo and inside it.
+- **`docs`** (optional) is a markdown file or directory whose `### ` headings name the
+  tools. A plugin tool's section is owed there, never to beadcause's `docs/`.
+
+Each tool declares its grant in its own header with the same `@grant read`,
+`@grant write: <why>` or `@grant excluded` line, read by the same parser
+(`readDeclarations` in `lib/tooldecl.js`). From that, `lib/plugintools.js`:
+
+| Surface | What a declared tool gets |
+| --- | --- |
+| PATH | the tool directory goes right after beadcause's `bin/` for every agent and worker session that runs in that checkout (`agentEnv`/`agentExports` in `lib/foundation.js`), so the tool resolves by the name it is typed as |
+| Allowlist | the dispatch agent answering from that checkout gets each `read` and `write` grant on top of its baseline (`lib/dispatch.js`) |
+| Index | `b7e-which` run from that checkout, or with `--dir` pointed at it, lists the tools beside the core commands, with docs anchors from the space's own `docs` |
+| Tests | the tools' suites live in the space's repo and run through that repo's own `.beadcause/checks.json`, not `scripts/test.mjs` |
+
+The declaration is read from the checkout the session is standing in, worktree included,
+so a tool added on a branch is on that branch's PATH before it merges. A declaration that
+is wrong puts **nothing** on PATH or the allowlist and says why (`pluginTools(dir).problems`).
+A missing one is the ordinary case and says nothing.
+
 ### Whether the library is being used — the Skills view
 
 `/skills` (or `/candidates`) is the one screen the whole programme is visible from: the
@@ -121,24 +163,44 @@ than `test/tooldecl.mjs`. The full gate covers it, and the file says so in its o
 it, and how much archive has actually been read.
 
 **What is not measured leads, and that is the design of the page rather than a caveat at
-the bottom of it.** The loop above has an uninstrumented middle: nothing anywhere records
-that a skill was *called*. Four of the six numbers this view was asked for — calls per
-skill and the distinct sessions making them, time to adopt, dead skills, prompt bytes
-removed — are downstream of that one missing fact. A page that drew the candidate list,
-the audit runs and the library, and simply had no adoption section, would not read as
-incomplete; it would read as a healthy programme. So each of the four is drawn, named,
-given the sentence saying why it cannot be measured, and given the bead that would measure
-it (`bc-dgx7.6` for the call record, `bc-dgx7.4` for the bytes). They are `UNTRACKED` in
-lib/skills.js — data rather than prose inside the page, so the screen cannot drift from the
-list and a test can assert every entry names something real.
+the bottom of it.** When the view was built, nothing recorded that a skill was *called*,
+and four of the six numbers it was asked for — calls per skill and the distinct sessions
+making them, time to adopt, dead skills, prompt bytes removed — were downstream of that one
+missing fact. So each was drawn, named and given the bead that would measure it, as
+`UNTRACKED` in lib/skills.js — data rather than prose inside the page, so the screen
+cannot drift from the list and a test can assert every entry names something real. All
+four are measured now (`MEASURED` says where each went), and `UNTRACKED` is empty until a
+number falls out of measurement again.
 
-The numbers that *are* real come from three things that already exist, and this view adds
-no store of its own:
+**The call log.** Every `b7e-*` command's first import is lib/skillcall.js, which appends
+one line per call to `~/.config/beadcause/skill-calls.jsonl` — skill, session, bead,
+agent, host, and `where` it ran from. It counts every way a command is invoked: typed by
+name (the main checkout's `bin/`), run as `node bin/<x>` from a worktree (`where:
+"worktree"`), and run by another command (`via: "<that command>"`, read off the process
+tree). What it leaves out is test traffic and nothing else: a suite under
+`scripts/test.mjs` (`BEADCAUSE_NO_LAUNCH`), a command whose process ancestry includes
+`node test/<x>.mjs` run by hand, and a suite's scaffolded copy under the temp directory.
+The log is one file per machine, so a command unused here may be in use on the other host;
+read both before calling a command dead.
+
+**Retiring a command nothing calls** (lib/skillretire.js, bc-ip8t0.42). A daemon whose
+config names `remoteWorkspaces` pushes its own log to each of those daemons every half hour
+(`POST /api/skill-calls/peer`), which keep it as `skill-calls-peers/<host>.jsonl` beside
+their own. The outcome rollup then files one held (`unendorsed`) `retire-candidate` bead for
+each command that shipped before the window and has no call on any host since it began,
+with its first and last call and call count per host. The window is the 30 days ending at
+the oldest host's last report, and it must sit inside every host's complete log (records
+carrying `where`); a host silent for a week, or — unless `skillCalls.hosts` in the config
+lists the hosts — no other host having pushed at all, files nothing. A command is filed at
+most once (`refs/beadcause/retirements/<workspace>`, and the tracker label), five a pass.
+
+The other numbers come from three things that already exist, and this view adds no store
+of its own:
 
 - **The library** — the `b7e-*` commands in a checkout's `bin/` and in its `package.json`
   bin map, which is `skillLibrary`'s own answer and therefore exactly what the audit agent
-  is deciding *candidate versus miss* against. Beadcause's own runs to nearly a hundred
-  commands; where a checkout's is empty, the page says so in words rather than drawing an
+  is deciding *candidate versus miss* against. Beadcause's own runs to over a hundred and
+  fifty commands; where a checkout's is empty, the page says so in words rather than drawing an
   empty list.
 - **The candidates** — one `bd list --label skill-candidate` per workspace, closed rows
   included, because *declined* is one of the four states and a declined bead is a closed
@@ -169,3 +231,39 @@ requirement graph makes for having no promote button of its own.
 It is not a pill on the view row, for the reason `/requirements` is not one: a page you
 read when you are new to the system or arguing about it, rather than one you check. It
 draws the row anyway, with nothing on it current.
+
+### Misses become work, and every shipped candidate is checked
+
+bc-ip8t0.16 closed the two ends of the loop above that stopped short.
+
+**A miss that keeps happening is filed.** A miss used to be recorded on the ledger and
+nothing else — one laptop's ledger held 110 of them, `b7e-apply` and `b7e-detach` over and
+over, and not one became a change. Now, after every audit run, `repeatedMisses` in
+lib/sessionaudit.js counts the ledger's miss records per command since the last bead filed
+about it, and at `MISS_REPEATS` (three — three separate audit runs that each found it done
+by hand) it files one `skill-miss` bead under the skills epic: which command, how many
+records, every session they cite, and where to look (the toolbelt allowlist first, then the
+brief and the project skills, then the name and the output). The work there is not writing
+a command; it is finding out why workers who had one did not reach for it. The ledger keeps
+`missBeads`, so the same records never file twice, and three *new* records after a bead is
+a fix that did not take — filed again rather than remembered as handled.
+
+**Thirty days after a candidate's command merges, it is checked once** (lib/skilleffect.js).
+The merge date is the first-parent merge that added `bin/<command>` to `main` — not the
+branch commit that wrote it, which could be a week earlier. Over that window it compares the
+calls and calling sessions in the call log against the audit's misses and the sessions they
+cite, and gives one of three verdicts: *adopted*, *still by hand*, or *unused*. The call log
+began in November 2026, after most commands shipped, so a command older than the log is
+measured over the first thirty days the log covers instead, and the check says `late`;
+counting from the merge would call every August command unused. Beside the verdict it stores
+the cost of a worker session in the thirty days either side of the merge — median tokens,
+and median prompt bytes, which the session archive records as `promptBytes` (the brief's
+size) since this change. Each check is written once to `refs/beadcause/skillchecks/<workspace>`
+and never recomputed, because it is a claim about a fixed window.
+
+**Both former "not tracked" rows are measured now**, so `UNTRACKED` in lib/skills.js is empty
+and `MEASURED` says where each went. Time to adopt is drawn per command in the library: the
+merge, then the first call by a bead other than the candidate that built it (unknown for a
+command older than the call log). The checks ride on the weekly outcome rollup
+(lib/outcomes.js puts them on `rollup.json` as `skills`), and the Skills page draws them
+under each workspace's outcomes.

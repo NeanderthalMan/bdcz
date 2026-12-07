@@ -11,7 +11,7 @@
  *     b7e-asof '<glob>' --json
  *     b7e-asof --dir <root> <path>                        another tree — how it is tested
  *
- * `bc-xl7n.153` (from loremia's `lm-2uu.23`): three sessions each hand-dated a generated
+ * `bc-xl7n.153` (from acme's `lm-2uu.23`): three sessions each hand-dated a generated
  * file against the document that governs it — an mtime histogram plus `git log`, a
  * `CHANGE_LOG.md` grep-then-`sed`, an `rclone lsf` line — and one of them wrote a memory
  * note named for the command it wished existed. See `lib/asof.js` for which date counts
@@ -34,6 +34,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

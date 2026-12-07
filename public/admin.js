@@ -656,6 +656,9 @@
   /** The last /api/workspaces body, and what the last press did. */
   let repos = null;
   let reposSaid = '';
+  // Each workspace's declared toolset and what is present here (bc-xl7n.293), keyed by
+  // name. Empty until /api/tools answers, and on a daemon older than it — no line drawn.
+  let toolsByWs = new Map();
 
   function repoRow(w) {
     return `<div class="admin-row">
@@ -669,12 +672,61 @@
         // cannot see the effect of wants explaining before it is pressed rather than after.
         w.inAccount === false ? ' · outside the account you are in, so no screen is showing it' : ''
       }</p>
+      ${toolsLine(w.name)}
       <div class="admin-btns">
+        ${toolsButton(w.name)}
         <button class="danger-btn admin-retire" data-retire="${esc(w.name)}" data-confirm="Tap again — ${esc(
           w.name
         )}’s questions stop arriving">Retire</button>
       </div>
     </div>`;
+  }
+
+  /**
+   * The toolset a workspace's repo declares in `.beadcause/tools.json`, one line: what is
+   * installed here and what is not. Nothing at all for a repo that declares none.
+   */
+  function toolsLine(name) {
+    const t = toolsByWs.get(name);
+    if (!t) return '';
+    const mark = { present: '✓', missing: '✗', unsupported: '?' };
+    const items = t.tools.map((x) => `${mark[x.state] || '?'} ${esc(x.name)}`).join(' · ');
+    const sum = t.missing ? `${t.missing} missing here` : 'all installed here';
+    return `<p class="admin-detail admin-tools">Tools — ${sum}: ${items}${
+      t.problems?.length ? ` · ${esc(String(t.problems.length))} problem${t.problems.length === 1 ? '' : 's'} in tools.json` : ''
+    }</p>`;
+  }
+
+  /** Install missing — only where something is missing and has a recipe for this machine. */
+  function toolsButton(name) {
+    const t = toolsByWs.get(name);
+    const can = t ? t.tools.filter((x) => x.installable).length : 0;
+    if (!can) return '';
+    return `<button class="secondary admin-tools-install" data-tools-install="${esc(name)}">Install missing (${can})</button>`;
+  }
+
+  /**
+   * Open the installer in a terminal and go there. It asks before each tool, and a sudo
+   * prompt needs a keyboard — so the work happens in the pty, never behind this button.
+   */
+  async function pressInstall(btn, name) {
+    if (busy) return;
+    busy = true;
+    const was = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '…';
+    try {
+      const cols = Math.max(20, Math.floor(window.innerWidth / 9));
+      const rows = Math.max(10, Math.floor((window.innerHeight - 150) / 18));
+      const data = await api('/api/tools/install', { method: 'POST', body: JSON.stringify({ workspace: name, cols, rows }) });
+      // The server names the page, so this file carries no terminal link of its own.
+      location.href = data.open;
+    } catch (err) {
+      btn.textContent = `${was} — ${err.message}`;
+      btn.disabled = false;
+    } finally {
+      busy = false;
+    }
   }
 
   function retiredRow(w) {
@@ -776,6 +828,8 @@
     if (retire) return void pressRepo(retire, 'retire', retire.dataset.retire);
     const restore = e.target.closest('button[data-restore]');
     if (restore) return void pressRepo(restore, 'restore', restore.dataset.restore);
+    const install = e.target.closest('button[data-tools-install]');
+    if (install) return void pressInstall(install, install.dataset.toolsInstall);
   });
 
   async function loadRepos() {
@@ -784,6 +838,15 @@
       renderRepos();
     } catch {
       /* A daemon older than this route draws no card, exactly as the devices list does. */
+    }
+    // After the card, not before it: the checks spawn a shell per tool, and the list of
+    // trackers should not wait on OpenFOAM's version banner.
+    try {
+      const t = await api('/api/tools');
+      toolsByWs = new Map((t.workspaces || []).map((w) => [w.workspace, w]));
+      if (repos) renderRepos();
+    } catch {
+      /* Older daemon: no tools line. */
     }
   }
 

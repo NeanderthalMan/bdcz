@@ -226,14 +226,14 @@ const CORE = [
     <div class="card-head">
       <p class="q">Take the hero copy as drafted, or hold for the pricing change?</p>
       <p class="subtitle">Answered — waiting on the agent</p>
-      <p class="meta-line"><span>sorrel</span><span class="sep">·</span><span class="id">sp-88q2</span><span class="sep">·</span><span class="pri p2">P2</span><span class="sep">·</span><time>1h ago</time></p>
+      <p class="meta-line"><span>acme</span><span class="sep">·</span><span class="id">ac-88q2</span><span class="sep">·</span><span class="pri p2">P2</span><span class="sep">·</span><time>1h ago</time></p>
     </div>
   </article>
 
   <article class="card" data-act="toggle">
     <div class="card-head">
       <p class="q">Should the OTA creature keep its own texture budget?</p>
-      <p class="meta-line"><span>loremia</span><span class="sep">·</span><span class="id">lm-14pk</span><span class="sep">·</span><span class="pri p3">P3</span><span class="sep">·</span><time>3h ago</time></p>
+      <p class="meta-line"><span>soylent</span><span class="sep">·</span><span class="id">lm-14pk</span><span class="sep">·</span><span class="pri p3">P3</span><span class="sep">·</span><time>3h ago</time></p>
       <p class="subtitle bad">⚠ bd: workspace is locked by another writer</p>
     </div>
   </article>

@@ -21,6 +21,9 @@ object Prefs {
     private const val TOKEN = "token"
     private const val SEQ = "seq"
     private const val LAST_WORKSPACE = "lastWorkspace"
+    private const val RELAY_SERVER = "relayServer"
+    private const val RELAY_TOPIC = "relayTopic"
+    private const val RELAY_SINCE = "relaySince"
 
     @Volatile private var cached: SharedPreferences? = null
 
@@ -86,6 +89,8 @@ object Prefs {
             // A new pairing may be a different server; the old sequence number is
             // meaningless against it and would skip or replay events.
             .putLong(SEQ, 0)
+            // And the relay belongs to that server too; /api/relay refills it.
+            .remove(RELAY_SERVER).remove(RELAY_TOPIC).remove(RELAY_SINCE)
             .apply()
     }
 
@@ -99,6 +104,30 @@ object Prefs {
     fun seq(ctx: Context): Long = prefs(ctx).getLong(SEQ, 0)
 
     fun setSeq(ctx: Context, value: Long) = prefs(ctx).edit().putLong(SEQ, value).apply()
+
+    /**
+     * The sealed ntfy relay, cached so it can still be listened to when the daemon is
+     * the thing that is down — which is when its pushes matter most. See [Relay].
+     * Null server means "don't subscribe": ntfy off, or sending cleartext.
+     */
+    fun relay(ctx: Context): Pair<String, String>? {
+        val p = prefs(ctx)
+        val server = p.getString(RELAY_SERVER, null) ?: return null
+        val topic = p.getString(RELAY_TOPIC, null) ?: return null
+        return server to topic
+    }
+
+    fun setRelay(ctx: Context, server: String?, topic: String?) {
+        val p = prefs(ctx)
+        if (server == p.getString(RELAY_SERVER, null) && topic == p.getString(RELAY_TOPIC, null)) return
+        // A different topic has different message ids; resuming one against the other
+        // would skip or replay.
+        p.edit().putString(RELAY_SERVER, server).putString(RELAY_TOPIC, topic).remove(RELAY_SINCE).apply()
+    }
+
+    fun relaySince(ctx: Context): String? = prefs(ctx).getString(RELAY_SINCE, null)
+
+    fun setRelaySince(ctx: Context, id: String) = prefs(ctx).edit().putString(RELAY_SINCE, id).apply()
 
     fun lastWorkspace(ctx: Context): String? = prefs(ctx).getString(LAST_WORKSPACE, null)
 

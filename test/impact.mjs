@@ -127,7 +127,7 @@ await check('every control the register cites is a real id in lib/controls.js', 
 });
 
 await check('the systems that predate the gate are pinned — the list may shrink and never grow', () => {
-  const ORIGINAL = ['beadcause', 'console', 'dispatch', 'advocate', 'epic-advocate', 'worker', 'merge-advocate', 'review-advocate'];
+  const ORIGINAL = ['beadcause', 'console', 'dispatch', 'advocate', 'effort-advocate', 'worker', 'merge-advocate', 'review-advocate'];
   for (const s of PREDATES_GATE) {
     assert.ok(ORIGINAL.includes(s), `${s} was added to PREDATES_GATE — a new system ships with an approved assessment instead`);
   }

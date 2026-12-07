@@ -5,10 +5,17 @@
  *   beadcause-deliver -w beadcause -b bc-7qo --tests "affected: 14 suites for 2 changed
  *       files, all passed" < summary.md
  *
- * `--tests` is free text — `bin/b7e-shipgate`'s own last line is built to be pasted in
- * verbatim (bc-xlz32.2): it runs `b7e-affected` into `b7e-gate --only` by default, so a
- * reviewer sees the narrowing (or the whole-gate fallback, when a changed file matched no
- * suite) instead of guessing at it from a bare "tests passed."
+ * `--tests` is no longer the evidence (bc-ip8t0.5). A code delivery from a repo with a gate
+ * is refused unless a green `b7e-gate` run record exists for the tree at HEAD — run
+ * `b7e-shipgate --dir <worktree>` first — and the tests line is built from that record,
+ * with anything typed kept as a note after it. Docs-only diffs, repos with no gate and
+ * `--review` deliveries are not asked; lib/gateevidence.js is the whole rule.
+ *
+ * And a diff that touches `public/` ships with a picture (bc-ip8t0.15): it is refused
+ * unless `b7e-eyeball --dir <worktree>` has shot HEAD's `public/` at a phone width in both
+ * themes, and those shots go on the pull request (pushed to `beadcause-shots/<bead>`) and
+ * on the card. `--no-picture "<reason>"` is for a change with nothing to see;
+ * lib/shotevidence.js is the whole rule.
  *
  * This is how a session ends, and it has ended three different ways.
  *
@@ -72,7 +79,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { acceptanceSection, acceptanceVerdict, planBead, runPlan } from '../lib/accept.js';
 import { ownAddresseeLabels } from '../lib/addressee.js';
 import { isClaimGuard, LIVE_STATUSES } from '../lib/bd.js';
 import { bylineFor } from '../lib/byline.js';
@@ -80,16 +88,20 @@ import { cfgForWorkspace } from '../lib/accounts.js';
 import { isMergeReason, parseJson } from '../lib/bd.js';
 import { approvalHold, approvalMergeHold, approvalPipeline, approvalStop, holdKind } from '../lib/approval.js';
 import { loadConfig } from '../lib/config.js';
+import { findWorkspace, clientWorkspaces, daemonFor } from '../lib/remotews.js';
 import { inspectBranch, report as conflictReport } from '../lib/conflicted.js';
 import { ownerName } from '../lib/owner.js';
 import { cardsForDelivery, deliveryBody, deliveryTitle, DELIVERY_LABEL } from '../lib/delivery.js';
 import { deployFor, deployHint } from '../lib/deploy.js';
 import { EDIT_HOLD, fromEditMode } from '../lib/editwork.js';
+import { gateEvidence } from '../lib/gateevidence.js';
+import { keepShots, pictureEvidence, publishShots, shotsMarkdown } from '../lib/shotevidence.js';
 import { landedReason } from '../lib/landed.js';
 import { MERGE_ASSIGNEE, MERGE_LABEL, mergeBeadBody, mergeBeadTitle, openMergeBeadFor } from '../lib/mergebead.js';
 import { requestSweep } from '../lib/mergesweep.js';
 import { oweClose } from '../lib/owed.js';
 import { beadRow, park, questionType } from '../lib/park.js';
+import { questionHomeSync } from '../lib/homing.js';
 import * as pr from '../lib/pr.js';
 import { baseFor } from '../lib/prbase.js';
 import { landParent } from '../lib/prboard.js';
@@ -185,8 +197,21 @@ const baseFlag = arg('--base');
  * fast-forward, so the worktree must already contain the remote branch's commits.
  */
 const remoteBranchFlag = arg('--branch');
-const tests = arg('--tests') || '';
+// Replaced below by the sentence a green gate run at HEAD supports (bc-ip8t0.5); typed text
+// survives as a note on it, and stands alone only where nothing gates (lib/gateevidence.js).
+let tests = arg('--tests') || '';
 const risk = arg('--risk') || '';
+/**
+ * `--no-picture "<reason>"`: a change under `public/` with nothing to look at (bc-ip8t0.15).
+ * `null` when the flag is absent; `''` when it is present with no reason, which is refused —
+ * the reason is printed on the pull request and the card, and it is the whole claim.
+ */
+const noPicture = has('--no-picture')
+  ? (() => {
+      const v = arg('--no-picture');
+      return v && !v.startsWith('--') ? v : '';
+    })()
+  : null;
 const left = arg('--left') || '';
 const titleArg = arg('--title', '-t');
 const summaryFile = arg('--file', '-f');
@@ -234,13 +259,13 @@ if (process.argv.includes('--also') && !alsoIds.length) {
  */
 const review = has('--review') || has('--no-merge');
 
-const ws = cfg.workspaces.find((w) => w.name === wsName);
+const ws = findWorkspace(cfg, wsName);
 if (!ws || !beadId || has('--help') || has('-h')) {
   console.error(
     'usage: beadcause-deliver -w <workspace> -b <bead> [--base main] [--branch <remote-branch>] [--method merge] [--tests "..."]\n' +
       '                        [--risk "..."] [--left "..."] [--owed "deploy, rebuild"] [--review] [--also <bead>]... [-f summary.md]'
   );
-  console.error(`workspaces: ${cfg.workspaces.map((w) => w.name).join(', ')}`);
+  console.error(`workspaces: ${clientWorkspaces(cfg).map((w) => w.name).join(', ')}`);
   process.exit(1);
 }
 
@@ -345,6 +370,41 @@ if (ahead) {
       6
     );
   }
+}
+
+/**
+ * Gate evidence for the commit being delivered — bc-ip8t0.5, lib/gateevidence.js.
+ *
+ * A code delivery needs a green `b7e-gate` run record whose tree is HEAD's, and `--tests`
+ * becomes the sentence that record supports rather than whatever was typed. Asked here,
+ * with the conflict check and before anything is pushed, for the same reason: a refusal is
+ * only free while nothing has been written to `origin` or to anybody's phone. A repo with
+ * no gate, a docs-only diff and `--review` are let through — see that file's header.
+ */
+if (ahead) {
+  const evidence = await gateEvidence(dir, { upstream, review, typed: tests });
+  if (evidence.required && !evidence.ok) die(evidence.message, 7);
+  if (evidence.required) tests = evidence.tests;
+}
+
+/**
+ * A picture of what changed on screen — bc-ip8t0.15, lib/shotevidence.js.
+ *
+ * A diff that touches `public/` needs `b7e-eyeball` shots of HEAD's `public/` tree at a
+ * phone width in both themes, or `--no-picture "<reason>"`. Asked here, beside the gate,
+ * for the same reason: nothing has been pushed yet. Unlike the gate, `--review` is not let
+ * through — a human about to look is the reader the picture is for.
+ */
+let picture = { required: false, why: 'no-diff' };
+if (ahead) {
+  let changed = [];
+  try {
+    changed = git(['diff', '--name-only', `${upstream}...HEAD`]).split('\n').filter(Boolean);
+  } catch {
+    /* no file list is no visual change we can see; the gate above already read this diff */
+  }
+  picture = pictureEvidence(dir, { files: changed, noPicture });
+  if (picture.required && !picture.ok) die(picture.message, 8);
 }
 
 /* ------------------------------------------------------------------- the bead */
@@ -522,6 +582,32 @@ try {
   die(`could not push ${branch} — ${String(err.message).split('\n').slice(-2).join(' ')}`, 5);
 }
 
+/**
+ * The pictures, published — to a side branch the pull request body links into, and to a copy
+ * on this Mac the card's `images:` can name after the worktree is retired. Both best-effort:
+ * the branch is already on `origin`, and a failed image push is said on the pull request
+ * rather than being the reason finished work does not get one.
+ */
+let shotFiles = [];
+let shotImages = [];
+let shotNote = picture.why === 'declared' ? picture.reason : '';
+if (picture.ok && picture.shots?.length) {
+  const headSha = git(['rev-parse', 'HEAD']);
+  try {
+    shotFiles = publishShots(dir, { shots: picture.shots, bead: beadId, slug, headSha, env: remoteEnv }).files;
+    console.error(`beadcause-deliver: ${shotFiles.length} screenshot${shotFiles.length === 1 ? '' : 's'} pushed for the pull request`);
+  } catch (err) {
+    console.error(`beadcause-deliver: could not push the screenshots — ${first(err)}`);
+    shotNote = `${picture.shots.length} screenshot(s) were taken but could not be pushed to GitHub (${first(err)}); they are on the card.`;
+  }
+  try {
+    shotImages = keepShots(dir, { shots: picture.shots, bead: beadId, headSha });
+  } catch (err) {
+    console.error(`beadcause-deliver: could not keep a copy of the screenshots for the card — ${first(err)}`);
+  }
+}
+const shotsBlock = shotsMarkdown(shotFiles, { noPicture: shotNote });
+
 // Whether this delivery intends to end in a merge, and on what terms. Read before the
 // PR body is built, because the body's last line is a promise about what happens next
 // and it has to be the right one — a merged PR whose description says it is waiting for
@@ -606,14 +692,38 @@ try {
   console.error(`beadcause-deliver: no diffstat for the body — ${first(err)}`);
 }
 
+/**
+ * What the bead said "done" means, checked — bc-ip8t0.4.
+ *
+ * `b7e-accept` used to be opt-in, so whether a worker had run its own acceptance was
+ * something nobody downstream could see. Now every delivery runs the same plan against
+ * this checkout and the verdict goes on the pull request, beside `--tests`.
+ *
+ * Best-effort for the diffstat's reason: a criterion that fails is a finding for the
+ * reviewer, never a reason finished work does not reach `origin`. Only criteria that quote
+ * a `b7e-*` declaring `@grant read` are spawned (lib/accept.js), so nothing here can write.
+ */
+let acceptance = '';
+try {
+  const root = git(['rev-parse', '--show-toplevel']);
+  const run = runPlan(planBead(bead.acceptance_criteria, root), { spawn: spawnSync, cwd: root });
+  acceptance = acceptanceSection(run);
+  console.error(`beadcause-deliver: acceptance — ${acceptanceVerdict(run)}`);
+} catch (err) {
+  acceptance = `**Acceptance check:** could not run — ${first(err)}.`;
+  console.error(`beadcause-deliver: acceptance check did not run — ${first(err)}`);
+}
+
 const prBody = renderBody({
   beadId,
   beadTitle: bead.title || '',
   title,
   summary,
   tests,
+  acceptance,
   risk,
   left,
+  shots: shotsBlock,
   stat,
   base,
   owner,
@@ -662,7 +772,8 @@ if (request) {
     dir,
     request.number,
     `**Updated** — ${ahead} commit${ahead === 1 ? '' : 's'} on \`${branch}\`${changed}.\n\n${summary}` +
-      `${tests ? `\n\n**Tests:** ${tests}` : ''}${risk ? `\n\n**Worth knowing:** ${risk}` : ''}${left ? `\n\n**Left undone:** ${left}` : ''}`
+      `${tests ? `\n\n**Tests:** ${tests}` : ''}${acceptance ? `\n\n${acceptance}` : ''}${risk ? `\n\n**Worth knowing:** ${risk}` : ''}${left ? `\n\n**Left undone:** ${left}` : ''}` +
+      `${shotsBlock ? `\n\n${shotsBlock}` : ''}`
   );
 } else {
   try {
@@ -670,6 +781,39 @@ if (request) {
   } catch (err) {
     die(`gh pr create failed — ${err.message}`, 5);
   }
+}
+
+/* ------------------------------------------- the evals, if an instruction changed */
+
+/**
+ * Measure an instruction edit while its pull request waits — bc-ip8t0.19.
+ *
+ * A tree that carries `evals/watch.mjs` (beadcause does; most repos do not, and for them
+ * this is one `existsSync`) is handed the branch and the base it is going into. The watch
+ * decides: no instruction file changed is one `git diff` and nothing else; otherwise it
+ * unpacks the candidate, starts the fast evals base-versus-candidate in a process of its
+ * own and returns, and the result lands in its history. The worktree's own copy of the
+ * watch is the one run, because that is the candidate's — this file is the main
+ * checkout's, which knows nothing of what the branch changed.
+ *
+ * Nothing about it can fail a delivery: the pull request is already open, and an eval run
+ * that would not start is a line in the log, never a reason to stop.
+ * `BEADCAUSE_EVALS_WATCH=off` turns it off.
+ */
+try {
+  const top = git(['rev-parse', '--show-toplevel']);
+  const watch = path.join(top, 'evals', 'watch.mjs');
+  if (process.env.BEADCAUSE_EVALS_WATCH !== 'off' && fs.existsSync(watch)) {
+    const said = execFileSync(process.execPath, [watch, '--detach', '--base', upstream, '--candidate', 'HEAD', '--trigger', `${beadId} #${request.number}`], {
+      cwd: top,
+      encoding: 'utf8',
+      timeout: 120000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    if (said) console.error(`beadcause-deliver: ${said.split('\n').pop()}`);
+  }
+} catch (err) {
+  console.error(`beadcause-deliver: the eval watch did not start — ${first(err)}`);
 }
 
 /* ------------------------------------------------- the cards already open on it */
@@ -1164,11 +1308,11 @@ async function landHere(landed, { external = false } = {}) {
   // the config's own token, the same shape `bin/endorse.js` uses; a daemon that is not
   // running is a line on stderr and nothing else, because the phone could not have been
   // told by a daemon that is down either way.
-  const daemon = String(process.env.BEADCAUSE_URL || `http://127.0.0.1:${cfg.port || 4318}`).replace(/\/+$/, '');
+  const { base: daemon, token: daemonToken } = daemonFor(cfg, ws.name, process.env.BEADCAUSE_URL);
   try {
     const res = await fetch(`${daemon}/api/landed`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-beadcause-token': cfg.token },
+      headers: { 'content-type': 'application/json', 'x-beadcause-token': daemonToken },
       body: JSON.stringify({
         workspace: ws.name,
         bead: beadId,
@@ -1220,6 +1364,10 @@ const delivery = {
   tests,
   risk,
   left,
+  // The card's pictures (bc-ip8t0.15): copies on this Mac, so they outlive the worktree,
+  // and carried in the block so the queue's own card, raised on a refused merge, has them too.
+  ...(shotImages.length ? { images: shotImages } : {}),
+  ...(picture.why === 'declared' ? { noPicture: picture.reason } : {}),
 };
 
 /* ------------------------------------------------------------- the merge-bead */
@@ -1378,6 +1526,16 @@ const superseded = clearOpenCards(`Superseded by a later delivery of #${request.
 // reads the card's type: every caller finds these by DELIVERY_LABEL.
 const cardType = questionType(bead.issue_type);
 
+/**
+ * The card goes under the work bead's effort — bc-or3e3. 56 of the cl- graph's loose
+ * questions were these "Merge #N?" cards, filed with no parent, so the Inbox showed them
+ * under "No effort" while the effort each one would land sat empty. The card parks the
+ * work bead (below), so the walk starts one step above it: bd refuses an epic blocked by
+ * its own child. A work bead with nothing above it gets a loose card, which the Inbox
+ * groups by that edge; never a refusal — the pull request is already open.
+ */
+const cardParent = questionHomeSync(bd, { parks: [beadId] }).parent;
+
 const out = bd([
   'create',
   '--title',
@@ -1386,6 +1544,7 @@ const out = bd([
   cardType,
   '--priority',
   '1',
+  ...(cardParent ? ['--parent', cardParent, '--no-inherit-labels'] : []),
   '--label',
   'human',
   '--label',

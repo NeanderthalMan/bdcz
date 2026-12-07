@@ -38,6 +38,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { REPO_ROOT, toRepoRel } from '../lib/affected.js';

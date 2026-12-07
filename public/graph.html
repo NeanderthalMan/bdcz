@@ -18,18 +18,13 @@
     <button id="graph-close" class="icon-btn" aria-label="Close tab">✕</button>
   </header>
 
-  <nav class="scope" id="scope" hidden>
-    <button data-scope="bead" class="scope-btn">This bead</button>
-    <button data-scope="all" class="scope-btn">Whole workspace</button>
-  </nav>
-
   <main id="graph-main" class="graph-main">
-    <svg id="canvas" aria-label="Dependency graph"></svg>
+    <svg id="canvas" aria-label="The bead's family: parent, siblings, children and dependencies"></svg>
 
-    <!-- Growth counter. Doubles as the loading line, so the screen is never blank. -->
+    <!-- The loading line, and then the one-line summary of what is live in the family,
+         so the screen is never blank. -->
     <div id="growth" class="growth" hidden>
-      <span id="growth-text">asking bd for the graph…</span>
-      <button id="growth-pause" class="growth-btn" hidden>Pause</button>
+      <span id="growth-text">reading its family…</span>
     </div>
 
     <div id="empty" class="empty" hidden></div>
@@ -81,6 +76,7 @@
        other script, because it can only catch what loads after it — and it is purely
        additive, so a page that fails to load it behaves exactly as it did before. -->
   <script src="/report.js"></script>
+  <script src="/copyid.js" defer></script>
   <!-- The beads that go round the brand dot while this page is fetching. Loaded on
        every page that has a dot to put them on, and driven from report.js's own count of
        what is in flight rather than from anything this view says. See public/orbit.js. -->

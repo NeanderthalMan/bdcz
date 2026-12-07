@@ -41,6 +41,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT, stillRedAll, verdictLine, exitCodeFor } from '../lib/stillred.js';

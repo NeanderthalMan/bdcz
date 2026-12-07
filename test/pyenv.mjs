@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { removeTreeSync } from './helpers/tmp.mjs';
 import {
@@ -208,7 +208,7 @@ check('probeAll labels the winner by env root, and satisfiesAll finds the one ro
   const ldenv = path.join(homeDir, '.local', 'share', 'repo-b', 'ldenv');
   writeFakeEnv(ldenv, { modules: { torch: '2.14.0', diffusers: '0.40.0', transformers: '5.17.0' } });
 
-  const rows = probeAll('repo-b', ['torch', 'diffusers', 'transformers'], { homeDir, repoRoot, scratchpadRoot: path.join(tmp, 'no-scratch-b') });
+  const rows = probeAll('repo-b', ['torch', 'diffusers', 'transformers'], { homeDir, repoRoot, scratchpadRoot: path.join(tmp, 'no-scratch-b'), system: null });
   const labels = rows.map((r) => r.label);
   assert.ok(labels.includes(path.join(repoRoot, '.venv')));
   assert.ok(labels.includes(ldenv));
@@ -327,8 +327,14 @@ check('bin/b7e-pyenv refuses a bad invocation with exit code 2', () => {
 check('bin/b7e-pyenv --json against a --dir fixture names the interpreter satisfying --need, and reports the cache', () => {
   const repoRoot = path.join(tmp, 'cli-repo');
   writeFakeEnv(path.join(repoRoot, '.venv'), { version: '3.12.1', modules: { torch: '2.0.0' } });
+  const noPython = path.join(tmp, 'no-python-path');
+  fs.mkdirSync(noPython, { recursive: true });
+  fs.symlinkSync(execFileSync('which', ['which'], { encoding: 'utf8' }).trim(), path.join(noPython, 'which'));
+  fs.symlinkSync(process.execPath, path.join(noPython, 'node'));
   const res = spawnSync(process.execPath, [BIN, '-w', 'anything-not-configured', '--dir', repoRoot, '--need', 'torch', '--json'], {
     encoding: 'utf8',
+    // A PATH holding only `which` and `node` (the fake env's shebang): the host's own python3 (the studio's has torch) must not compete.
+    env: { ...process.env, PATH: noPython },
   });
   assert.equal(res.status, 0, res.stderr);
   const parsed = JSON.parse(res.stdout);

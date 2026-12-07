@@ -96,7 +96,24 @@
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+  /**
+   * The markdown vendor bundle (/vendor/marked.js, purify.js) is a script tag that can 404 —
+   * a daemon served from a checkout whose public/vendor is missing. Failing soft: the text
+   * as escaped <pre>, and one console error naming the real cause (bc-xl7n.272).
+   */
+  let vendorMissingReported = false;
+  function plainMarkdown(md) {
+    if (!vendorMissingReported) {
+      vendorMissingReported = true;
+      console.error('markdown vendor bundle missing (window.marked / window.DOMPurify): showing plain text — run scripts/vendor.js');
+    }
+    return `<pre class="md-plain">${esc(md)}</pre>`;
+  }
+  const hasMarkdown = () =>
+    !!(window.marked && typeof window.marked.parse === 'function' && window.DOMPurify && typeof window.DOMPurify.sanitize === 'function');
+
   function renderMarkdown(md) {
+    if (!hasMarkdown()) return plainMarkdown(md);
     return window.DOMPurify.sanitize(window.marked.parse(String(md || ''), { breaks: true, gfm: true }), {
       ADD_ATTR: ['target', 'rel'],
     });
@@ -125,6 +142,16 @@
 
   /* -------------------------------------------------------------- the list */
 
+  /* On the list the way up is the bar's `‹ Settings` link; the bare `‹` (to the inbox)
+     would sit beside it and push the space picker onto a second line at phone widths
+     (bc-qzng7.12). Inside an agent the `‹` goes back to the list and `‹ Settings` is
+     hidden, so the bar never carries both. */
+  function atList(on) {
+    $('#back').style.display = on ? 'none' : '';
+    const up = document.querySelector('.settings-up');
+    if (up) up.style.display = on ? '' : 'none';
+  }
+
   function renderList() {
     $('#title').textContent = 'Agents';
     $('#list').hidden = false;
@@ -132,6 +159,7 @@
     $('#ws-btn').hidden = false;
     $('#ws-btn').textContent = `📁 ${state.workspace}`;
     $('#back').setAttribute('href', '/');
+    atList(true);
 
     $('#system').hidden = true;
     $('#system-list').innerHTML = state.system
@@ -222,6 +250,7 @@
     $('#ws-btn').hidden = false;
     $('#ws-btn').textContent = `📁 ${state.workspace}`;
     $('#back').setAttribute('href', '/foundations');
+    atList(false);
 
     for (const t of document.querySelectorAll('.tab')) {
       const on = t.dataset.tab === state.tab;
@@ -301,6 +330,7 @@
     $('#title').textContent = state.system.title;
     $('#ws-btn').hidden = true;
     $('#back').setAttribute('href', '/foundations');
+    atList(false);
     $('#system').innerHTML = `<p class="lede">${esc(state.system.purpose)}</p>${cardHtml(state.system, state.cardFields)}
       <p class="f-hint">Changing this card is a reviewed commit, not an amendment: nothing is beadcause, so nobody can ask to amend it.</p>`;
   }
@@ -609,7 +639,9 @@
         : `A session start loads the ${kb(h.indexBytes)} index and the notes it picks, not the whole ${kb(h.storeBytes)} store.`;
     const retired =
       `In the last ${h.days} days ${plural(h.archived, 'note was', 'notes were')} archived and ${plural(h.superseded, 'was', 'were')} superseded. ` +
-      (h.promoted === null ? 'Promotions to the README, a test or a lint are not measured until the curator files them.' : `${plural(h.promoted, 'note was', 'notes were')} promoted.`);
+      (h.promoted === null || h.promoted === undefined
+        ? 'Promotions to the README, a test or a lint are not measured.'
+        : `${plural(h.promoted, 'of them was', 'of them were')} promoted to the README, a test or a lint.`);
     return `
       <article class="card">
         <div class="card-head">
@@ -740,6 +772,8 @@
   /* ------------------------------------------------------------------- chat */
 
   async function openChat() {
+    // Words left unsent when a phone reaped this page, back in the strip for this agent.
+    queue.restore();
     if (state.chat) return;
     // Resume the newest chat with this agent rather than opening a fresh one every
     // visit: a conversation you had yesterday about why it did something is exactly
@@ -828,14 +862,18 @@
    * back out, because the queue is holding the words and drawing them in both places
    * would look like the message went twice.
    */
-  async function deliver(text) {
+  async function deliver(text, { once } = {}) {
     const c = await ensureChat();
     const msg = { role: 'user', text, at: new Date().toISOString() };
     state.chat.messages = [...(state.chat.messages || []), msg];
     state.chat.status = 'thinking';
     renderChat();
     try {
-      await api('/api/console/message', { method: 'POST', body: JSON.stringify({ id: c.id, text }) });
+      await api('/api/console/message', {
+        method: 'POST',
+        headers: once ? { 'x-beadcause-once': once } : {},
+        body: JSON.stringify({ id: c.id, text }),
+      });
     } catch (err) {
       state.chat.messages = (state.chat.messages || []).filter((m) => m !== msg);
       state.chat.status = 'idle';
@@ -854,6 +892,9 @@
    */
   const queue = window.beadcause.sendQueue.create({
     deliver,
+    // Keyed by the agent being talked to, which is only known once one is opened — see
+    // `restore()` where it is.
+    persist: { key: () => (state.agent ? `agent:${state.agent.id}` : null) },
     onError: (err, { willRetry }) => {
       if (err.message === 'token rejected') return;
       if (err.status === 409 || willRetry) return;

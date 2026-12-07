@@ -18,6 +18,7 @@ import {
   approveRefusal,
   askRouter,
   demoHistory,
+  demoLinkFor,
   demoRows,
   dropGreen,
   slugOfBranch,
@@ -130,6 +131,38 @@ await check('the one you came back from is first, then whatever is on green, the
     demoRows({ card, records, green: { id: records[1].id }, from: records[0].id }).map((r) => r.number),
     [1, 2, 4, 3]
   );
+});
+
+await check('a link asking for one pull request puts it first, whatever its head (bc-sj8k.5)', () => {
+  const card = { prs: [pr(1), pr(2), pr(3), pr(4)] };
+  const records = [record(1, sha('1')), record(2, sha('2'))];
+  assert.deepEqual(
+    demoRows({ card, open: 3 }).map((r) => r.number),
+    [3, 4, 2, 1]
+  );
+  // Above green too: the link is the reason you are on this page.
+  assert.deepEqual(
+    demoRows({ card, records, green: { id: records[1].id }, open: 1 }).map((r) => r.number),
+    [1, 2, 4, 3]
+  );
+  // A number that is not an open pull request changes nothing.
+  assert.deepEqual(
+    demoRows({ card, open: 99 }).map((r) => r.number),
+    [4, 3, 2, 1]
+  );
+});
+
+await check('demoLinkFor links a delivery of this repo, by number, and nothing else', () => {
+  const d = { repo: 'NeanderthalMan/beadcause', number: 42, url: 'https://github.com/NeanderthalMan/beadcause/pull/42' };
+  assert.equal(demoLinkFor(d, 'neanderthalman/beadcause'), '/demo?open=42');
+  // The repo can come out of the URL when the block has no `repo:`.
+  assert.equal(demoLinkFor({ number: 7, url: 'https://github.com/NeanderthalMan/beadcause/pull/7' }, 'NeanderthalMan/beadcause'), '/demo?open=7');
+  // Another repo's card: green cannot serve it, so no link.
+  assert.equal(demoLinkFor({ ...d, repo: 'NeanderthalMan/sorrel' }, 'NeanderthalMan/beadcause'), null);
+  // Not known yet which repo this daemon is: no link rather than a guess.
+  assert.equal(demoLinkFor(d, null), null);
+  assert.equal(demoLinkFor(null, 'NeanderthalMan/beadcause'), null);
+  assert.equal(demoLinkFor({ ...d, number: 'x' }, 'NeanderthalMan/beadcause'), null);
 });
 
 await check('no card is no rows, not a throw', () => {

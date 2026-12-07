@@ -157,7 +157,10 @@
     return `${verb} ${esc(a)}${a === 'just now' ? '' : ' ago'}`;
   }
 
-  const graphUrl = (ws, id) => `/graph?ws=${encodeURIComponent(ws)}${id ? `&id=${encodeURIComponent(id)}` : ''}`;
+  /** A bead's graph — its family (bc-1kwl.41). Always a bead's: there is no whole-workspace
+   * graph to fall back to, so a row with no bead gets no link rather than a page that can
+   * only say so. */
+  const graphUrl = (ws, id) => `/graph?ws=${encodeURIComponent(ws)}&id=${encodeURIComponent(id)}`;
 
   /** The one address a session has anywhere in the app — see public/session.js. */
   const sessionUrl = (pid) => `/session?pid=${encodeURIComponent(pid)}`;
@@ -358,12 +361,12 @@
     if (a.quiet) return { text: `quiet hours · watching, not launching`, tone: 'held' };
     if (a.surveying) return { text: 'surveying for work worth proposing', tone: 'live' };
     // Coders against `limit`, because that is the only pair the daemon actually rations
-    // together. An EpicAdvocate is counted in its own section's summary and comes out of
+    // together. An EffortAdvocate is counted in its own section's summary and comes out of
     // `epicLimit`; adding it here would make the head chip say `2 of 1 sessions`.
     if (codersOf(a).length)
       return { text: `${codersOf(a).length} of ${plural(a.limit, 'session')}`, tone: 'live' };
     if (plannersOf(a).length)
-      return { text: `${plural(plannersOf(a).length, 'beadepic')} being planned`, tone: 'live' };
+      return { text: `${plural(plannersOf(a).length, 'effort')} being planned`, tone: 'live' };
     if (a.queue) return { text: `${plural(a.queue, 'bead')} ready, none picked up`, tone: 'warn' };
     return { text: 'clear — no ready beads', tone: '' };
   }
@@ -599,6 +602,7 @@
    * muted: every other pill here names something on this screen, and these two name a
    * window on somebody else's desk, which you can only settle by asking them.
    */
+  const FOLD = '<!--fold-->';
   function domainHtml(w, a) {
     const c = w?.counts || {};
     const unplaced = (a && a.heldByRepo) || [];
@@ -609,12 +613,14 @@
     const claimed = (a && a.heldByLease) || [];
     const onFiles = (a && a.heldByClaim) || [];
     const colliding = (a && a.heldBySurface) || [];
+    const undeclared = (a && a.heldByUndeclared) || [];
     const busyFiles = (a && a.filesBusy) || [];
     const stood = (a && a.stoodDown) || [];
     const orphans = (a && a.heldByNoRoot) || [];
     const paused = (a && a.heldByPause) || [];
     const undecided = (a && a.heldByUndecided) || [];
     const owedRetry = (a && a.heldByOwed) || [];
+    const noAcceptance = (a && a.heldByAcceptance) || [];
     const gaveUp = (a && a.givenUp) || [];
     const deptFull = (a && a.heldByDept) || [];
     const relayBroken = (a && a.relayProblems) || [];
@@ -633,61 +639,7 @@
       c.held ? `<a class="pill muted" href="/endorse">${c.held} held for endorsement</a>` : '',
       c.inProgress ? `<span class="pill on">${c.inProgress} in progress</span>` : '',
       c.blocked ? `<span class="pill p1">${c.blocked} blocked</span>` : '',
-      a && a.queue ? `<span class="pill mine">${a.queue} for the advocate</span>` : '',
-      // How many checkouts one workspace name is standing for. Absent for every
-      // single-repo workspace, which is almost all of them — and the tooltip is the
-      // approved list, because "northwind" on its own no longer says what is in scope.
-      a && a.repos?.length
-        ? `<span class="pill muted" title="${esc(a.repos.join('\n'))}">${a.repos.length} checkout${
-            a.repos.length === 1 ? '' : 's'
-          }</span>`
-        : '',
-      a && a.deferredByPriority
-        ? `<span class="pill muted">${a.deferredByPriority} below the priority floor</span>`
-        : '',
-      // Toned `p1` rather than `muted`, unlike every other hold on this row: the others
-      // clear themselves when a window closes or a pull request merges, and this one
-      // never does. It is waiting on an edit, and the tooltip is where the edit is named.
-      unplaced.length
-        ? `<span class="pill p1" title="${esc(unplaced.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${unplaced.length} naming no checkout</span>`
-        : '',
-      waiting.length
-        ? `<span class="pill muted" title="${esc(waiting.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${waiting.length} waiting on ${waiting.length === 1 ? 'its children' : 'their children'}</span>`
-        : '',
-      // `p1` rather than `muted`, with `heldByRepo`: those are the two holds on this row
-      // that no amount of waiting resolves. This one is waiting on somebody deciding
-      // where the work belongs, and the tooltip names each bead so the decision can be
-      // made from the sheet the id takes you to. See lib/underroot.js.
-      orphans.length
-        ? `<span class="pill p1" title="${esc(orphans.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${orphans.length} with nothing decided above ${orphans.length === 1 ? 'it' : 'them'}</span>`
-        : '',
-      paused.length
-        ? `<span class="pill muted" title="${esc(
-            paused.map((h) => `${h.id} — ${h.why}`).join('\n')
-          )}">${paused.length} under a paused beadepic</span>`
-        : '',
-      // `heldByUndecided` is the twelfth (bc-jvt0.4), and the only one waiting on a
-      // *judgement*: an owned epic with no children that nothing has yet said the shape of.
-      // `p1` with `heldByRepo` and `heldByNoRoot` — the holds no amount of waiting resolves
-      // — and it is theirs rather than `heldByPause`'s `muted` even though the fix is also
-      // one tap, because a pause is already known to whoever pressed it and this is not
-      // known to anybody. The tooltip carries the reason, which names both ways out.
-      undecided.length
-        ? `<span class="pill p1" title="${esc(
-            undecided.map((h) => `${h.id} — ${h.why}`).join('\n')
-          )}">${undecided.length} childless beadepic${undecided.length === 1 ? '' : 's'} nobody has decided the shape of</span>`
-        : '',
-      // `heldByOwed` is the thirteenth (bc-4r10.20), and the only one whose second party
-      // is a ledger entry rather than a window, a branch, a machine or a file: this bead's
-      // merge-bead already closed on a merge, and `lib/owed.js` is retrying the work
-      // bead's own close every poll. `muted` rather than `p1`, with the others that clear
-      // on their own — the ordinary life of one of these is a poll or two, not a wait
-      // anybody has to act on.
-      owedRetry.length
-        ? `<span class="pill muted" title="${esc(
-            owedRetry.map((h) => `${h.id} — ${h.why}`).join('\n')
-          )}">${owedRetry.length} already merged, closing on retry</span>`
-        : '',
+      a && a.queue ? `<span class="pill mine">${a.queue} queued to start</span>` : '',
       // The eleventh, and the only pill on this row naming a bead that is (usually) still
       // *in* the queue the pill beside it counts (bc-xl7n.111 — and bc-xl7n.117 for the
       // claimed ones, which are not). `p1` with `heldByRepo` and
@@ -698,8 +650,85 @@
             gaveUp.length
           } given up on after ${a.attemptCap} attempt${a.attemptCap === 1 ? '' : 's'}</span>`
         : '',
+      // bc-ip8t0.9: everything above this line is what the row is *for* — how much there
+      // is, what is moving, what is stuck. Everything below it is one of the many reasons a
+      // ready bead is being held, and a phone opening on thirteen of those read as noise.
+      // They fold behind one `+N more` toggle (`FOLD` is split on below), toned `p1` when
+      // any of them is waiting on a person, so a fold never hides that something is.
+      FOLD,
+      // How many checkouts one workspace name is standing for. Absent for every
+      // single-repo workspace, which is almost all of them — and the tooltip is the
+      // approved list, because "globex" on its own no longer says what is in scope.
+      a && a.repos?.length
+        ? `<span class="pill muted" title="${esc(a.repos.join('\n'))}">${a.repos.length} checkout${
+            a.repos.length === 1 ? '' : 's'
+          }</span>`
+        : '',
+      a && a.deferredByPriority
+        ? `<span class="pill muted">${a.deferredByPriority} too low priority to start</span>`
+        : '',
+      // Toned `p1` rather than `muted`, unlike every other hold on this row: the others
+      // clear themselves when a window closes or a pull request merges, and this one
+      // never does. It is waiting on an edit, and the tooltip is where the edit is named.
+      unplaced.length
+        ? `<span class="pill p1" title="${esc(unplaced.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${unplaced.length} not tied to a checkout</span>`
+        : '',
+      waiting.length
+        ? `<span class="pill muted" title="${esc(waiting.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${waiting.length} waiting on ${waiting.length === 1 ? 'its children' : 'their children'}</span>`
+        : '',
+      // `p1` rather than `muted`, with `heldByRepo`: those are the two holds on this row
+      // that no amount of waiting resolves. This one is waiting on somebody deciding
+      // where the work belongs, and the tooltip names each bead so the decision can be
+      // made from the sheet the id takes you to. See lib/underroot.js.
+      orphans.length
+        ? `<span class="pill p1" title="${esc(orphans.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${orphans.length} not under any effort</span>`
+        : '',
+      paused.length
+        ? `<span class="pill muted" title="${esc(
+            paused.map((h) => `${h.id} — ${h.why}`).join('\n')
+          )}">${paused.length} under a paused effort</span>`
+        : '',
+      // `heldByUndecided` is the twelfth (bc-jvt0.4), and the only one waiting on a
+      // *judgement*: an owned epic with no children that nothing has yet said the shape of.
+      // `p1` with `heldByRepo` and `heldByNoRoot` — the holds no amount of waiting resolves
+      // — and it is theirs rather than `heldByPause`'s `muted` even though the fix is also
+      // one tap, because a pause is already known to whoever pressed it and this is not
+      // known to anybody. The tooltip carries the reason, which names both ways out.
+      undecided.length
+        ? `<span class="pill p1" title="${esc(
+            undecided.map((h) => `${h.id} — ${h.why}`).join('\n')
+          )}">${undecided.length} empty effort${undecided.length === 1 ? '' : 's'} with no plan yet</span>`
+        : '',
+      // `heldByUndeclared` (bc-ip8t0.25): children of an owned beadepic whose files nobody
+      // has declared, held while their siblings are in flight. `p1`, because the fix is an
+      // edit on each bead — declare its files or mark it `surface:unknown` — and the tooltip
+      // names each bead and what it waits for, which is the sentence that says how.
+      undeclared.length
+        ? `<span class="pill p1" title="${esc(
+            undeclared.map((h) => `${h.id} — ${h.why}`).join('\n')
+          )}">${undeclared.length} waiting for a list of files</span>`
+        : '',
+      // `heldByAcceptance` (bc-ip8t0.74): beads created after the acceptance hold began that
+      // say nothing about what done is. `p1`, because nothing clears it but a tap on the
+      // drafted-acceptance card or an edit; the tooltip names each bead and that card.
+      noAcceptance.length
+        ? `<span class="pill p1" title="${esc(
+            noAcceptance.map((h) => `${h.id} — ${h.why}`).join('\n')
+          )}">${noAcceptance.length} waiting for acceptance criteria</span>`
+        : '',
+      // `heldByOwed` is the thirteenth (bc-4r10.20), and the only one whose second party
+      // is a ledger entry rather than a window, a branch, a machine or a file: this bead's
+      // merge-bead already closed on a merge, and `lib/owed.js` is retrying the work
+      // bead's own close every poll. `muted` rather than `p1`, with the others that clear
+      // on their own — the ordinary life of one of these is a poll or two, not a wait
+      // anybody has to act on.
+      owedRetry.length
+        ? `<span class="pill muted" title="${esc(
+            owedRetry.map((h) => `${h.id} — ${h.why}`).join('\n')
+          )}">${owedRetry.length} merged, still closing</span>`
+        : '',
       twins.length
-        ? `<span class="pill muted" title="${esc(twins.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${twins.length} the same job under another id</span>`
+        ? `<span class="pill muted" title="${esc(twins.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${twins.length} duplicate${twins.length === 1 ? '' : 's'} of another bead</span>`
         : '',
       prs.length
         ? `<a class="pill muted" href="/prs" title="${esc(prs.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${prs.length} in an open pull request</a>`
@@ -721,7 +750,7 @@
       // after an hour (`standDown` in lib/advocate.js), so a pill that is here is about
       // something that happened while you were not looking.
       stood.length
-        ? `<span class="pill p1" title="${esc(stood.map((s) => `${s.id} — ${s.why}`).join('\n'))}">${stood.length} stood down for another Mac</span>`
+        ? `<span class="pill p1" title="${esc(stood.map((s) => `${s.id} — ${s.why}`).join('\n'))}">${stood.length} left to another Mac</span>`
         : '',
       // The eighth, and the first that names a *file*: a bead held because another session
       // on this laptop already has its hands on what it would touch (bc-mp8c). `muted`,
@@ -739,14 +768,14 @@
       colliding.length
         ? `<span class="pill muted" title="${esc(colliding.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${
             colliding.length
-          } deferred a tick behind the same files</span>`
+          } waiting a moment for the same files</span>`
         : '',
       // And the near miss, which is not a hold and must not read as one: the same collision
       // over a surface guessed from the bead's text, dispatched anyway because a guess may
       // not withhold work (bc-hrno). It is here so that the question "would holding on a
       // guess have helped?" can be answered from the screen rather than from a hunch.
       busyFiles.length
-        ? `<span class="pill muted" title="${esc(busyFiles.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${busyFiles.length} opened onto a busy file</span>`
+        ? `<span class="pill muted" title="${esc(busyFiles.map((h) => `${h.id} — ${h.why}`).join('\n'))}">${busyFiles.length} started on a file in use</span>`
         : '',
       // The fourteenth (bc-ogicx.6), and the only pill on this row that a *repo* asked
       // for. Every other hold here is this program's arithmetic, another machine's claim
@@ -795,7 +824,20 @@
         ? `<a class="pill muted" href="/history" title="Every bead this space has ever had, newest first — the closed ones among them">${c.closed} closed</a>`
         : '',
     ].filter(Boolean);
-    return `<div class="mon-domain">${pills.join('')}</div>`;
+    // `closed` is last and stays out of the fold: it is finished work, not a hold.
+    const last = c.closed ? pills.pop() : '';
+    const at = pills.indexOf(FOLD);
+    const lead = pills.slice(0, at);
+    const tail = pills.slice(at + 1);
+    const key = `${w?.name || a?.workspace || ''}:holds`;
+    const shown = isOpen(key);
+    const loud = tail.some((p) => p.includes('class="pill p1"'));
+    const more = tail.length
+      ? `<button type="button" class="pill mon-more${loud && !shown ? ' p1' : ''}" data-toggle="${esc(key)}" aria-expanded="${shown}" title="Why the rest of the ready beads are being held">${
+          shown ? 'fewer' : `+${tail.length} more`
+        }</button>`
+      : '';
+    return `<div class="mon-domain">${lead.join('')}${shown ? tail.join('') : ''}${more}${last}</div>`;
   }
 
   /** A collapsible section. `count` sits in the summary so a shut panel still counts. */
@@ -833,7 +875,11 @@
    * subset that is actually enrolled, and never quote `epicsOf(a).length` as a count of
    * advocated epics.
    */
-  const epicsOf = (a) => (Array.isArray(a.epicAdvocates) ? a.epicAdvocates : []);
+  const epicsOf = (a) => {
+    // `epicAdvocates` is the field's name on a daemon older than the Effort Advocate's rename.
+    const list = a.effortAdvocates ?? a.epicAdvocates;
+    return Array.isArray(list) ? list : [];
+  };
 
   /** The epics in the roster that somebody has actually put an advocate on — `e.assigned`. */
   const assignedOf = (a) => epicsOf(a).filter((e) => e.assigned);
@@ -843,7 +889,7 @@
    * produced them and the repo they all belong to.
    *
    * **The split is Adam's answer to bc-w156.2, and it is a hybrid rather than one of the
-   * three options that were offered.** Verbatim: *"shown under EpicAdvocate if they were
+   * three options that were offered.** Verbatim: *"shown under EffortAdvocate if they were
    * produced by its work or by the agents it spawns. per workspace otherwise."* The
    * per-workspace half is what dissolves the objection that killed per-advocate on its
    * own — an endorsement no advocate owns does not vanish from the console, it lands in
@@ -949,16 +995,16 @@
    * There is more than one advocate per card and there has been since epic planning
    * landed, but the page only ever drew one of them. The **repo advocate** is the card
    * itself — its name is the heading, its state is the chip beside it — and an
-   * **EpicAdvocate** is a window opened on one epic to write that epic's plan
-   * (`wantsAdvocate` in lib/epicadvocate.js: an epic or P0 that is open and owned).
+   * **EffortAdvocate** is a window opened on one epic to write that epic's plan
+   * (`wantsAdvocate` in lib/effortadvocate.js: an epic or P0 that is open and owned).
    * Both decide what gets worked on; only one of them was visible, and the other was
    * indistinguishable from an ordinary session in "Working now".
    *
-   * This section is the repo advocate alone. Each EpicAdvocate gets a **card** of its
+   * This section is the repo advocate alone. Each EffortAdvocate gets a **card** of its
    * own — `epicCard` below, at the same level as this one — because an advocate is a
    * thing with a state, a queue, a budget and a pause of its own, not a row in somebody
    * else's list and not a fold inside somebody else's card. It was a fold until bc-henk,
-   * and the nesting said the EpicAdvocates belonged to the repo advocate; they do not.
+   * and the nesting said the EffortAdvocates belonged to the repo advocate; they do not.
    */
   function advocatesHtml(a) {
     // Deliberately *not* `stateOf(a)`: that sentence is already the chip in this card's
@@ -984,9 +1030,9 @@
         <span class="work-title">The repo advocate</span>
         <span class="work-sub"><span class="pill id">${esc(a.workspace)}</span>
           <span class="tag dim">${esc(codersOf(a).length)} of ${esc(a.limit)} sessions</span>
-          <span class="tag dim" title="EpicAdvocates come out of their own budget (maxEpicAdvocates). Stepping the session limit above does not change this number.">${esc(
+          <span class="tag dim" title="EffortAdvocates come out of their own budget (maxEffortAdvocates). Stepping the session limit above does not change this number.">${esc(
             plannersOf(a).length
-          )} of ${esc(a.epicLimit ?? 0)} EpicAdvocates</span>
+          )} of ${esc(a.epicLimit ?? 0)} EffortAdvocates</span>
           ${held}
         </span>
       </span>
@@ -1004,11 +1050,11 @@
       repo +
       `<p class="subtitle">${esc(
         assigned.length
-          ? `${plural(assigned.length, 'beadepic')} have an advocate assigned — one card each, directly below this one, for as long as the beadepic is open.` +
-            (unassigned ? ` ${plural(unassigned, 'more open beadepic')} could have one and has not been assigned yet.` : '')
+          ? `${plural(assigned.length, 'effort')} have an advocate assigned — one card each, directly below this one, for as long as the effort is open.` +
+            (unassigned ? ` ${plural(unassigned, 'more open effort')} could have one and has not been assigned yet.` : '')
           : roster.length
-            ? `No beadepic has an advocate assigned yet — ${plural(roster.length, 'open beadepic')} could have one. One is assigned per beadepic that is open and owned.`
-            : 'No beadepic has an advocate assigned. One is assigned per beadepic that is open and owned.'
+            ? `No effort has an advocate assigned yet — ${plural(roster.length, 'open effort')} could have one. One is assigned per effort that is open and owned.`
+            : 'No effort has an advocate assigned. One is assigned per effort that is open and owned.'
       )}</p>`
     );
   }
@@ -1016,7 +1062,7 @@
   /**
    * The windows this epic's own plan put up.
    *
-   * A group is dispatched by an EpicAdvocate's judgement and carries the epic it came
+   * A group is dispatched by an EffortAdvocate's judgement and carries the epic it came
    * from (`w.group.epic`, written at the launch seam in lib/advocate.js), so the sessions
    * an epic is responsible for are knowable rather than guessed at. Coders only: the
    * planner window is `e.window` and is drawn once, at the top of this card.
@@ -1050,7 +1096,7 @@
     if (e.paused) return { text: 'paused · nothing new below it', tone: 'held' };
     const w = e.window;
     if (w && w.ended) return { text: 'the window has exited', tone: 'warn' };
-    if (w) return { text: "writing this beadepic's plan", tone: 'live' };
+    if (w) return { text: "writing this effort's plan", tone: 'live' };
     if (!e.assigned) return { text: 'not yet assigned — nobody has put an advocate on it', tone: '' };
     return { text: e.why || 'no window', tone: '' };
   }
@@ -1060,17 +1106,17 @@
    *
    * The lifetime is the whole design, and it is the graph's rather than a window's: a
    * card appears when an epic is open and owned, and it is gone when that epic **closes**
-   * — not when a window exits. Before this, an EpicAdvocate *was* its window, so it
+   * — not when a window exits. Before this, an EffortAdvocate *was* its window, so it
    * existed for the few minutes one was up: on 2026-08-13 twenty epics had an advocate
    * assigned in this repo, one had a window, and the console drew one row.
    *
    * So an epic without a window is drawn as fully as one with it, and says which of the
    * two reasons it is: out of budget, or nothing under it is ready to plan yet. Neither
-   * is a fault and both are actionable — the first by stepping `maxEpicAdvocates`, the
+   * is a fault and both are actionable — the first by stepping `maxEffortAdvocates`, the
    * second by looking at what is under the epic.
    *
-   * **A card rather than a section inside the repo's, which is bc-henk.** An EpicAdvocate
-   * has its own budget (`maxEpicAdvocates`), its own state, its own pause and its own
+   * **A card rather than a section inside the repo's, which is bc-henk.** An EffortAdvocate
+   * has its own budget (`maxEffortAdvocates`), its own state, its own pause and its own
    * queue; drawing it folded inside the repo advocate's card said it was a part of that
    * advocate, and it is not one. It also cost the sessions it dispatches a home: they
    * were rows in the repo's "Working now", indistinguishable from the beads the repo
@@ -1103,10 +1149,10 @@
         key
       )}" data-id="${esc(e.id)}" title="${esc(
         e.paused
-          ? 'Start dispatching under this beadepic again'
-          : 'Stop dispatching anything new under this beadepic. Windows already open keep their slots, finish their own work, and are asked to write a debrief first.'
+          ? 'Start dispatching under this effort again'
+          : 'Stop dispatching anything new under this effort. Windows already open keep their slots, finish their own work, and are asked to write a debrief first.'
       )}">${e.paused ? 'Resume' : 'Pause'}</button>` +
-      `<a class="work-graph" href="${esc(graphUrl(key, e.id))}">Open the beadepic →</a>`;
+      `<a class="work-graph" href="${esc(graphUrl(key, e.id))}">Open the effort →</a>`;
 
     const body = `
       ${
@@ -1114,7 +1160,7 @@
           ? `<a class="work-row adv-worker" href="${esc(live ? sessionUrl(w.pid) : graphUrl(key, e.id))}">
               <span class="work-phase">${live && !w.ended ? '<span class="spark"></span>' : '◍'}</span>
               <span class="work-main">
-                <span class="work-title">Writing this beadepic's plan</span>
+                <span class="work-title">Writing this effort's plan</span>
                 <span class="work-sub">
                   ${w.beads ? `<span class="tag">over ${esc(plural(w.beads, 'bead'))}</span>` : ''}
                   ${w.claimed ? '<span class="tag ok">claimed</span>' : '<span class="tag">not claimed yet</span>'}
@@ -1135,8 +1181,8 @@
             // head, and an open one is where you came to read why.
             `<p class="subtitle">No window right now — ${esc(
               e.assigned
-                ? `${e.why || 'no reason recorded'}. The advocate stays assigned to this beadepic either way; it goes when the beadepic closes.`
-                : "nobody has put an advocate on this beadepic yet. It qualifies for one — open it, above, to assign one."
+                ? `${e.why || 'no reason recorded'}. The advocate stays assigned to this effort either way; it goes when the effort closes.`
+                : "nobody has put an advocate on this effort yet. It qualifies for one — open it, above, to assign one."
             )}</p>`
       }
       ${
@@ -1155,7 +1201,7 @@
         mine.length
           ? `<div class="session-label">Working now <span>${esc(
               plural(mine.length, 'session')
-            )} dispatched from this beadepic's plan.</span></div>` + mine.map((x) => workerRow(a, x)).join('')
+            )} dispatched from this effort's plan.</span></div>` + mine.map((x) => workerRow(a, x)).join('')
           : ''
       }
       ${
@@ -1170,7 +1216,7 @@
           `${fold}:held`,
           key,
           heldRows || [],
-          'Filed under this beadepic and waiting on you. Nothing will open a session on them until they are endorsed.'
+          'Filed under this effort and waiting on you. Nothing will open a session on them until they are endorsed.'
         )
       }`;
 
@@ -1216,7 +1262,7 @@
    *
    * Emitted immediately after that repo's own card rather than gathered into a block of
    * their own, so a repo and its epics stay one readable run on a phone: you scroll past
-   * beadcause and its four epics, then northwind and its two, rather than past every repo
+   * beadcause and its four epics, then globex and its two, rather than past every repo
    * and then every epic in the space.
    */
   const epicCards = (w, a) => {
@@ -1248,13 +1294,13 @@
       // with its bead open has given up, so without this chip the one window doing
       // exactly the right thing is drawn identically to the one that ran out of room.
       w.planning
-        ? '<span class="tag ok" title="A planner writes this beadepic\'s plan and no code. It ends with its bead still open, which is correct here and a give-up everywhere else.">EpicAdvocate — planning</span>'
+        ? '<span class="tag ok" title="A planner writes this effort\'s plan and no code. It ends with its bead still open, which is correct here and a give-up everywhere else.">EffortAdvocate — planning</span>'
         : '',
       // And which group of an epic's plan this window is. Without it, the four windows one
       // judgement dispatched read as four unrelated beads that happened to start together.
       w.group?.name
         ? `<span class="tag" title="${esc(
-            `One group of ${w.group.epic || 'a beadepic'}'s plan — an EpicAdvocate decided these beads belong in one change`
+            `One group of ${w.group.epic || 'an effort'}'s plan — an EffortAdvocate decided these beads belong in one change`
           )}">${esc(w.group.name)}${w.group.epic ? ` · from ${esc(w.group.epic)}'s plan` : ''}</span>`
         : '',
       // A batch head stands for several beads and the row shows one title. Without this
@@ -1273,8 +1319,8 @@
         : '',
       w.sessionStatus ? `<span class="tag">${esc(w.sessionStatus)}</span>` : '',
       // Which checkout the window is actually open in. Only ever present where the
-      // workspace holds more than one, which is why there is no chip on a sorrel row
-      // saying "sorrel" — see `repoNameFor` in lib/advocate.js.
+      // workspace holds more than one, which is why there is no chip on a single-repo
+      // workspace's row saying its own name — see `repoNameFor` in lib/advocate.js.
       w.repo ? `<span class="tag">${esc(w.repo)}</span>` : '',
       w.pid ? `<span class="tag dim">pid ${esc(w.pid)}</span>` : '',
       w.attempt > 1 ? `<span class="tag warn">attempt ${esc(w.attempt)}</span>` : '',
@@ -1340,7 +1386,10 @@
    */
   function parkedRow(p) {
     const back = Number(p.resumes) || 0;
-    return `<a class="work-row adv-worker" href="${esc(graphUrl(p.workspace, p.bead || ''))}">
+    // A row, not a link, when it names no bead: the graph is a bead's, and there is no
+    // other page that is about a parked session's workspace as a whole.
+    const tag = p.bead ? `a class="work-row adv-worker" href="${esc(graphUrl(p.workspace, p.bead))}"` : 'div class="work-row adv-worker"';
+    return `<${tag}>
       <span class="work-phase">↩</span>
       <span class="work-main">
         <span class="work-title">${esc(p.title || p.bead || p.sessionId.slice(0, 8))}</span>
@@ -1351,7 +1400,7 @@
         </span>
       </span>
       <time>${esc(age(p.at))}</time>
-    </a>`;
+    </${p.bead ? 'a' : 'div'}>`;
   }
 
   /**
@@ -1569,7 +1618,7 @@
    * The queue for one workspace, as cards — one per repo of it that owes a ship.
    *
    * A workspace and a repo are the same thing for every personal space here and are
-   * emphatically not for Northwind, whose one tracker fronts forty checkouts. The
+   * emphatically not for Globex, whose one tracker fronts forty checkouts. The
    * advocate is per *workspace*, so its card can legitimately hold several of these, and
    * each carries its own key: two rows arming one button would be one tap deploying the
    * wrong service, which is the bug bc-l853.6 was.
@@ -1814,7 +1863,7 @@
       .join('');
 
     // The coders this repo's advocate opened that no epic's plan claims. The ones an
-    // EpicAdvocate dispatched are on that epic's own card — one window, one card, which
+    // EffortAdvocate dispatched are on that epic's own card — one window, one card, which
     // is the half of bc-henk you can see. `carded` rather than `w.group?.epic` alone: a
     // group whose epic has since closed has lost its card, and its windows have to land
     // somewhere rather than nowhere.
@@ -1859,13 +1908,13 @@
           ? unclaimed.map((x) => workerRow(a, x)).join('')
           : `<p class="subtitle">${
               elsewhereCount
-                ? 'No coding session here that a beadepic has not claimed.'
+                ? 'No coding session here that an effort has not claimed.'
                 : 'No coding sessions open from this advocate.'
-            } EpicAdvocates have cards of their own below.</p>`) +
+            } EffortAdvocates have cards of their own below.</p>`) +
           (elsewhereCount
             ? `<p class="subtitle">${esc(
                 plural(elsewhereCount, 'more session')
-              )} came out of a beadepic's plan and ${elsewhereCount === 1 ? 'is' : 'are'} on that beadepic's card below.</p>`
+              )} came out of an effort's plan and ${elsewhereCount === 1 ? 'is' : 'are'} on that effort's card below.</p>`
             : ''),
         { tone: codersOf(a).length ? 'live' : '' }
       ),
@@ -2028,7 +2077,6 @@
           ago(a.lastLaunchAt, 'launched'),
           ago(a.lastProposalAt, 'proposed'),
         ].join(' · ')}</div>
-        <a class="work-graph" href="${esc(graphUrl(key))}">Graph →</a>
       </div>
     </article>`;
   }
@@ -2044,7 +2092,7 @@
    * nothing. The roster is those three settings answered by the daemon that reads them:
    * where switching one on would work, this is where the switch is, and where it would
    * not, this is where the reason is. Which is the whole of this bead — the console
-   * gave no hint the setting existed, and giving northwind an advocate meant a node
+   * gave no hint the setting existed, and giving globex an advocate meant a node
    * script and a swap.
    */
   function plainCard(w, r) {
@@ -2073,7 +2121,6 @@
       ${sessions.map(sessionRow).join('')}
       <div class="work-foot">
         <div class="meta"></div>
-        <a class="work-graph" href="${esc(graphUrl(w.name))}">Graph →</a>
       </div>
     </article>`;
   }
@@ -2180,6 +2227,35 @@
       ${r.detail ? `<div class="svc-line">${esc(r.detail)}</div>` : ''}
       ${r.fix ? `<div class="svc-fix">${stale ? 'restart it' : 'force it'}: <code>${esc(r.fix)}</code></div>` : ''}
       <div class="svc-foot">disk ${esc(r.disk || '?')}</div>
+    </div>`;
+  }
+
+  /**
+   * The two lines above, behind one indicator (bc-ip8t0.9).
+   *
+   * On a good day "launchd runs bin/router.js — hot-swap live" and "serving build
+   * 943e38244079 from pid 81022" were the first two things this page said on a phone, and
+   * neither is anything you act on. They still exist, because a health line you only ever
+   * see broken teaches you to read "no line" as healthy (see `serviceHtml`): what is drawn
+   * on a good day is now one `✓ Daemon healthy` line, and the launchd, build and pid
+   * detail is one tap behind it. A line that is *not* fine is never folded — it is drawn
+   * loud above the indicator, exactly as before, and the indicator then says the rest is.
+   */
+  function healthHtml(svc, r) {
+    const parts = [
+      [svc, serviceHtml(svc)],
+      [r, routerHtml(r)],
+    ].filter(([d, h]) => d && h);
+    const loud = parts.filter(([d]) => !d.ok).map(([, h]) => h).join('');
+    const fine = parts.filter(([d]) => d.ok).map(([, h]) => h).join('');
+    if (!fine) return loud;
+    const shown = isOpen('svc:health');
+    return `${loud}<div class="svc-fold">
+      <button type="button" class="svc-sum" data-toggle="svc:health" aria-expanded="${shown}">
+        <span class="svc-dot">✓</span><span>${loud ? 'The rest of the daemon is healthy' : 'Daemon healthy'}</span>
+        <span class="svc-more">${shown ? 'hide' : 'details'}</span>
+      </button>
+      ${shown ? fine : ''}
     </div>`;
   }
 
@@ -2344,8 +2420,7 @@
     // is what somebody opening this screen came for. /config draws them; nothing here
     // does, and the pill row above is the way to them.
     out.innerHTML =
-      serviceHtml(data.service) +
-      routerHtml(data.router) +
+      healthHtml(data.service, data.router) +
       globalHtml(data.globals, data.observing) +
       (cards || nothing);
 
@@ -2518,6 +2593,10 @@
     try {
       const board = await api('/api/prs');
       state.board = board;
+      // Kept, never read back here: the Ship strip's number is what an armed press acts
+      // on, so it is not answered from a held entry — but the sweep is a gh call per repo,
+      // and the board page may arrive on this one (bc-1kwl.17).
+      window.beadcause?.warm?.write?.('/api/prs', board);
       render();
     } catch {
       // Kept: see above. The next event or the next minute asks again.
@@ -3139,7 +3218,7 @@
     load();
   }
 
-  if (!token) {
+  if (!token && localStorage.getItem('beadcause.signedIn') !== '1') {
     out.innerHTML = '<div class="empty"><strong>This device is not paired</strong>Open the inbox first.</div>';
   } else {
     /* And ask only while this is the section you are on. The chip row calls back once with

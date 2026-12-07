@@ -55,8 +55,8 @@ const { Bd } = await import(LIB('bd.js'));
 const { UNENDORSED } = await import(LIB('endorse.js'));
 const { FILED_LABEL, DISCOVERED_FROM } = await import(LIB('filing.js'));
 // bc-xtxbp: the crash P0 that may get an advocate — and is never enrolled in one by filing.
-const { isEnrolled } = await import(LIB('epicadvocate.js'));
-const { wantsAdvocate } = await import(LIB('epicadvocate.js'));
+const { isEnrolled } = await import(LIB('effortadvocate.js'));
+const { wantsAdvocate } = await import(LIB('effortadvocate.js'));
 const {
   intake,
   flushErrorWindows,
@@ -692,6 +692,7 @@ const cfg = {
   actor: 'beadcause-test',
   bdBin: FAKE_BD,
   workspaces: [ws],
+  edits: { workspace: ws.name },
   sessionDirs: {},
   openSessions: false,
   autoDispatch: false,
@@ -850,15 +851,29 @@ await check('a caller that does name a workspace is still obeyed', async () => {
   assert.match(String(res.json.key), new RegExp(`^${OTHER.name}/`), 'an explicit workspace outranks the default');
 });
 
-await check('a daemon that cannot name its own workspace still files, rather than refusing', async () => {
-  // Deliberately unlike POST /api/edits, which refuses when it cannot tell. An edit pass
-  // that is turned away is still on the screen to retype; a crash report that is turned
-  // away is gone. A bead on the wrong board can be moved — one never filed is not news.
+await check('a daemon that cannot name its own workspace logs and drops, never filing onto workspaces[0] (bc-xl7n.273)', async () => {
   await reset();
   const res = await post('/api/error', REPORT, rootlessPort);
   assert.equal(res.status, 200, JSON.stringify(res.json));
-  assert.equal(res.json.ok, true, 'a report is never dropped for want of a routing answer');
-  assert.match(String(res.json.key), new RegExp(`^${OTHER.name}/`), 'and it falls back to the first workspace');
+  assert.equal(res.json.ok, false, 'dropped, not filed into somebody else\'s tracker');
+  assert.equal(issues().length, 0);
+});
+
+await check('a rootless daemon prefers edits.workspace, then a workspace named beadcause, over the first', async () => {
+  for (const [extra, wsList, want] of [
+    [{ edits: { workspace: OWN.name } }, [OTHER, OWN], OWN.name],
+    [{}, [OTHER, { name: 'beadcause', dir: ownDir }], 'beadcause'],
+  ]) {
+    const c = { ...cfg, port: 0, workspaces: wsList, sessionDirs: {}, ...extra };
+    const a = createApp(c);
+    const sv = listen(c, a.handler);
+    const port = await boundPort(sv);
+    await reset();
+    const res = await post('/api/error', REPORT, port);
+    assert.equal(res.json.ok, true, JSON.stringify(res.json));
+    assert.match(String(res.json.key), new RegExp(`^${want}/`), `got ${res.json.key}`);
+    for (const s of sv) s.close();
+  }
 });
 
 /* -------------------------------------------------------------------- the result */

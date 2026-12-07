@@ -14,6 +14,12 @@
 #
 set -euo pipefail
 
+# The PATH this installer was started with, before any step below adds to it (the bd
+# download prepends ~/.local/bin). The "commands on PATH" step judges against this one,
+# since it is what the user's next shell will have (bc-36muh).
+BEADCAUSE_USER_PATH="${BEADCAUSE_USER_PATH:-$PATH}"
+export BEADCAUSE_USER_PATH
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LABEL="n12n.beadcause"
 USER_ID="$(id -u)"
@@ -23,6 +29,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 # stay up, whereas this fires once, opens a window and exits.
 MONITOR_LABEL="$LABEL.monitor"
 MONITOR_PLIST="$HOME/Library/LaunchAgents/$MONITOR_LABEL.plist"
+# A third, on by default, is the menu bar icon — scripts/tray.sh owns it (bc-rme1a).
 LOG="$HOME/Library/Logs/beadcause.log"
 # Which service manager installs it: launchd on macOS, a systemd *user* unit on Linux
 # (bc-obucr.3). BEADCAUSE_SERVICE_MANAGER overrides the platform — it is how
@@ -78,12 +85,25 @@ Install beadcause as a launchd agent (macOS) or a systemd user unit (Linux).
       --no-deps          install nothing. Node, bd, gh, jq, iTerm2 (tmux on Linux),
                          Claude Code (and Tailscale, with --phone) are still checked
                          for and what is missing is named, but brew and apt are never run.
+      --no-statusline    do not add beadcause to the Claude Code status line. Without
+                         this it is added only when no status line is set; one of your
+                         own is never replaced (the line to embed it is printed instead).
+      --no-tray          no menu bar icon (macOS), and remember that: the daemon installs
+                         the icon by itself when it finds none, and this stops it. Without
+                         it the icon is built with swiftc and started at every login.
+      --tray             turn the menu bar icon back on after a --no-tray.
+      --no-claude-tmux   (Linux) leave the shell's `claude` alone, and take the wrapper
+                         out if an earlier install put it in. By default an interactive
+                         `claude` typed in a plain shell runs in a window of the workspace's
+                         tmux session, so it shows in the menu bar icon's Live sessions and
+                         survives a dropped ssh (scripts/claude-tmux.sh).
   -h, --help             this.
 
 SKIP_CONFIGURE=1 in the environment means the same as --non-interactive, and an
 agent or CI environment (CLAUDECODE, AI_AGENT, CI) implies it — see the note where
 UNATTENDED_WHY is decided for why an agent session must not be asked questions.
-BEADCAUSE_NO_DEPS=1 means the same as --no-deps, and BEADCAUSE_PHONE=1 as --phone.
+BEADCAUSE_NO_DEPS=1 means the same as --no-deps, BEADCAUSE_PHONE=1 as --phone, and
+BEADCAUSE_NO_TRAY=1 as --no-tray.
 USAGE
 }
 
@@ -94,6 +114,15 @@ INSTALL_DEPS=1
 [ -z "${BEADCAUSE_NO_DEPS:-}" ] || INSTALL_DEPS=0
 PHONE=0
 [ -z "${BEADCAUSE_PHONE:-}" ] || PHONE=1
+STATUSLINE=1
+[ -z "${BEADCAUSE_NO_STATUSLINE:-}" ] || STATUSLINE=0
+# 1 = the default (whatever config.json says), on = --tray, 0 = --no-tray.
+TRAY=1
+[ -z "${BEADCAUSE_NO_TRAY:-}" ] || TRAY=0
+# Linux only: wrap the shell's `claude` so an interactive one always runs inside tmux
+# (scripts/claude-tmux.sh, bc-60iyf). 0 = --no-claude-tmux, which also takes it out again.
+CLAUDE_TMUX=1
+[ -z "${BEADCAUSE_NO_CLAUDE_TMUX:-}" ] || CLAUDE_TMUX=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -n|--non-interactive) NON_INTERACTIVE=1 ;;
@@ -101,6 +130,10 @@ while [ $# -gt 0 ]; do
     --simple|--defaults)  SIMPLE=1 ;;
     --no-deps)            INSTALL_DEPS=0 ;;
     --phone)              PHONE=1 ;;
+    --no-statusline)      STATUSLINE=0 ;;
+    --no-tray)            TRAY=0 ;;
+    --tray)               TRAY=on ;;
+    --no-claude-tmux)     CLAUDE_TMUX=0 ;;
     -h|--help)            usage; exit 0 ;;
     *)                    usage >&2; die "unknown option: $1" ;;
   esac
@@ -277,16 +310,18 @@ have_app() {
 }
 
 # Looked for where lib/config.js's tailscaleBin() looks, not on PATH: the daemon runs under
-# launchd and finds it by absolute path, so a tailscale on this shell's PATH alone is one
+# launchd or systemd and finds it by absolute path, so a tailscale on this shell's PATH alone is one
 # the service would never see. BEADCAUSE_TAILSCALE overrides it there and so here.
+# Keep this list identical to TAILSCALE_CANDIDATES. BEADCAUSE_TAILSCALE_ROOT prefixes each
+# path (test seam only), so a test can put a binary at <root>/usr/bin/tailscale.
 have_tailscale() {
   if [ -n "${BEADCAUSE_TAILSCALE:-}" ]; then
     if [ -e "$BEADCAUSE_TAILSCALE" ]; then return 0; fi
     return 1
   fi
   local bin
-  for bin in /usr/local/bin/tailscale /opt/homebrew/bin/tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
-    if [ -e "$bin" ]; then return 0; fi
+  for bin in /usr/local/bin/tailscale /opt/homebrew/bin/tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale /usr/bin/tailscale; do
+    if [ -e "${BEADCAUSE_TAILSCALE_ROOT:-}$bin" ]; then return 0; fi
   done
   return 1
 }
@@ -359,6 +394,26 @@ if [ "$SERVICE_MANAGER" = systemd ]; then
       apt_get "$tool" "$tool" || warn "$tool not found — sudo apt-get install -y $tool"
     fi
   done
+
+  # zsh, by its absolute path: every agent window, dispatch and console command is
+  # `/bin/zsh -lic …` (lib/session.js, dispatch.js, console.js, …). A Mac always has it; a
+  # stock Ubuntu server does not, and without it no session can open at all — found on the
+  # first real box (bc-obucr.9), where every launch was `spawn /bin/zsh ENOENT`.
+  # BEADCAUSE_ZSH exists so test/install.mjs can pose "missing" on a Mac.
+  ZSH_BIN="${BEADCAUSE_ZSH:-/bin/zsh}"
+  if [ ! -x "$ZSH_BIN" ]; then
+    apt_get "zsh" zsh || true
+    [ -x "$ZSH_BIN" ] || warn "$ZSH_BIN not found, and every agent session is started through it — sudo apt-get install -y zsh"
+  fi
+  # Debian's zsh runs zsh-newuser-install — a full-screen menu waiting for a key — in any
+  # interactive zsh whose user has no startup file. The launches are interactive (-lic), so
+  # on a fresh box that menu, not the agent, is what an agent's tab would show. One comment
+  # line is what the menu's own "(0) create ~/.zshrc containing just a comment" writes.
+  ZDOT="${ZDOTDIR:-$HOME}"
+  if [ -x "$ZSH_BIN" ] && [ ! -e "$ZDOT/.zshenv" ] && [ ! -e "$ZDOT/.zprofile" ] && [ ! -e "$ZDOT/.zshrc" ] && [ ! -e "$ZDOT/.zlogin" ]; then
+    printf '# Created by beadcause install.sh so zsh-newuser-install never opens in an agent window.\n' > "$ZDOT/.zshrc"
+    say "wrote $ZDOT/.zshrc (one comment) — with no zsh startup file, zsh's new-user menu would open in every agent window"
+  fi
 else
   for tool in gh jq; do
     if ! command -v "$tool" >/dev/null 2>&1; then
@@ -529,6 +584,20 @@ if [ "$PERMS_RC" != 0 ]; then
   warn "Claude Code allow rules for bd were not all written (exit $PERMS_RC) — carrying on."
 fi
 
+# -------------------------------------------------- Claude Code hooks (bc-ip8t0.24)
+
+# scripts/claim-guard.sh is the only writer of the file-claim register (lib/claims.js):
+# without it no edit is claimed and no session is told a file is taken, and because it
+# fails open nothing else notices — studio ran its workers for twelve days that way. So
+# it is wired here, with scripts/bash-guard.sh beside it, on macOS and Linux alike.
+# Idempotent, every other key kept, a hook of your own never touched; lib/claudehooks.js
+# has the rules. Never fatal: the Work page says so when the hook is missing.
+HOOKS_RC=0
+( cd "$ROOT" && node scripts/claude-hooks.mjs ) || HOOKS_RC=$?
+if [ "$HOOKS_RC" != 0 ]; then
+  warn "the Claude Code hooks were not all wired (exit $HOOKS_RC) — carrying on; the Work page will say so."
+fi
+
 # ------------------------------------------------------- Claude Code skills (bc-eszkl)
 
 # /bdcz (file a bead from any session) and /handoff live in skills/ in this checkout.
@@ -539,6 +608,19 @@ SKILLS_RC=0
 ( cd "$ROOT" && node scripts/claude-skills.mjs ) || SKILLS_RC=$?
 if [ "$SKILLS_RC" != 0 ]; then
   warn "not every Claude Code skill was linked (exit $SKILLS_RC) — carrying on."
+fi
+
+# ------------------------------------------------------ commands on PATH (bc-rqxn7)
+
+# beadcause-merge, beadcause-file, b7e-gate and every other package.json "bin" entry get a
+# small shim in ~/.local/bin, on macOS and Linux alike, so a skill that calls one works from
+# any directory. Each shim is marked as beadcause's; a file of your own with the same name is
+# never replaced. When ~/.local/bin is not already on PATH, a marked block adds it in
+# ~/.zshrc / ~/.bashrc. uninstall.sh removes exactly what this wrote. Never fatal.
+BINSHIMS_RC=0
+( cd "$ROOT" && node scripts/bin-shims.mjs ) || BINSHIMS_RC=$?
+if [ "$BINSHIMS_RC" != 0 ]; then
+  warn "not every beadcause command was put on PATH (exit $BINSHIMS_RC) — carrying on."
 fi
 
 # ----------------------------------------------------------------- phone support
@@ -710,6 +792,13 @@ install_systemd_service() {
 
 if [ "$SERVICE_MANAGER" = systemd ]; then
 install_systemd_service
+# Never fatal: the daemon is up, and this is a convenience on top of it.
+if [ "$CLAUDE_TMUX" = 1 ]; then
+  while IFS= read -r line; do say "$line"; done < <(bash "$ROOT/scripts/claude-tmux.sh" install 2>&1 || echo "could not wrap claude in tmux; run: bash $ROOT/scripts/claude-tmux.sh install")
+  say "an interactive claude typed in a plain shell now opens in its workspace's tmux session (open a new shell to pick it up)"
+else
+  bash "$ROOT/scripts/claude-tmux.sh" remove >/dev/null 2>&1 || true
+fi
 else
 # Everything from here to the matching `fi` after the monitor agent is the launchd path,
 # left unindented so its history (and `git blame`) stays where it was.
@@ -753,6 +842,25 @@ cat > "$PLIST" <<PLIST_EOF
   <true/>
   <key>KeepAlive</key>
   <true/>
+
+  <!-- Scheduling priority (bc-pbjzu). On 2026-11-15 one session's batch check ran at
+       ~1000% CPU, load average 110, and the daemon starved: its event loop stalled
+       for 4-9 s, bd children timed out, the router could not reach its backend for
+       4 s and replaced it, and /api/health took over 5 s, so open-handoff.sh decided
+       there was no daemon at all. launchd itself was fine the whole time.
+       Interactive is launchd's least-throttled class (no I/O or CPU throttling for a
+       job nobody is looking at), and Nice -5 puts it ahead of the agent sessions
+       and the work they run, which are all at 0. A gui-domain agent may set a
+       negative Nice because launchd, which is root, applies it; tested on macOS 27.
+       Both are inherited, so every bd and git the daemon spawns gets them too, and
+       that is the point: they are what timed out. Heavy work the daemon starts
+       (scripts/deploy-runner.mjs, which can run a Gradle build) puts itself back to
+       0. Never ProcessType Background here: it throttles I/O, and a throttled
+       pre-push fsck in bd dolt push times out. -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>Nice</key>
+  <integer>-5</integer>
 
   <key>StandardOutPath</key>
   <string>$LOG</string>
@@ -974,11 +1082,65 @@ else
   say "console not opened at login — visit /monitor when you want it"
 fi
 
+# ------------------------------------------------------------ the menu bar icon
+
+# scripts/tray.sh does the work (bc-rme1a): compiles macos/BeadcauseTray.swift on this
+# Mac — nothing to sign, nothing quarantined — and loads n12n.beadcause.tray. Nothing
+# there can fail the install: the daemon is up, and this is a convenience on top of it.
+#
+# The choice is kept in config.json as tray.enabled, because the daemon installs the icon
+# itself when it finds none (lib/tray.js): a --no-tray that was not written down would be
+# undone by the next deploy. --tray turns it back on; neither flag keeps what is on file.
+TRAY_ON_FILE="$(cd "$ROOT" && node -e '
+  import("./lib/config.js")
+    .then((m) => process.stdout.write(m.loadConfig().tray?.enabled === false ? "off" : "on"))
+    .catch(() => process.stdout.write("on"));
+' 2>/dev/null || echo on)"
+case "$TRAY" in
+  1) [ "$TRAY_ON_FILE" = off ] && TRAY=0 ;;
+  on) TRAY=1 ;;
+  0) ;;
+esac
+if [ "$TRAY" = 0 ] || [ "$TRAY_ON_FILE" = off ]; then
+  ( cd "$ROOT" && node -e '
+    import("./lib/config.js").then((m) => {
+      const cfg = m.loadConfig();
+      cfg.tray = { ...(cfg.tray || {}), enabled: process.argv[1] === "1" };
+      m.saveConfig(cfg);
+    }).catch(() => {});
+  ' "$TRAY" >/dev/null 2>&1 ) || true
+fi
+
+if [ "$TRAY" = 1 ]; then
+  BEADCAUSE_NODE="$NODE" BEADCAUSE_LOG="$LOG" bash "$ROOT/scripts/tray.sh" install || \
+    warn "the menu bar icon did not install; the daemon itself is unaffected."
+else
+  bash "$ROOT/scripts/tray.sh" remove || true
+  say "no menu bar icon (--no-tray; 'npm run install-service -- --tray' brings it back)"
+fi
+
 fi # end of the launchd path; the systemd one is install_systemd_service above
 
 # The pairing code only means something to a phone that can reach this Mac — that is, when
 # the daemon listens on a tailnet address. On loopback it would encode http://127.0.0.1,
 # which on the phone opens the phone.
+# --------------------------------------------------------- claude status line
+
+# beadcause's segment for the Claude Code status line (bc-i2np7): the daemon's light,
+# the merge queue, the pull request it is on, beads asking you, live sessions. Set only
+# where no status line is set already; lib/statusline.js has the rules, and the reason a
+# status line of your own is never replaced. Never fails the install — the daemon is up
+# by now, and this is a convenience on top of it.
+if [ "$STATUSLINE" = 1 ]; then
+  if ! command -v jq >/dev/null 2>&1; then
+    warn "jq is missing, so the Claude Code status line segment would print nothing; skipped"
+  else
+    while IFS= read -r line; do
+      case "$line" in warn\ *) warn "${line#warn }" ;; *) say "$line" ;; esac
+    done < <(cd "$ROOT" && node lib/statusline.js install "$ROOT" 2>&1 || echo "warn could not set the Claude Code status line")
+  fi
+fi
+
 BIND_HOST="$(cd "$ROOT" && node -e '/* bind-host */
   import("./lib/config.js")
     .then((m) => process.stdout.write(String(m.loadConfig().host || "127.0.0.1")))

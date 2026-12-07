@@ -15,10 +15,12 @@
  * 2. **`dolt_data_dir` is pinned by the same write that sets the mode.** Without it the
  *    server comes up on an empty `.beads/dolt` and the tracker reads as empty — beads
  *    that look lost and are not. This is the assertion that matters most in the file.
- * 3. **A tracked metadata.json is refused.** Northwind's `cl-` graph lives in the repo
- *    the team clones and its metadata is committed; `dolt_data_dir` is an absolute path
- *    on one Mac, so committing it points every other clone at a directory that is not
- *    there. `--force` is the only way past, and it has to be asked for.
+ * 3. **A tracked metadata.json is not changed unless `--force` is given.** Northwind's
+ *    `cl-` graph lives in the repo the team clones, and its metadata is committed. The
+ *    pin is now relative (`embeddeddolt`), so the forced write is safe to commit, but
+ *    putting a team's tracker on a server is still the team's call (bc-1c03d). Section 7
+ *    covers the rest of the in-repo case: bd's own file shape, rewriting an absolute pin,
+ *    and bootstrapping a fresh clone.
  * 4. **A flip that empties a tracker is rolled back, and a flip that cannot be measured
  *    is not.** `null` from `bd stats` means "could not ask", which must not read as
  *    "the answer is zero" — that would undo good work on a machine with no bd.
@@ -47,7 +49,10 @@ const {
   planWorkspace,
   planDoltModes,
   revertToEmbedded,
+  serializeMetadata,
+  serveOnEnable,
   shouldServe,
+  DOLT_MODE_SCRIPT,
 } = await import(LIB('doltmode.js'));
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-doltmode-'));
@@ -84,7 +89,7 @@ function workspace(name, { mode = 'embedded', embedded = true, extra = {}, serve
 const meta = (ws) => JSON.parse(fs.readFileSync(path.join(ws.dir, '.beads', 'metadata.json'), 'utf8'));
 
 /** A `spawnSync` that never spawns. `git` answers "not tracked" and `bd` answers as told. */
-const fakeRun = ({ tracked = [], counts = {}, stopFails = false, calls = [] } = {}) =>
+const fakeRun = ({ tracked = [], counts = {}, stopFails = false, bootstrapFails = false, calls = [] } = {}) =>
   function run(bin, args, opts) {
     calls.push({ bin, args, opts });
     if (bin === 'git') {
@@ -105,6 +110,9 @@ const fakeRun = ({ tracked = [], counts = {}, stopFails = false, calls = [] } = 
       return stopFails
         ? { status: 1, stdout: '', stderr: 'could not stop server' }
         : { status: 0, stdout: 'Dolt server stopped.', stderr: '' };
+    }
+    if (bin === 'bd' && args[0] === 'bootstrap' && bootstrapFails) {
+      return { status: 1, stdout: '', stderr: 'Error: fetch from origin: no remote' };
     }
     return { status: 0, stdout: '', stderr: '' };
   };
@@ -142,7 +150,7 @@ console.log('\nthe flip pins the data directory');
   check('dolt_mode is server', after.dolt_mode === 'server', after.dolt_mode);
   check(
     'dolt_data_dir points at the EMBEDDED directory, not .beads/dolt',
-    after.dolt_data_dir === path.join(ws.dir, '.beads', 'embeddeddolt'),
+    after.dolt_data_dir === 'embeddeddolt',
     after.dolt_data_dir
   );
   check('the host is pinned too', after.dolt_server_host === '127.0.0.1', after.dolt_server_host);
@@ -170,7 +178,7 @@ console.log('\nthe flip pins the data directory');
   check('and the flip applies to it', applyPlan(plan, { run }) === null);
   check(
     'pinning the same embedded path either way',
-    meta(ws).dolt_data_dir === path.join(ws.dir, '.beads', 'embeddeddolt'),
+    meta(ws).dolt_data_dir === 'embeddeddolt',
     meta(ws).dolt_data_dir
   );
 }
@@ -194,7 +202,7 @@ console.log('\na tracker whose metadata is committed');
   const run = fakeRun({ tracked: ['architecture'] });
   const plan = planWorkspace(cfg, ws, { run });
   check('is refused rather than changed', plan.refusal !== null && plan.action === 'none', JSON.stringify(plan));
-  check('and the refusal says what would break', /every other clone/.test(plan.refusal), plan.refusal);
+  check('and the refusal says it changes every clone', /every clone/.test(plan.refusal), plan.refusal);
   check('nothing was written', meta(ws).dolt_mode === 'embedded', meta(ws).dolt_mode);
 
   const forced = planWorkspace(cfg, ws, { run, force: true });
@@ -252,7 +260,7 @@ console.log('\nserver mode with nothing pinned');
   applyPlan(plan, { run: fakeRun({ counts: { halfway: [4, 4] } }) });
   check(
     'by pinning the embedded directory',
-    meta(ws).dolt_data_dir === path.join(ws.dir, '.beads', 'embeddeddolt'),
+    meta(ws).dolt_data_dir === 'embeddeddolt',
     meta(ws).dolt_data_dir
   );
 }
@@ -275,6 +283,96 @@ console.log('\nserver mode with nothing pinned');
   fs.mkdirSync(ws.dir, { recursive: true });
   const plan = planWorkspace({ doltServer: 'all' }, ws, { run: fakeRun() });
   check('and a directory with no metadata.json is not a workspace', plan.action === 'none', JSON.stringify(plan));
+}
+
+/* ----------------------------------------- 7. a tracker the whole team clones (bc-1c03d) */
+
+console.log('\na tracker committed in a repo the team clones');
+
+{
+  // The forced flip of a committed file writes what is safe to commit.
+  const ws = workspace('teamrepo', { extra: { project_id: 'p-1' } });
+  const run = fakeRun({ tracked: ['teamrepo'], counts: { teamrepo: [7, 7] } });
+  const plan = planWorkspace({ doltServer: 'all' }, ws, { run, force: true });
+  check('--force plans the flip', plan.action === 'serve', JSON.stringify(plan));
+  check('and applies it', applyPlan(plan, { run }) === null);
+  const raw = fs.readFileSync(path.join(ws.dir, '.beads', 'metadata.json'), 'utf8');
+  check('no path from this machine is written', !raw.includes(tmp), raw);
+  check('the pin is relative to .beads/', meta(ws).dolt_data_dir === 'embeddeddolt', raw);
+  check('the file has no trailing newline, as bd writes it', !raw.endsWith('\n'), JSON.stringify(raw.slice(-3)));
+  check(
+    "keys are in bd's own order, so bd's rewrite leaves git status clean",
+    JSON.stringify(Object.keys(JSON.parse(raw))) ===
+      JSON.stringify(['database', 'backend', 'dolt_mode', 'dolt_server_host', 'dolt_database', 'dolt_data_dir', 'project_id']),
+    Object.keys(JSON.parse(raw)).join(',')
+  );
+  check(
+    'and serializing it again changes nothing',
+    serializeMetadata(JSON.parse(raw)) === raw
+  );
+}
+
+{
+  // The state Adam's architecture checkout was left in on 2026-11-09: server mode, pinned by
+  // absolute path, in a committed file kept out of git with skip-worktree.
+  const ws = workspace('abspinned', { mode: 'server' });
+  fs.mkdirSync(path.join(ws.dir, '.beads', 'embeddeddolt', 'ab'), { recursive: true });
+  const file = path.join(ws.dir, '.beads', 'metadata.json');
+  fs.writeFileSync(file, JSON.stringify({ ...meta(ws), dolt_data_dir: path.join(ws.dir, '.beads', 'embeddeddolt') }, null, 2));
+  const run = fakeRun({ tracked: ['abspinned'], counts: { abspinned: [5, 5] } });
+
+  const plan = planWorkspace({ doltServer: 'off' }, ws, { run });
+  check('an absolute pin in a committed file is named', plan.refusal !== null && /absolute path/.test(plan.refusal), JSON.stringify(plan));
+  const forced = planWorkspace({ doltServer: 'off' }, ws, { run, force: true });
+  check('--force rewrites it', forced.action === 'portable', JSON.stringify(forced));
+  check('and applies cleanly', applyPlan(forced, { run }) === null);
+  check('the pin is now relative', meta(ws).dolt_data_dir === 'embeddeddolt', JSON.stringify(meta(ws)));
+  check('still on a server', meta(ws).dolt_mode === 'server');
+  const again = planWorkspace({ doltServer: 'off' }, ws, { run });
+  check('and a second run has nothing to do', again.action === 'none' && !again.refusal, JSON.stringify(again));
+}
+
+{
+  // An absolute pin somewhere else is somebody's answer, committed or not.
+  const ws = workspace('elsewhere2', { mode: 'server', extra: { dolt_data_dir: '/srv/dolt' } });
+  const plan = planWorkspace({ doltServer: 'all' }, ws, { run: fakeRun({ tracked: ['elsewhere2'] }) });
+  check("a committed pin pointing elsewhere is not this module's to rewrite", plan.action !== 'portable', JSON.stringify(plan));
+}
+
+{
+  // A teammate's fresh clone: the committed file says server, and nothing has fetched the data.
+  const ws = workspace('freshclone', { mode: 'server', extra: { dolt_data_dir: 'embeddeddolt' } });
+  const calls = [];
+  const run = fakeRun({ tracked: ['freshclone'], counts: { freshclone: 12 }, calls });
+  const plan = planWorkspace({ doltServer: 'off' }, ws, { run });
+  check('a fresh clone is bootstrapped whatever the policy says', plan.action === 'bootstrap', JSON.stringify(plan));
+  check('and it applies', applyPlan(plan, { run }) === null);
+  const bdArgs = calls.filter((c) => c.bin === 'bd').map((c) => c.args.join(' '));
+  const start = bdArgs.indexOf('dolt start');
+  const boot = bdArgs.indexOf('bootstrap');
+  check('the server is started BEFORE bootstrap (a bare bootstrap dials port 0)', start !== -1 && boot > start, bdArgs.join(' | '));
+  check('the metadata is not touched', meta(ws).dolt_data_dir === 'embeddeddolt' && meta(ws).dolt_mode === 'server');
+}
+
+{
+  const ws = workspace('noremote', { mode: 'server', extra: { dolt_data_dir: 'embeddeddolt' } });
+  const run = fakeRun({ tracked: ['noremote'], bootstrapFails: true });
+  const plan = planWorkspace({ doltServer: 'off' }, ws, { run });
+  const problem = applyPlan(plan, { run });
+  check('a bootstrap that fails says so', /bootstrap failed/.test(problem || ''), String(problem));
+}
+
+{
+  const ws = workspace('cloned', { mode: 'server', extra: { dolt_data_dir: 'embeddeddolt' } });
+  fs.mkdirSync(path.join(ws.dir, '.beads', 'embeddeddolt', 'cl'), { recursive: true });
+  const plan = planWorkspace({ doltServer: 'off' }, ws, { run: fakeRun({ tracked: ['cloned'] }) });
+  check('a clone that already has its database is left alone', plan.action === 'none' && !plan.refusal, JSON.stringify(plan));
+}
+
+{
+  const ws = workspace('localrel', { mode: 'server', extra: { dolt_data_dir: 'embeddeddolt' } });
+  const plan = planWorkspace({ doltServer: 'all' }, ws, { run: fakeRun() });
+  check('an untracked workspace with no database is not bootstrapped', plan.action === 'none', JSON.stringify(plan));
 }
 
 /* --------------------------------------------------------------- 6. the way back */
@@ -305,8 +403,81 @@ console.log('\nthe way back');
 }
 
 {
+  const ws = workspace('gobackrel', { mode: 'server', extra: { dolt_data_dir: 'embeddeddolt' } });
+  check('a relative pin reverts too', revertToEmbedded(ws.dir, { run: fakeRun(), name: 'gobackrel' }) === null);
+  check('and goes with the mode', meta(ws).dolt_data_dir === undefined && meta(ws).dolt_mode === 'embedded', JSON.stringify(meta(ws)));
+}
+
+{
   const ws = workspace('already');
   check('reverting an embedded workspace is a no-op', revertToEmbedded(ws.dir, { run: fakeRun(), name: 'already' }) === null);
+}
+
+/* ------------------------------------------- 8. an advocate switched on (bc-gctd5) */
+
+console.log('\nswitching an advocate on puts its tracker on a server');
+
+/** A `spawn` that never spawns: records the call and hands back a child that closes 0. */
+const fakeLaunch = (calls) => (bin, args, opts) => {
+  calls.push({ bin, args, opts });
+  const handlers = {};
+  const child = {
+    stdout: { on: () => {} },
+    stderr: { on: () => {} },
+    on: (ev, fn) => {
+      handlers[ev] = fn;
+      return child;
+    },
+  };
+  queueMicrotask(() => handlers.close?.(0));
+  return child;
+};
+const quiet = () => {};
+
+{
+  const calls = [];
+  const ws = workspace('fresh');
+  const cfg = { advocates: { workspaces: ['fresh'] } };
+  const said = serveOnEnable(cfg, ws, { launch: fakeLaunch(calls), log: quiet, allowed: true });
+  check('an embedded tracker that just got an advocate starts the flip', said === 'started', said);
+  check(
+    'by running the dolt-mode script on that workspace alone',
+    calls.length === 1 && calls[0].args[0] === DOLT_MODE_SCRIPT && calls[0].args[1] === 'fresh',
+    JSON.stringify(calls.map((c) => c.args))
+  );
+  check('and leaves the metadata to the script, writing nothing itself', meta(ws).dolt_mode === 'embedded');
+}
+
+{
+  const calls = [];
+  const ws = workspace('offpolicy');
+  const said = serveOnEnable(
+    { doltServer: 'off', advocates: { workspaces: ['offpolicy'] } },
+    ws,
+    { launch: fakeLaunch(calls), log: quiet, allowed: true }
+  );
+  check('doltServer "off" is honoured: nothing spawned', said === 'policy' && calls.length === 0, said);
+}
+
+{
+  const calls = [];
+  const ws = workspace('served', { mode: 'server', extra: { dolt_data_dir: 'embeddeddolt' } });
+  const said = serveOnEnable({ advocates: { workspaces: ['served'] } }, ws, { launch: fakeLaunch(calls), log: quiet, allowed: true });
+  check('a tracker already on a server is left alone', said === 'server' && calls.length === 0, said);
+}
+
+{
+  const calls = [];
+  const ws = workspace('noembed', { embedded: false });
+  const said = serveOnEnable({ advocates: { workspaces: ['noembed'] } }, ws, { launch: fakeLaunch(calls), log: quiet, allowed: true });
+  check('no embeddeddolt to pin means no flip', said === 'missing' && calls.length === 0, said);
+}
+
+{
+  const calls = [];
+  const ws = workspace('insuite');
+  const said = serveOnEnable({ advocates: { workspaces: ['insuite'] } }, ws, { launch: fakeLaunch(calls) , log: quiet });
+  check('a test suite is refused by default, so no suite starts a real flip', said === 'refused' && calls.length === 0, said);
 }
 
 await cleanupTmp(tmp);

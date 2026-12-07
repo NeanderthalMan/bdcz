@@ -66,7 +66,7 @@ const TAILNET_IP = '100.64.0.7';
 process.env.BEADCAUSE_TAILSCALE_IP = TAILNET_IP;
 
 const { certificateState, certFailureReason } = await import(LIB('tls.js'));
-const { setTls, tlsView, wouldServe, pairing } = await import(LIB('tlsswitch.js'));
+const { setTls, tlsView, wouldServe, pairing, pairingCodes } = await import(LIB('tlsswitch.js'));
 const { qrSvg } = await import(LIB('qr.js'));
 
 /* ------------------------------------------------------------------- harness */
@@ -604,6 +604,31 @@ await check('and does not, once there is a certificate to serve', () => {
   plant({ have: true });
   const cfg = config({ enabled: true, baseUrl: `https://${NAME}:4318` });
   assert.equal(pairing(cfg, wouldServe(cfg, certificateState(cfg))).appRefuses, false);
+});
+
+// bc-5273a: Settings › Pair a device draws what `npm run qr` prints — both codes when
+// there is an APK, and no code for a 404 when there is not.
+await check('Pair a device gets the pairing code, and the APK code only when there is an APK', () => {
+  const cfg = config({ enabled: true, baseUrl: `https://${NAME}:4318` });
+  const none = pairingCodes(cfg);
+  assert.equal(none.pair.url, `https://${NAME}:4318/?t=tok-en`);
+  assert.match(none.pair.qr, /^<svg /);
+  assert.equal(none.apk, null, 'no APK, no code pointing at a 404');
+  assert.equal(none.cleartext, null);
+
+  const built = Date.UTC(2026, 10, 28, 13, 4);
+  const withApk = pairingCodes(cfg, { apk: { size: 42 * 1024 * 1024, mtimeMs: built } });
+  assert.equal(withApk.apk.url, `https://${NAME}:4318/beadcause.apk`);
+  assert.equal(withApk.apk.mb, 42);
+  assert.equal(withApk.apk.built, built, 'a timestamp, so the page shows it in the phone’s own time');
+  assert.match(withApk.apk.qr, /^<svg /);
+});
+
+await check('and says so when the address is one the Android app refuses', () => {
+  const cfg = config({ enabled: false, baseUrl: `http://${TAILNET_IP}:4318` });
+  const v = pairingCodes(cfg);
+  assert.equal(v.pair.appRefuses, true);
+  assert.ok(Array.isArray(v.cleartext) && v.cleartext.length, 'the same lines `npm run qr` prints on stderr');
 });
 
 done();

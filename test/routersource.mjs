@@ -315,4 +315,39 @@ await check('and the two headlines it used to have are still the ones it draws',
   assert.doesNotMatch(fine, /⚠/);
 });
 
+/** The two lines behind one indicator (bc-ip8t0.9), with the fold open or shut. */
+function renderHealth(svc, router, open = false) {
+  const context = vm.createContext({ String, Object });
+  vm.runInContext(
+    [
+      lift(MONITOR, 'const esc = ('),
+      'const isOpen = () => OPEN;',
+      lift(MONITOR, 'function serviceHtml(svc)'),
+      lift(MONITOR, 'function routerHtml(r)'),
+      lift(MONITOR, 'function healthHtml(svc, r)'),
+      'globalThis.out = healthHtml(SVC, R);',
+    ].join('\n'),
+    Object.assign(context, { SVC: svc, R: router, OPEN: open })
+  );
+  return context.out;
+}
+
+await check('a healthy daemon is one line, and launchd, build and pid are a tap behind it (bc-ip8t0.9)', () => {
+  const svc = { ok: true, label: 'bin/router.js', plist: 'p' };
+  const r = { ok: true, code: 'serving', build: 'b-1', pid: 4243, disk: 'b-1' };
+  const shut = renderHealth(svc, r);
+  assert.match(shut, /Daemon healthy/);
+  assert.doesNotMatch(shut, /launchd runs|serving build|pid/, 'the internals are on the first screen again');
+  const open = renderHealth(svc, r, true);
+  assert.match(open, /launchd runs/);
+  assert.match(open, /serving build <code>b-1<\/code> from pid 4243/);
+});
+
+await check('a line that is wrong is never folded', () => {
+  const html = renderHealth({ ok: true, label: 'bin/router.js', plist: 'p' }, { ok: false, code: 'poisoned', summary: 's', detail: '', fix: 'npm run swap', serving: true, disk: 'b-1' });
+  assert.match(html, /THE PHONE IS ON AN OLDER BUILD/);
+  assert.match(html, /The rest of the daemon is healthy/);
+  assert.doesNotMatch(html, /launchd runs/);
+});
+
 done();

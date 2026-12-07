@@ -21,7 +21,7 @@
  *    an id — which is one worker answer silently resolving both, and looks exactly like
  *    agreement.
  * 3. **The brief is what an unattended window is handed before it argues with somebody's
- *    code.** It is a pure function of its arguments for `epicAdvocatePrompt`'s reason, so
+ *    code.** It is a pure function of its arguments for `effortAdvocatePrompt`'s reason, so
  *    every branch of it is asserted here with no tracker, no checkout and no window open.
  */
 import assert from 'node:assert/strict';

@@ -24,11 +24,30 @@
  * reads `test/` non-recursively for `.mjs`, so a helper in a subdirectory is never run as
  * a suite, and a `.cjs` would not be picked up in any case.
  */
-// SIGWINCH too, for Linux: there SIGUSR2 is 12, below SIGTERM's 15, so the kernel delivers
-// it first and the crash lands before the shutdown the test needs it to interrupt. SIGWINCH
-// is 28 on Linux, above 15, which restores the order macOS gets from SIGUSR2 being 31.
-for (const sig of ['SIGUSR2', 'SIGWINCH']) {
-  process.on(sig, () => {
+// SIGUSR2 crashes at once: the plain "router dies" scenario.
+process.on('SIGUSR2', () => {
+  throw new Error('a deliberate crash, from test/helpers/crashon.cjs');
+});
+
+// SIGWINCH is "crash *during* shutdown", and it must not depend on which signal the kernel
+// and libuv deliver first (bc-xl7n.287). The suite sends SIGTERM then SIGWINCH back to
+// back; under load the two can be dispatched in either order, and a crash that lands first
+// is an ordinary crash — it files a bead and exits 1 for the wrong reason. So SIGWINCH only
+// *arms* the crash, and the throw happens on the turn after SIGTERM has been handled. This
+// preload registers before the router does, so its SIGTERM listener runs first, and
+// setImmediate then runs after the router's own (synchronous) SIGTERM handler.
+let armed = false;
+let termSeen = false;
+const crashAfterTerm = () => {
+  setImmediate(() => {
     throw new Error('a deliberate crash, from test/helpers/crashon.cjs');
   });
-}
+};
+process.on('SIGTERM', () => {
+  termSeen = true;
+  if (armed) crashAfterTerm();
+});
+process.on('SIGWINCH', () => {
+  armed = true;
+  if (termSeen) crashAfterTerm();
+});

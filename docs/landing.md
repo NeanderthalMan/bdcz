@@ -1456,7 +1456,7 @@ looks like a detail until it is wrong:
 **And the epic's advocate is told, when there is one listening** (bc-9ntye.3,
 `lib/followupnudge.js`, `test/followupnudge.mjs`). Filing the bead is usually the whole
 job: it is open, unclaimed, under a root, which is what `bd ready` means, and the re-entry
-sweep opens an Epic Advocate on the *filed* event without being asked. The case neither
+sweep opens an Effort Advocate on the *filed* event without being asked. The case neither
 covers is the likely one — the root's advocate window is **already live**, because a merge
 under an epic is usually an epic that had a worker out. `reenter` will not open a second
 window on a root a session already names, and the live one read `bd children` at the top of
@@ -1859,7 +1859,7 @@ it rather than one:
 bc-htoy it was a P0 and nothing else, and that was a mistake worth naming rather than
 quietly correcting: an epic *is* a decision, which is what filing one means, and priority
 says how urgent that decision is rather than whether it was made. Tying them together
-meant the only way to root work, take an `owner:` label, or be given an Epic Advocate was
+meant the only way to root work, take an `owner:` label, or be given an Effort Advocate was
 to claim the work was the most urgent thing on the tracker — so either the board filled
 with P0s nobody thought were urgent, or real epics went unmanaged.
 
@@ -2042,7 +2042,7 @@ every screen. Nothing distinguished it from ordinary work waiting its turn.
 Three beads reached that state and every one of them had been homed **correctly** at
 filing time: `bc-b4fs.1`, `bc-ysqd.1` (whose root closed on #489 four minutes after its
 own worker filed the child under it) and `bc-ibt8g.1` (root closed on #571). Each was
-found by an Epic Advocate running a census by hand off `bd export`; none of them would
+found by an Effort Advocate running a census by hand off `bd export`; none of them would
 have been found otherwise. Since #402 fixed the other source — a daemon filing with no
 parent at all — this was the whole remaining inflow to the unsorted backlog.
 

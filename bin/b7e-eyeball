@@ -8,7 +8,7 @@
  *     b7e-eyeball / --baseline --width 393 --theme dark      # the before-shot, with no git stash
  *     b7e-eyeball /monitor --json | jq '.overflow'
  *
- * bc-khoe.45 (folded with sorrel's `sp-6bt.10`): six sessions each hand-built this rig in a
+ * bc-khoe.45 (folded with `sp-6bt.10` from another workspace): six sessions each hand-built this rig in a
  * scratchpad — a fixture server over `public/`, a headless Chrome, a rect or two, a PNG —
  * and no two built the same one. `lib/eyeball.js` carries the one answer and every trap
  * that cost one of the six real time; this file is the argv parsing, the Chrome, and the
@@ -39,6 +39,7 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -54,6 +55,7 @@ import {
   runEyeball,
   summaryLine,
 } from '../lib/eyeball.js';
+import { writeRunRecord } from '../lib/shotevidence.js';
 import { CHROME, launchChrome } from '../scripts/helpers/chrome.mjs';
 
 const argv = process.argv.slice(2);
@@ -386,12 +388,23 @@ try {
   await server.close();
 }
 
+// The run record bin/deliver.js reads (bc-ip8t0.15): which public/ tree these PNGs are of,
+// so a delivery that changes public/ can show they are of what it delivers. Best-effort —
+// a record that cannot be written costs the delivery gate, never this run's own answer.
+let recordFile = null;
+try {
+  recordFile = writeRunRecord({ root: ROOT, outDir: OUT, records: result.records, baseline: BASELINE });
+} catch (err) {
+  if (!JSON_MODE) console.error(amber(`no run record written — ${err.message}`));
+}
+
 const line = summaryLine(result.records);
 if (JSON_MODE) {
-  console.log(JSON.stringify({ summary: true, port: result.port, cells: result.records.length, ok: result.ok, line }));
+  console.log(JSON.stringify({ summary: true, port: result.port, cells: result.records.length, ok: result.ok, line, record: recordFile }));
 } else {
   console.log('');
   console.log(result.ok ? green(line) : red(line));
+  if (recordFile) console.log(dim(`run record ${path.relative(process.cwd(), recordFile)} — what a delivery touching public/ reads`));
 }
 
 await leave(result.ok ? 0 : 1);

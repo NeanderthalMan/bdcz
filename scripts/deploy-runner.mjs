@@ -35,10 +35,22 @@
  * date. See lib/launchagent.js — a stale plist is the one failure that exits 0.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 import { launchAgentProblem } from '../lib/launchagent.js';
+
+// The daemon runs at Nice -5 (scripts/install.sh, bc-pbjzu) so it keeps answering when
+// a session pins every core, and a child inherits that. A deploy is not what the boost
+// is for: it can run a Gradle build, and boosted, that build would compete with the
+// daemon it was meant to sit behind. Raising one's own nice value needs no privilege.
+// Only ever raised: a runner already at 0 or above stays where it was.
+try {
+  if (os.getPriority() < 0) os.setPriority(0);
+} catch {
+  /* the priority is an optimisation; a deploy that cannot change it still deploys */
+}
 
 const RECORD = process.argv[2];
 if (!RECORD) {
@@ -135,6 +147,25 @@ async function step(name, command, opts) {
 }
 
 const git = (name, args, opts) => step(name, ['git', '-C', rec.dir, ...args], opts);
+
+/**
+ * The last non-blank line a step printed, cut to fit a card.
+ *
+ * bc-xl7n.295: one workspace on studio failed 81 deploys in a week as `the deploy command failed
+ * (exit 3)`, on the card and in the log, while the command's own last line said exactly
+ * what to do ("Fly auth expired or missing … fly auth login"). The exit code is still the
+ * verdict — nothing here reads the output to decide anything — this only carries the
+ * command's own words to the place a person looks.
+ */
+function lastLine(output) {
+  const line = String(output || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .pop();
+  if (!line) return '';
+  return line.length > 240 ? `${line.slice(0, 239)}…` : line;
+}
 
 function fail(message) {
   save({ status: 'failed', finishedAt: iso(), error: message, steps });
@@ -257,7 +288,10 @@ async function main() {
   // lib/deploy.js's sweep is what turns "stopped at `deploying`" into a word.
   save({ status: 'deploying', steps });
   const deployed = await step('deploy', rec.plan.command, opts);
-  if (deployed.code !== 0) fail(`the deploy command failed (exit ${deployed.code})`);
+  if (deployed.code !== 0) {
+    const said = lastLine(deployed.output);
+    fail(`the deploy command failed (exit ${deployed.code})${said ? ` — its last line: ${said}` : ''}`);
+  }
 
   save({ status: 'ok', finishedAt: iso(), steps, error: null });
   console.log(`\n*** deployed ${rec.workspace}${rec.to ? ` at ${rec.to.slice(0, 8)}` : ''}`);

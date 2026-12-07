@@ -16,7 +16,7 @@
  * discarded part includes the newline, so the line is never submitted at all.
  *
  * The command had simply grown. On the day it was reported every session was over the
- * line: worker 1047 bytes, advocate 1541, epic-advocate 1622. The two furthest over are
+ * line: worker 1047 bytes, advocate 1541, effort-advocate 1622. The two furthest over are
  * the two with the longest allowlists, and an allowlist only ever gets longer — every
  * tool an agent is granted is another ~20 bytes of a line the tty will not read. So the
  * fix is not a shorter command. The command goes in a file and `source '<path>'` gets
@@ -170,7 +170,7 @@ const args = { dir, promptFile: '/tmp/p.md', systemFile: '/tmp/s.md', mode: 'aut
 
 // Every agent that opens a window of its own. Read from the tree rather than listed, so
 // a fourth foundation is covered the day it is added.
-const AGENTS = ['worker', 'advocate', 'epic-advocate'];
+const AGENTS = ['worker', 'advocate', 'effort-advocate'];
 const lines = new Map();
 for (const agent of AGENTS) {
   const f = await effective(ROOT, agent);

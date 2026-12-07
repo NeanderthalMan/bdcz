@@ -123,7 +123,20 @@ class El {
     this.innerHTML = '';
   }
   get classList() {
-    return { contains: (c) => this.classes().includes(c) };
+    return {
+      contains: (c) => this.classes().includes(c),
+      // For the rail's Filters (bc-4fa14), which folds its panel with a class on the body.
+      toggle: (c, on) => {
+        const set = new Set(this.classes());
+        if (on ?? !set.has(c)) set.add(c);
+        else set.delete(c);
+        this.className = [...set].join(' ');
+        return set.has(c);
+      },
+      remove: (c) => {
+        this.className = this.classes().filter((x) => x !== c).join(' ');
+      },
+    };
   }
   classes() {
     return String(this.className || '').split(/\s+/).filter(Boolean);
@@ -277,7 +290,7 @@ const pill = (nav, id) => pills(nav).find((p) => p.id === id);
 console.log('\nthe shell, as written');
 
 await check('index.html holds a pane for every view the grammar knows', () => {
-  assert.deepEqual(VIEW_IDS, ['epics', 'history', 'advocates', 'releases', 'config'], 'the view list moved');
+  assert.deepEqual(VIEW_IDS, ['epics', 'efforts', 'history', 'advocates', 'releases', 'config'], 'the view list moved');
   for (const id of VIEW_IDS) {
     assert.ok(
       new RegExp(`<div class="pane" data-pane="${id}"`).test(HTML),
@@ -533,20 +546,20 @@ const withPending = () => [
 /** The shell once every container is filled — all five, since bc-khoe.60 landed the
     last of them. The pill assertions below are about what filling one changes at the
     row, so they want the finished shape. */
-const whenBuilt = () => [pane('epics'), pane('history'), pane('advocates'), pane('releases'), pane('config')];
+const whenBuilt = () => [pane('epics'), pane('history'), pane('advocates'), pane('releases'), pane('config'), pane('efforts')];
 
 await check('with no hash, Home is the pane and the others are hidden', () => {
   const b = boot(whenBuilt());
   b.run('panes.js');
   assert.equal(b.panes().showing(), 'epics');
-  assert.deepEqual(b.body.querySelectorAll('[data-pane]').map((el) => el.hidden), [false, true, true, true, true]);
+  assert.deepEqual(b.body.querySelectorAll('[data-pane]').map((el) => el.hidden), [false, true, true, true, true, true]);
 });
 
 await check('a view hash lands on that pane, with no document asked for', () => {
   const b = boot(whenBuilt(), { hash: '#history' });
   b.run('panes.js');
   assert.equal(b.panes().showing(), 'history');
-  assert.deepEqual(b.body.querySelectorAll('[data-pane]').map((el) => el.hidden), [true, false, true, true, true]);
+  assert.deepEqual(b.body.querySelectorAll('[data-pane]').map((el) => el.hidden), [true, false, true, true, true, true]);
 });
 
 await check('a card hash is Home, from any pane — a question lives there', () => {
@@ -823,7 +836,7 @@ await check('Settings, Advocates and Releases have no pill at all', () => {
   // and the checks on that pill are below.
   // Advocates and Releases went the same way with bc-qzng7.3: both panes are Work's
   // details now, reached from the health line and the Shipping stage on Work.
-  for (const id of ['advocates', 'releases']) assert.equal(pill(nav, id), undefined, `the ${id} pill is back on the row`);
+  for (const id of ['advocates', 'releases', 'efforts']) assert.equal(pill(nav, id), undefined, `the ${id} pill is back on the row`);
 });
 
 await check('on a details pane Work is lit, and is still the way back to the board', () => {
@@ -831,7 +844,7 @@ await check('on a details pane Work is lit, and is still the way back to the boa
   // in Work, and the lit pill — normally a dead <span> — stays a button, because it is how
   // you get back to the board from there.
   const { nav, panes } = row(whenBuilt());
-  for (const id of ['advocates', 'releases']) {
+  for (const id of ['advocates', 'releases', 'efforts']) {
     panes().go(id);
     const p = pill(nav, 'epics');
     assert.equal(p.current, true, `Work is not lit on ${id}`);
@@ -946,6 +959,42 @@ await check('⋯ opens the menu, and a row of it goes there and shuts it', () =>
   menu.fire('click', { target: { closest: () => row0 }, preventDefault() {} });
   assert.equal(panes().showing(), 'advocates');
   assert.equal(menu.hidden, true, 'the menu stayed open over the pane it went to');
+});
+
+/* ===================================== the rail's tool row (bc-4fa14) */
+
+console.log('\nthe rail’s tool row — ＋, Find and Filters, above Inbox');
+
+await check('the row opens with its tools, Find always, and no Filters where no filter row shows', () => {
+  const { nav } = row(whenBuilt());
+  assert.match(nav.innerHTML, /^<div class="railtools" role="group" aria-label="Tools">/, 'the tools are not the first thing on the rail');
+  assert.ok(nav.innerHTML.includes('class="railtool" data-act="find"'), 'no Find in the tool row');
+  assert.ok(!nav.innerHTML.includes('data-act="filters"'), 'a Filters button with no filter row behind it');
+  // The Find pill stays in the markup — the phone's tab bar draws it; the stylesheet hides it on the rail.
+  assert.ok(nav.innerHTML.includes('viewpill-find'), 'the tab bar lost its Find');
+});
+
+await check('Filters appears with a filter row, unfolds it, and counts only the pills that show', () => {
+  const panes = whenBuilt();
+  const host = new El('nav');
+  host.className = 'filters';
+  // Two narrowing pills, one of them hidden — a group the view cannot use keeps its node.
+  const shown = new El('button');
+  shown.className = 'filter-summary on';
+  const gone = new El('button');
+  gone.className = 'filter-summary on';
+  gone.hidden = true;
+  host.append(shown, gone);
+  panes[0].append(host);
+  const { nav, body } = row(panes);
+  assert.ok(nav.innerHTML.includes('data-act="filters"'), 'no Filters button over a view that has a filter row');
+  const btn = { dataset: { act: 'filters' } };
+  nav.fire('click', { target: { closest: () => btn }, preventDefault() {} });
+  assert.ok(body.classList.contains('rail-filters'), 'Filters did not unfold the row');
+  nav.fire('click', { target: { closest: () => btn }, preventDefault() {} });
+  assert.ok(!body.classList.contains('rail-filters'), 'a second tap did not fold it away');
+  const src = read('public/viewbar.js');
+  assert.match(src, /\.filter\(\(el\) => !el\.hidden && !el\.closest\?\.\('\[hidden\]'\)\)/, 'the count reads hidden pills too');
 });
 
 /* ============================================ one Beads pill (bc-yjekg.3) */

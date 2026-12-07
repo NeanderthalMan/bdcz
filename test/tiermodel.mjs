@@ -40,6 +40,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { scratchTmux } from './helpers/tmux.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -60,6 +61,34 @@ fs.mkdirSync(process.env.BEADCAUSE_ITERM_PROFILE_DIR, { recursive: true });
 // window would have run rather than merely that no window opened. Every other suite is
 // refused at `launch`, on `argv[1]` alone if nobody set anything. See lib/launchguard.js.
 process.env.BEADCAUSE_ALLOW_LAUNCH = '1';
+// The stub only stands in for iTerm. On Linux the launcher picks tmux, and before bc-5bgmn
+// every run left ten idle windows on the user's real tmux server (70 in studio's `bc-demo`
+// by 2026-11-21). So tmux gets a server of its own — the tmux backend refuses any test
+// that has not named one — killed on exit, pass or fail, socket file and all
+// (test/helpers/tmux.mjs).
+process.env.BEADCAUSE_TMUX_SOCKET = scratchTmux('bctier').name;
+// And the scratch server is not enough on its own (bc-gl7jy). A real tmux *runs* the window's
+// command — `/bin/zsh -lic 'source <command file>'` — so on the Linux gate every launch here
+// started the host's real `claude`, on a bead that does not exist, with TMPDIR pointing at
+// SPOOL. That session made `SPOOL/claude-<uid>`, which `commandOf`'s drain then failed on
+// with EISDIR, and its process — `zz-work` on its command line — was still alive when the
+// next check opened `zz-work` again, so the live-window guard refused it. Eight of nineteen
+// checks red, depending only on how fast that `claude` started. So `tmux` itself is stubbed,
+// exactly as the AppleScript is for iTerm: it answers `new-session`/`new-window` with a pane
+// and window id and runs nothing, which leaves the command file on disk for `commandOf` the
+// way the iTerm stub's success path does. Set *after* `scratchTmux`, whose sweep of dead
+// sockets needs the real tmux; its exit hook then asks the stub, which is harmless, since no
+// server was ever started. INVOCATION_ID goes too, so a gate run under systemd does not route
+// `new-session` through `systemd-run` and a scope of its own.
+const STUBS = path.join(tmp, 'stub-bin');
+fs.mkdirSync(STUBS);
+fs.writeFileSync(
+  path.join(STUBS, 'tmux'),
+  '#!/bin/sh\nfor a in "$@"; do case "$a" in new-session|new-window) echo "%1 @1"; exit 0;; esac; done\nexit 0\n',
+  { mode: 0o755 }
+);
+process.env.PATH = `${STUBS}${path.delimiter}${process.env.PATH}`;
+delete process.env.INVOCATION_ID;
 
 const { MODEL_BY_TIER, FALLBACK_MODEL, TIERS, modelForTier, modelForBead } =
   await import(LIB('complexity.js'));
@@ -163,15 +192,15 @@ console.log('\nthe dispatcher turns the bead\'s tier into --model at spawn time\
 /* --------------------------------------------------------------------- the mapping */
 
 await check('two tiers buy the cheap model and one buys the expensive one, all on the long window', () => {
-  assert.deepEqual(MODEL_BY_TIER, { low: 'sonnet[1m]', medium: 'sonnet[1m]', high: 'opus[1m]' });
+  assert.deepEqual(MODEL_BY_TIER, { low: 'sonnet[1m]', medium: 'sonnet[1m]', high: 'opus' });
   assert.deepEqual(Object.keys(MODEL_BY_TIER), TIERS, 'every tier is routed, and nothing else is');
   assert.equal(modelForTier('low'), 'sonnet[1m]');
   assert.equal(modelForTier('medium'), 'sonnet[1m]', 'medium is the ordinary bead, not a middle model');
-  assert.equal(modelForTier('high'), 'opus[1m]');
+  assert.equal(modelForTier('high'), 'opus');
 });
 
 await check('anything that is not a tier takes the expensive fallback, also on the long window', () => {
-  assert.equal(FALLBACK_MODEL, 'opus[1m]', 'the fallback is the expensive one, and a route too (bc-nc6o.18)');
+  assert.equal(FALLBACK_MODEL, 'opus', 'the fallback is the expensive one, and a route too (bc-nc6o.18)');
   assert.equal(modelForTier(''), FALLBACK_MODEL, 'the unrated bead, which is most of the tracker');
   assert.equal(modelForTier(null), FALLBACK_MODEL);
   assert.equal(modelForTier(undefined), FALLBACK_MODEL);
@@ -180,28 +209,28 @@ await check('anything that is not a tier takes the expensive fallback, also on t
   // and spend the cheap model on a bead nobody managed to rate.
   assert.equal(modelForTier('medium-high'), FALLBACK_MODEL);
   assert.equal(modelForTier('trivial'), FALLBACK_MODEL);
-  assert.equal(modelForTier('HIGH'), 'opus[1m]', 'though a tier is still a tier however it was typed');
+  assert.equal(modelForTier('HIGH'), 'opus', 'though a tier is still a tier however it was typed');
 });
 
 await check('modelForBead answers with the model, the tier it routed by, and any problem', () => {
   assert.deepEqual(modelForBead({ labels: ['complexity:low'] }), { model: 'sonnet[1m]', tier: 'low', problem: null });
-  assert.deepEqual(modelForBead({ labels: ['complexity:high'] }), { model: 'opus[1m]', tier: 'high', problem: null });
+  assert.deepEqual(modelForBead({ labels: ['complexity:high'] }), { model: 'opus', tier: 'high', problem: null });
   assert.deepEqual(
     modelForBead({ labels: ['repo:as', 'agent-filed'] }),
-    { model: 'opus[1m]', tier: '', problem: null },
+    { model: 'opus', tier: '', problem: null },
     'an unrated bead is a real answer and not a problem'
   );
-  assert.deepEqual(modelForBead(null), { model: 'opus[1m]', tier: '', problem: null });
+  assert.deepEqual(modelForBead(null), { model: 'opus', tier: '', problem: null });
 });
 
 await check('a bead nobody can route on says so, and still gets a model', () => {
   const two = modelForBead({ labels: ['complexity:low', 'complexity:high'] });
-  assert.equal(two.model, 'opus[1m]', 'contradictory labels must not fall to the cheap side');
+  assert.equal(two.model, 'opus', 'contradictory labels must not fall to the cheap side');
   assert.equal(two.tier, null);
   assert.match(two.problem, /2 complexity tiers/);
 
   const bad = modelForBead({ labels: ['complexity:enormous'] });
-  assert.equal(bad.model, 'opus[1m]');
+  assert.equal(bad.model, 'opus');
   assert.match(bad.problem, /names no tier/);
 });
 
@@ -228,14 +257,14 @@ await check('a complexity:medium bead spawns with --model sonnet[1m] too', async
   assert.ok(command.includes(`--model 'sonnet[1m]'`));
 });
 
-await check('a complexity:high bead spawns with --model opus[1m]', async () => {
+await check('a complexity:high bead spawns with --model opus', async () => {
   const { opened, command } = await launchOn('zz-high', ['complexity:high']);
-  assert.ok(command.includes(`--model 'opus[1m]'`));
-  assert.equal(opened.model, 'opus[1m]');
+  assert.ok(command.includes(`--model 'opus'`));
+  assert.equal(opened.model, 'opus');
   assert.equal(opened.tier, 'high');
 });
 
-await check('an untiered bead spawns with --model opus[1m], and says nothing about it', async () => {
+await check('an untiered bead spawns with --model opus, and says nothing about it', async () => {
   const warned = [];
   const real = console.warn;
   console.warn = (...a) => warned.push(a.join(' '));
@@ -244,7 +273,7 @@ await check('an untiered bead spawns with --model opus[1m], and says nothing abo
   } finally {
     console.warn = real;
   }
-  assert.ok(command.includes(`--model 'opus[1m]'`));
+  assert.ok(command.includes(`--model 'opus'`));
   assert.equal(opened.tier, '', 'an unrated bead is not a problem, it is the common case');
   // The quiet half of the acceptance, and it is deliberate: most of the tracker is
   // unrated, so a line per launch saying so would be a warning nobody could act on.
@@ -260,7 +289,7 @@ await check('a bead whose labels contradict each other opens on opus[1m] and is 
   } finally {
     console.warn = real;
   }
-  assert.ok(command.includes(`--model 'opus[1m]'`));
+  assert.ok(command.includes(`--model 'opus'`));
   assert.equal(warned.length, 1, `expected one line, got ${warned.length}`);
   assert.match(warned[0], /zz-both/, 'and it names the bead, because the fix is on the bead');
   assert.match(warned[0], /2 complexity tiers/);
@@ -332,6 +361,58 @@ await check('a planner is not routed by the tier of the epic it is planning', as
   const command = commandOf();
   assert.ok(!command.includes(`--model 'sonnet[1m]'`), 'the epic said low and the planner ignored it');
   assert.equal(opened.tier, undefined, 'a planner reports no tier at all, rather than an empty one');
+});
+
+/* ------------------------------------------- and names the window (bc-tnd4y.6) */
+
+// Riding in this suite because it is the one that already drives the real `openWorkSession`
+// to the exact line the window runs. A worker used to keep Claude Code's directory-derived
+// default name until the model ran rename-session.sh, so the live-sessions list read
+// `bead: null` for it; `--name` puts the name in the session record before the first turn.
+
+/** The launch line and the brief together, read off the spool before it is emptied. */
+function launchFiles() {
+  const f = fs.readdirSync(SPOOL).find((n) => /^beadcause-[0-9a-f]+\.md$/.test(n));
+  const brief = f ? fs.readFileSync(path.join(SPOOL, f), 'utf8') : '';
+  return { brief, command: commandOf() };
+}
+
+await check('a work window is launched with --name, the same name its brief asks for', async () => {
+  const { workSessionName } = await import(path.join(MIRROR, 'lib', 'session.js'));
+  const row = { id: 'zz-named', title: 'a bead whose title runs well past the forty characters kept', status: 'open', labels: [] };
+  await openWorkSession(cfg, ws, { id: row.id, title: row.title }, { bd: trackerSaying(row) });
+  const { brief, command } = launchFiles();
+  const name = workSessionName('demo', row.id, row.title);
+  assert.equal(name, 'Demo - zz-named a bead whose title runs well past the fo');
+  assert.ok(command.includes(` --name '${name}'`), command.slice(0, 600));
+  assert.ok(command.indexOf('--name') < command.indexOf(' -- '), 'a flag, so ahead of the `--` that ends them');
+  assert.ok(brief.includes(`Name this session "${name}"`), 'the brief and the flag say the same name');
+});
+
+await check('a title with a quote in it still yields one shell word', async () => {
+  const row = { id: 'zz-quote', title: "Adam's bead; rm -rf $HOME", status: 'open', labels: [] };
+  await openWorkSession(cfg, ws, { id: row.id, title: row.title }, { bd: trackerSaying(row) });
+  const { command } = launchFiles();
+  assert.ok(command.includes(` --name 'Demo - zz-quote Adam'\\''s bead; rm -rf $HOME'`), command.slice(0, 600));
+});
+
+await check('nameFlag: nothing for no name, nothing on a resume, no control characters', async () => {
+  const { nameFlag } = await import(path.join(MIRROR, 'lib', 'session.js'));
+  assert.equal(nameFlag(null), '');
+  assert.equal(nameFlag('   '), '');
+  // A resumed conversation keeps whatever it has renamed itself to since — QUEUED- and all.
+  assert.equal(nameFlag('Demo - zz-1 x', true), '');
+  assert.equal(nameFlag('Demo - zz-1\nx\u0007y'), " --name 'Demo - zz-1 x y'");
+  const f = baseline('worker');
+  assert.ok(!sessionCommand(f, { dir: '/tmp', promptFile: '/tmp/p.md' }).includes('--name'), 'doors that name nothing are unchanged');
+  assert.ok(!sessionCommand(f, { dir: '/tmp', promptFile: '/tmp/p.md', name: 'n', sessionId: 'abc', resume: true }).includes('--name'));
+});
+
+await check('a planner is not named by this door', async () => {
+  // Scope of bc-tnd4y.6 is the work window; a planner names itself as its own brief says.
+  const epic = { id: 'zz-epic2', title: 'an epic', status: 'open', issue_type: 'epic', labels: [] };
+  await openPlanSession(cfg, ws, { id: 'zz-epic2', title: 'an epic' }, { kids: [], bd: trackerSaying(epic) });
+  assert.ok(!commandOf().includes('--name'));
 });
 
 /* --------------------------------------- a workspace nothing configures (bc-xl7n.62) */

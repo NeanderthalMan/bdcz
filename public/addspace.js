@@ -12,9 +12,9 @@
 
   ## The three words
 
-  A **group** is "Personal" or "Northwind" — a name, a list, and quiet hours. A
+  A **group** is "Personal" or "Globex" — a name, a list, and quiet hours. A
   **bead-space** is one tracker: one .beads, one Dolt database, one id prefix. A
-  **bead-repo** is a checkout attached to a bead-space, which is how forty Northwind
+  **bead-repo** is a checkout attached to a bead-space, which is how forty Globex
   services file into one `cl-` graph. The config file still says `space` and `workspace`
   for the first two (bc-35qub); every sentence a person reads says these.
 
@@ -329,7 +329,7 @@
    * Which of its epics are yours, and which get an advocate — bc-9i62w.
    *
    * Every add or link ends here, because a bead-space whose epics nobody owns draws an empty
-   * board and can have no Epic Advocate: both are keyed off the `owner:` label. Zero is a
+   * board and can have no Effort Advocate: both are keyed off the `owner:` label. Zero is a
    * real answer and it is the default — nothing is ticked, and the button says so.
    *
    * An advocate ticks ownership with it, since an advocate answers to its owner and the

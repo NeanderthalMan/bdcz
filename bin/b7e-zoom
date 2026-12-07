@@ -23,14 +23,16 @@
  *
  * @grant excluded
  */
+import '../lib/skillcall.js';
 import { buildZoom, toolsAvailable } from '../lib/zoom.js';
 
 const USAGE = `usage: b7e-zoom <panel-id|path> <x0,y0,x1,y1> [--scale N] [--grid STEP]
                 [--recipe fixes/X.json] [--vs <panel-id|path>] [--out <path>] [--json]
 
   <panel-id|path>   a panel id (P50w_f1), or a path; looked up in the worktree
-                     (graphic-novel/*/panels/), then in the media_vault cache
-                     (~/.cache/delmar-media, or $DELMAR_MEDIA_CACHE)
+                     (graphic-novel/*/panels/), then in the repo's media cache
+                     (~/.cache/<repo>-media, or $<REPO>_MEDIA_CACHE; <repo> is the
+                     main checkout's directory name)
   <x0,y0,x1,y1>      the region, in the plate's own pixels; cut to the plate if it overhangs
   --scale N           whole-number magnification, nearest-neighbour (default 3)
   --grid STEP          gridlines every STEP plate pixels, labelled with plate coordinates

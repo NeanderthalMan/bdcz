@@ -117,6 +117,21 @@ check('a run that ENDED not-ok is refused even with an empty failed list', () =>
   assert.match(why, /ended killed, not ok/);
 });
 
+check('a run KILLED partway with failures reads killed, not failed — so it is retried', () => {
+  // bc-5nvne: the daemon stopped its own base gate 12 suites in because GitHub answered
+  // green, GitHub then went red on a lost runner, and the stub's two load-born failures
+  // read as `failed` — not retryable — and filed a P0 over a sound main.
+  const out = baseRunRefusal(green({ status: 'killed', failed: ['scripts/selftest.mjs', 'test/addspace.mjs'] }), {
+    sha: SHA,
+    allSuites: SUITES,
+  });
+  assert.equal(out.kind, 'killed');
+  assert.match(out.why, /ended killed, not ok — its 2 failure\(s\) are from a run that never finished/);
+  assert.equal(RETRYABLE_KINDS.has(out.kind), true);
+  // A run that FINISHED red still reads failed: b7e-gate ends those as 'fail'.
+  assert.equal(baseRunRefusal(green({ status: 'fail', failed: ['test/two.mjs'] }), { sha: SHA }).kind, 'failed');
+});
+
 check('a run missing a result line for a selected suite is refused', () => {
   const why = refuseBaseRun(green({ results: [{ suite: 'test/one.mjs', status: 'ok' }] }), {
     sha: SHA,

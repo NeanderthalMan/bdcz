@@ -1770,7 +1770,7 @@ await check('the row draws the six kinds, in the table’s order — two of them
   const wat = VIEWBAR.indexOf("{ id: 'epics'");
   const workPill = VIEWBAR.slice(wat, VIEWBAR.indexOf('\n', wat));
   assert.ok(workPill.includes("kinds: ['session']"), 'Work is not lit under an old Chats selection');
-  assert.ok(workPill.includes("views: ['advocates', 'releases']"), 'Work is not lit on its details panes');
+  assert.ok(workPill.includes("views: ['advocates', 'releases', 'efforts']"), 'Work is not lit on its details panes');
 });
 
 /**
@@ -2144,6 +2144,11 @@ await check('a view shows its own kind — the board on My Epics, the list on th
   );
   // And the screen that clause used to protect is drawn on purpose instead of by fallback.
   assert.ok(app.includes('function epicsEmptyHtml()'), 'an empty board is a blank page again');
+  // bc-7brj4: its way out is a button inside it, not copy pointing at a ＋ "above" that
+  // moved into the view bar — and the button is wired to the same picker ＋ opens.
+  assert.ok(app.includes('data-act="work-start"'), 'the empty board has no button to start an effort');
+  assert.ok(/act === 'work-start'\) \{\s*showEpicPick\(\);/.test(app), 'the empty board button opens nothing');
+  assert.ok(!app.includes('＋ above picks'), 'the empty board points at a ＋ that is not above it');
   assert.ok(
     // `!stage`: a Stage picked on Work (bc-qzng7.3) swaps the board for a list of pull
     // requests, which has an empty state of its own.

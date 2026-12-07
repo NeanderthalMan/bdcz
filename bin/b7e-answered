@@ -56,6 +56,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import { loadConfig, loadState } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { beadAnswer } from '../lib/beadanswer.js';

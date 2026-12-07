@@ -49,6 +49,7 @@ import { admitPlan, admitToQueue } from '../lib/mergeadmit.js';
 import { ownerName } from '../lib/owner.js';
 import * as pr from '../lib/pr.js';
 import { repoUnits } from '../lib/repos.js';
+import { clientWorkspaces, findWorkspace } from '../lib/remotews.js';
 import { resolveSessionDir } from '../lib/session.js';
 
 const argv = process.argv.slice(2);
@@ -140,13 +141,16 @@ function workspaceHere() {
 }
 
 const wsName = arg('--workspace', '-w');
-const ws = wsName ? (cfg.workspaces || []).find((w) => w.name === wsName) : workspaceHere();
+// `findWorkspace` for a named one: a workspace another Mac's daemon serves is out of
+// discovery here but `bd` still reaches its graph (lib/remotews.js), and the approval this
+// writes is a `bd` write to the merge-bead — the daemon that serves it reads it from there.
+const ws = wsName ? findWorkspace(cfg, wsName) : workspaceHere();
 if (!ws) {
+  const names = clientWorkspaces(cfg).map((w) => w.name).join(', ');
   die(
     wsName
-      ? `no workspace called ${wsName} — ${(cfg.workspaces || []).map((w) => w.name).join(', ')}`
-      : `${dir} is not a checkout of any workspace on this Mac — name one with -w ` +
-          `(${(cfg.workspaces || []).map((w) => w.name).join(', ')})`
+      ? `no workspace called ${wsName} — ${names}`
+      : `${dir} is not a checkout of any workspace this machine's daemon serves — name one with -w (${names})`
   );
 }
 

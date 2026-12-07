@@ -250,6 +250,24 @@ const runCli = (args) => execFileSync(process.execPath, [CLI, ...args], { encodi
     check('a push to main narrows on what the merge landed', push.exit === 0 && push.narrowed === true && push.changed.join(' ') === 'b.txt d.txt', JSON.stringify(push));
     const firstPush = step('0'.repeat(40), landed);
     check('a first push (before is all zeros) runs the whole roster', firstPush.exit === 0 && firstPush.narrowed === false, JSON.stringify(firstPush));
+
+    // bc-w75jm: every file placed, no suite selected (an android/-only diff) is "nothing
+    // to run", which has to be said with a marker, because an empty affected.txt reads as
+    // the whole roster. An unplaced file (exit 1, empty stdout) must not leave the marker.
+    const marker = path.join(repo, 'nothing-to-run');
+    const withStandIn = (src) => {
+      fs.writeFileSync(path.join(repo, 'bin', 'b7e-affected'), src);
+      fs.rmSync(marker, { force: true });
+      return step(moved, own);
+    };
+    const none = withStandIn('');
+    check('every file placed and no suite selected leaves the nothing-to-run marker', none.exit === 0 && fs.existsSync(marker), JSON.stringify(none));
+    const shrug = withStandIn('process.exit(1);\n');
+    check('an unplaced file (b7e-affected exits 1) does not', shrug.exit === 0 && !fs.existsSync(marker), JSON.stringify(shrug));
+    const some = withStandIn("console.log('test/x.mjs');\n");
+    check('nor does a narrowed list with suites in it', some.exit === 0 && !fs.existsSync(marker), JSON.stringify(some));
+    const runStep = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
+    check('and the suite step exits before b7e-gate when the marker is there', /if \[ -f nothing-to-run \]; then [^\n]*exit 0; fi\n\s*FROM=""/.test(runStep), 'guard missing or moved');
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

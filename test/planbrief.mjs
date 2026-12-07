@@ -177,6 +177,12 @@ check(
 );
 check('and a first plan does not claim to be one', !/you are revising it/.test(plan));
 
+/* bc-dgx7.4: the planner's opening context is b7e-context on the epic, not notes and
+ * debriefs rendered into the brief at launch. */
+check('a planner opens with b7e-context on the epic, before the claim', /Start:\n\n {4}b7e-context -w alpha -b x-1\n/.test(plan) && plan.indexOf('b7e-context -w alpha -b x-1') < plan.indexOf('bd update x-1 --claim'));
+const handed = planPromptFor('alpha', EPIC, [], 'Adam', { notes: { k: { value: 'NOTE-TEXT-INLINE', at: '2026-08-11T00:00:00Z' } }, debriefs: [{ bead: 'x-1.2', text: 'DEBRIEF-TEXT-INLINE' }] });
+check('and neither notes nor debriefs handed in are inlined', !/NOTE-TEXT-INLINE|DEBRIEF-TEXT-INLINE/.test(handed));
+
 /* ------------------------------------------------------------------- a group */
 
 const PROMPT = 'These two are one change.\n\nThe switch is unreadable until the router owns the certificate.';

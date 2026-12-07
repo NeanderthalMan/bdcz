@@ -885,7 +885,8 @@ await check('every pill the row draws is warmed — and three views are delibera
   // Work (bc-qzng7.3) reaches three more in one tap: its pipeline strips and Stage filter
   // draw off `/api/prs`, and its health line's two links are the advocate console and
   // Releases — panes that lost their own pills to it. So they count as the pill's.
-  const DETAILS = { epics: ['prs', 'advocates', 'releases'] };
+  // Efforts (bc-kaxkj) joined them when #320 folded it into Work: `efforts ›` on the same line.
+  const DETAILS = { epics: ['prs', 'advocates', 'releases', 'efforts'] };
   const reachedOf = (p) => [VIEW_OF[p], ...(DETAILS[p] || [])];
   const reached = new Set(ids.flatMap(reachedOf));
   assert.deepEqual(views.filter((v) => !reached.has(v)), ['config', 'endorse', 'admin', 'console']);
@@ -922,7 +923,8 @@ await check('every pill the row draws is warmed — and three views are delibera
   const empty = plain(warm.VIEWS).filter((v) => !plain(v.paths).length).map((v) => v.id);
   assert.deepEqual(
     empty,
-    ['history', 'config'],
+    // `efforts` (bc-kaxkj): per person and per space, and already cached server-side.
+    ['efforts', 'history', 'config'],
     `a view that warms nothing has to be a decision: ${empty.join(', ')}`
   );
 });
@@ -1030,6 +1032,16 @@ await check('and both build it from one function, so they cannot drift apart qui
   assert.ok([...server.matchAll(/inboxPayload\(/g)].length >= 4, 'one of the two endpoints stopped using it');
 });
 
+// The cold poll's own sweep keeps going after it has answered: a `bd export` for the
+// tracker's shape is spawned a few tens of ms behind the `human list`, and a baseline
+// taken the instant the response lands sometimes beats it — so that export was then
+// blamed on the quiet poll ("2 !== 1", about one run in two; bc-sj8k.12). The baseline
+// is taken once the cold sweep's calls have stopped arriving.
+for (let stable = 0, seen = -1; stable < 6; await new Promise((r) => setTimeout(r, 50))) {
+  const n = bdCalls().length;
+  stable = n === seen ? stable + 1 : 0;
+  seen = n;
+}
 const before = bdCalls().length;
 const quiet = await get(`/api/poll?since=${cold.body.seq}&wait=0`);
 

@@ -30,6 +30,7 @@
  *
  * @grant read
  */
+import '../lib/skillcall.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, mapSuite, suiteFor, toRepoRel } from '../lib/suitemap.js';

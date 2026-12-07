@@ -196,6 +196,18 @@ await check('a failed record fails, with the runner’s reason', async () => {
   assert.match(got.detail, /failed — fly: no such app$/);
 });
 
+await check('a failed record that never reached its deploy step says it touched nothing (bc-xl7n.295)', async () => {
+  const refused = journal([{ status: 'failed', error: 'there is uncommitted work — nothing was run', steps: [{ name: 'status', code: 0 }] }]);
+  const a = await singleDriver({ cfg: config(DECLARED), start: refused.start, show: refused.show, sleep: noSleep }).deploy({ repo: 'alpha' });
+  assert.equal(a.state, FAILED);
+  assert.equal(a.untouched, true);
+
+  const ran = journal([{ status: 'failed', error: 'the deploy command failed (exit 1)', steps: [{ name: 'status', code: 0 }, { name: 'deploy', code: 1 }] }]);
+  const b = await singleDriver({ cfg: config(DECLARED), start: ran.start, show: ran.show, sleep: noSleep }).deploy({ repo: 'alpha' });
+  assert.equal(b.state, FAILED);
+  assert.equal(b.untouched, undefined, 'a deploy step that ran and failed may have touched production');
+});
+
 await check('unconfirmed and lost are cannot-say — a restart nobody outlived is not a pass', async () => {
   for (const status of ['unconfirmed', 'lost']) {
     const j = journal([{ status, to: SHA, error: 'nothing outlived it' }]);

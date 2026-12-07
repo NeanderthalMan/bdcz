@@ -548,24 +548,29 @@ await check('landing straight on a repo view resolves the moment its pane arrive
 
 console.log('\nthe pill it gets');
 
-await check('a repo pill goes to the end of the row, after Releases, and is a button not a link', () => {
+await check('a repo pill goes to the end of the row, after Beads, and is a button not a link', () => {
   const b = boot([pane('epics')]);
   b.run('panes.js');
   b.run('viewbar.js');
+  picker(b, { workspace: 'loremia' });
   b.bc().route.add({ id: 'loremia.studio', paths: ['/v/loremia/studio'] });
   const el = pane('loremia.studio');
   b.body.append(el);
   b.bc().panes.adopt('loremia.studio', el);
-  assert.equal(b.bc().views.add({ id: 'loremia.studio', label: 'Studio', icon: '🎬', href: '/v/loremia/studio' }), true);
+  assert.equal(
+    b.bc().views.add({ id: 'loremia.studio', workspace: 'loremia', label: 'Studio', icon: '🎬', href: '/v/loremia/studio' }),
+    true
+  );
 
   const nav = b.topbar.parent.children.find((c) => c.className === 'viewbar');
-  const row = pills(nav);
-  assert.equal(row[row.length - 1].id, 'loremia.studio', 'a repo pill takes the end of the ⋯ menu');
-  assert.equal(row[row.length - 2].id, 'beads', 'and does not displace the last pill of the row (Beads since bc-qzng7.3 emptied the ⋯ menu)');
+  // The row alone: since bc-s67l2 a picked repo's view is on the row, not behind ⋯.
+  const row = pills({ innerHTML: nav.innerHTML });
+  assert.equal(row[row.length - 1].id, 'loremia.studio', 'a repo pill takes the end of the row');
+  assert.equal(row[row.length - 2].id, 'beads', 'and does not displace the last pill of the row');
   const mine = row[row.length - 1];
   assert.equal(mine.tag, 'button', 'the pane is in this document, so the pill must not reload it');
   assert.equal(mine.pane, 'loremia.studio');
-  assert.ok(nav.parent.children.find((c) => String(c.className).includes('viewmenu')).innerHTML.includes('Studio'));
+  assert.ok(!nav.parent.children.find((c) => String(c.className).includes('viewmenu')).innerHTML.includes('Studio'));
 });
 
 await check('and it is the current pill once its pane is up', () => {
@@ -576,7 +581,8 @@ await check('and it is the current pill once its pane is up', () => {
   const el = pane('loremia.studio');
   b.body.append(el);
   b.bc().panes.adopt('loremia.studio', el);
-  b.bc().views.add({ id: 'loremia.studio', label: 'Studio' });
+  picker(b, { workspace: 'loremia' });
+  b.bc().views.add({ id: 'loremia.studio', workspace: 'loremia', label: 'Studio' });
   b.navigate('#loremia.studio');
   const nav = b.topbar.parent.children.find((c) => c.className === 'viewbar');
   const mine = pills(nav).find((p) => p.id === 'loremia.studio');
@@ -665,6 +671,18 @@ await check('and is drawn while the picker is on it', () => {
   assert.equal(withPicker({ workspace: 'sorrel' }).drawn(), true);
 });
 
+/* Where it is drawn (bc-s67l2). bc-yjekg.1 tucked every repo pill behind ⋯, so the check
+   above passed while picking delmar left Studio one menu deep. `nav.innerHTML` is the row
+   alone; the menu is a sibling element. */
+const onTheRow = (b) => pills({ innerHTML: b.nav.innerHTML }).some((p) => p.id === 'sorrel.screws');
+
+await check('picked, a repo pill is on the row itself, not behind ⋯', () => {
+  const b = withPicker({ workspace: 'sorrel' });
+  assert.equal(onTheRow(b), true, 'the picked repo shows its view on the row');
+  b.control.pick({ workspace: 'architecture' });
+  assert.equal(b.drawn(), false, 'and leaves altogether when the picker moves off it');
+});
+
 await check('a space containing the repo is not the same as the repo', () => {
   // The whole reason this is `filter.workspace` and not `space.matches()`. sorrel shares
   // `Personal` with five other repos, and `Everything` is the selection the app ships on
@@ -685,46 +703,56 @@ await check('the row is redrawn when the picker moves, in both directions', () =
   assert.equal(b.drawn(), false, 'and widening back out does too');
 });
 
-await check('a page with no space picker at all draws every repo pill', () => {
-  // Nine of the ten pages that draw this row are documents of their own, and spacebar.js
-  // loads *after* viewbar.js on the one that is not. A row that waited for an answer
-  // would blink every pill it has.
+await check('a page with no space picker at all draws no repo pill', () => {
+  // Adam, 2026-11-29: a repo view is available while its repo is selected and nowhere
+  // else. A page with no picker has nothing selected, so it has no repo view to offer.
   const b = boot([pane('epics')]);
   b.run('panes.js');
   b.run('viewbar.js');
   b.bc().route.add({ id: 'sorrel.screws', paths: ['/v/sorrel/screws'] });
   b.bc().views.add({ id: 'sorrel.screws', workspace: 'sorrel', label: 'Screws' });
   const nav = b.topbar.parent.children.find((c) => c.className === 'viewbar');
-  assert.ok(pills(nav).some((p) => p.id === 'sorrel.screws'));
+  assert.ok(!pills(nav).some((p) => p.id === 'sorrel.screws'));
 });
 
-await check('the pane you are on keeps its pill however the picker moves', () => {
-  // Otherwise the row lights nothing over a screen you are plainly looking at — the same
-  // failure `viewOfPath` exists to stop, arrived at from the other direction.
+/** Let `evict`'s deferred hop run. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+await check('picking another repo takes you off its view, to Home', async () => {
+  // Not "the pane you are on keeps its pill", which this was until 2026-11-29: Adam ruled
+  // that Studio is available when delmar is selected and nowhere else.
   const b = withPicker({ workspace: 'sorrel' });
   b.navigate('#sorrel.screws');
   assert.equal(b.bc().panes.showing(), 'sorrel.screws');
   b.control.pick({ workspace: 'architecture' });
-  assert.equal(b.drawn(), true, 'the pill for the pane on screen survives the pick');
-  assert.equal(pills(b.nav).find((p) => p.id === 'sorrel.screws').current, true);
-  // One tap away it goes, because the pane on screen is no longer its own.
-  b.navigate('');
+  await settle();
+  assert.equal(b.drawn(), false, 'the pill goes with the pick');
+  assert.equal(b.bc().panes.showing(), 'epics', 'and so does the pane');
+});
+
+await check('a link to a repo view the picker is not on lands on Home', async () => {
+  // A home-screen shortcut or a pasted /v/ address must not be a way round the picker.
+  const b = withPicker({ workspace: 'architecture' });
+  assert.deepEqual([...b.bc().route.repoViews()], ['sorrel.screws'], 'still accepted');
+  assert.equal(b.bc().route.viewOfPath('/v/sorrel/screws'), 'sorrel.screws', 'still parsed');
+  b.navigate('#sorrel.screws');
+  await settle();
+  assert.equal(b.bc().panes.showing(), 'epics');
   assert.equal(b.drawn(), false);
 });
 
-await check('a hidden pill is still accepted, adopted and addressable', () => {
-  // The picker moves the row, not the grammar: a home-screen shortcut to a repo view has
-  // to keep working with any space selected, which is most of why it is worth having one.
-  const b = withPicker({ workspace: 'architecture' });
-  assert.equal(b.drawn(), false);
-  assert.deepEqual([...b.bc().route.repoViews()], ['sorrel.screws']);
-  assert.equal(b.bc().route.viewOfPath('/v/sorrel/screws'), 'sorrel.screws');
-  assert.ok(
-    b.bc().views.pills.some((p) => p.id === 'sorrel.screws'),
-    'accepted is a fact about the call; drawn is a question about the picker'
-  );
+await check('but not before the picker has loaded the stored filter', async () => {
+  // At boot the picker says `Everything` until /api/spaces answers. Bouncing a cold link
+  // off that would make every repo-view shortcut land on Home whatever is selected.
+  const b = withPicker({ workspace: 'all' });
+  Object.defineProperty(b.bc().space, 'known', { value: false, configurable: true });
   b.navigate('#sorrel.screws');
-  assert.equal(b.bc().panes.showing(), 'sorrel.screws', 'the pane is there to land on');
+  await settle();
+  assert.equal(b.bc().panes.showing(), 'sorrel.screws', 'left alone until the picker knows');
+  Object.defineProperty(b.bc().space, 'known', { value: true, configurable: true });
+  b.control.pick({ workspace: 'sorrel' });
+  await settle();
+  assert.equal(b.bc().panes.showing(), 'sorrel.screws', 'and kept once the picker names it');
 });
 
 await check('viewhost hands the row the workspace that declared the view', () => {

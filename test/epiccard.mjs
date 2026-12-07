@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * One card per advocate — an EpicAdvocate is not a fold inside the repo's card.
+ * One card per advocate — an EffortAdvocate is not a fold inside the repo's card.
  *
  *     npm test
  *     node test/epiccard.mjs
  *
- * Until bc-henk the advocates view drew one card per repo and folded every EpicAdvocate
+ * Until bc-henk the advocates view drew one card per repo and folded every EffortAdvocate
  * under it into a collapsed section of that card, under an "Advocates" summary counting
- * `1 + epicsOf(a).length`. The nesting made a claim that is not true: that an EpicAdvocate
- * is a part of the repo advocate. It is not — it has its own budget (`maxEpicAdvocates`),
+ * `1 + epicsOf(a).length`. The nesting made a claim that is not true: that an EffortAdvocate
+ * is a part of the repo advocate. It is not — it has its own budget (`maxEffortAdvocates`),
  * its own state, its own pause and its own queue, and the only thing it shares with the
  * repo advocate is the repo.
  *
@@ -70,7 +70,7 @@ const check = async (name, fn) => {
   }
 };
 
-console.log('\nan EpicAdvocate is a card of its own');
+console.log('\nan EffortAdvocate is a card of its own');
 
 /* --------------------------------------------------- the page, in a room of its own */
 
@@ -216,7 +216,7 @@ const epic = (id, over) => ({
  * One repo, three assigned epics, four coders and one planner.
  *
  * Shaped as the daemon's snapshot builds it (`lib/advocate.js`), not as this file finds
- * convenient: `epicAdvocates` is the *roster* and `workers` is the *windows*, they have
+ * convenient: `effortAdvocates` is the *roster* and `workers` is the *windows*, they have
  * different lifetimes, and the two of them disagreeing is the normal state — `bc-e2` here
  * is assigned with no window, which is what nineteen of twenty epics looked like on the
  * day the roster landed.
@@ -250,12 +250,12 @@ const PAYLOAD = {
       lastProposalAt: null,
       repos: null,
       archive: null,
-      epicAdvocates: [
+      effortAdvocates: [
         epic('bc-e1', {
           window: { at: '2026-08-17T12:00:00.000Z', pid: null, claimed: true, ended: false, beads: 5, reachable: true, asked: null, checkedInAt: null },
           why: null,
         }),
-        epic('bc-e2', { why: 'waiting for a slot — 1 of 3 EpicAdvocates are open' }),
+        epic('bc-e2', { why: 'waiting for a slot — 1 of 3 EffortAdvocates are open' }),
         epic('bc-e3', { paused: true, why: 'paused — nothing will be dispatched under it until it is resumed' }),
       ],
       workers: [
@@ -297,7 +297,7 @@ await check('the head says whether there is a window and, when there is not, why
   const [one, two, three] = cards(await draw(PAYLOAD)).filter(isEpic);
   // Head only — the reason has to be readable on a shut card, which is all head.
   const head = (c) => c.slice(0, c.indexOf('</div>'));
-  assert.match(head(one), /writing this beadepic&#39;s plan|writing this beadepic's plan/, 'a windowed epic does not say so');
+  assert.match(head(one), /writing this effort&#39;s plan|writing this effort's plan/, 'a windowed epic does not say so');
   assert.match(head(two), /waiting for a slot/, 'an unwindowed epic does not say why, which is the actionable half');
   // Paused beats a reason and beats a window: the epic has stopped, and that is the fact.
   assert.match(head(three), /paused/, 'a paused epic does not say so in its head');
@@ -308,7 +308,7 @@ await check('it can be paused and resumed from its own head', async () => {
   const head = (c) => c.slice(0, c.indexOf('</div>'));
   assert.match(head(one), /data-epic="epicPause" data-ws="demo" data-id="bc-e1"/, 'no pause in the head');
   assert.match(head(three), /data-epic="epicResume" data-ws="demo" data-id="bc-e3"/, 'a paused epic offers no way back');
-  assert.match(head(one), /href="\/graph\?ws=demo&amp;id=bc-e1">Open the beadepic/, 'no way into the epic from its head');
+  assert.match(head(one), /href="\/graph\?ws=demo&amp;id=bc-e1">Open the effort/, 'no way into the epic from its head');
 });
 
 await check('shut, a card is its head — and the head still names all four things', async () => {
@@ -348,14 +348,14 @@ await check('and the planner window is drawn once, on its epic, never as a coder
   const whole = drawn.join('');
   assert.equal(whole.split('<span class="pill id">bc-plan</span>').length - 1, 0, 'the planner is a coder row somewhere');
   // It is the epic card's own row instead, which says what it is rather than quoting a bead.
-  assert.match(drawn[1], /Writing this beadepic&#39;s plan|Writing this beadepic's plan/, "bc-e1's planner window has no row at all");
+  assert.match(drawn[1], /Writing this effort&#39;s plan|Writing this effort's plan/, "bc-e1's planner window has no row at all");
 });
 
 await check('Working now still counts every coder against the limit, and says where they went', async () => {
   const repo = cards(await draw(PAYLOAD, OPEN))[0];
   // Four coders, limit four: the number the daemon rations, not the number of rows drawn.
   assert.match(repo, /<span class="mon-n[^"]*">4\/4<\/span>/, 'the count no longer agrees with the daemon');
-  assert.match(repo, /3 more sessions came out of a beadepic&#39;s plan|3 more sessions came out of a beadepic's plan/,
+  assert.match(repo, /3 more sessions came out of an effort&#39;s plan|3 more sessions came out of an effort's plan/,
     'the card does not account for the rows its count includes and its list does not');
 });
 
@@ -370,16 +370,16 @@ await check('the repo advocate\'s own numbers survive, and stop counting the epi
     'the roster summary still counts 1 + the epics — the fold is still claiming them'
   );
   assert.match(repo, /4 of 4 sessions/, 'coders against limit has gone from the card');
-  assert.match(repo, /1 of 3 EpicAdvocates/, 'planners against epicLimit has gone from the card');
-  assert.match(repo, /3 beadepics have an advocate assigned — one card each/, 'the card does not point at the cards below it');
+  assert.match(repo, /1 of 3 EffortAdvocates/, 'planners against epicLimit has gone from the card');
+  assert.match(repo, /3 efforts have an advocate assigned — one card each/, 'the card does not point at the cards below it');
 });
 
 await check('an advocate with no assigned epic still draws exactly one card', async () => {
-  const bare = { ...PAYLOAD, advocates: [{ ...PAYLOAD.advocates[0], epicAdvocates: [], workers: [worker('bc-solo')] }] };
+  const bare = { ...PAYLOAD, advocates: [{ ...PAYLOAD.advocates[0], effortAdvocates: [], workers: [worker('bc-solo')] }] };
   const drawn = cards(await draw(bare, OPEN));
   assert.equal(drawn.length, 1, 'an empty roster grew or lost a card');
-  assert.match(drawn[0], /No beadepic has an advocate assigned/, 'and the card does not say the roster is empty');
-  assert.ok(!/came out of a beadepic/.test(drawn[0]), 'it accounts for windows that do not exist');
+  assert.match(drawn[0], /No effort has an advocate assigned/, 'and the card does not say the roster is empty');
+  assert.ok(!/came out of an effort/.test(drawn[0]), 'it accounts for windows that do not exist');
 });
 
 await check(
@@ -393,8 +393,8 @@ await check(
       advocates: [
         {
           ...PAYLOAD.advocates[0],
-          epicAdvocates: [
-            ...PAYLOAD.advocates[0].epicAdvocates,
+          effortAdvocates: [
+            ...PAYLOAD.advocates[0].effortAdvocates,
             epic('bc-e4', { assigned: false, why: 'nothing under it is ready to plan yet' }),
           ],
         },
@@ -404,7 +404,7 @@ await check(
     const repo = drawn[0];
     assert.match(
       repo,
-      /3 beadepics have an advocate assigned — one card each.*1 more open beadepic could have one and has not been assigned yet/,
+      /3 efforts have an advocate assigned — one card each.*1 more open effort could have one and has not been assigned yet/,
       'the count still claims every qualifying root is advocated'
     );
     const coldCard = drawn.find((c) => c.includes('data-epic-card="bc-e4"'));

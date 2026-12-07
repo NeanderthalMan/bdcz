@@ -53,6 +53,7 @@ process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
 const { createApp, listen } = await import(LIB('server.js'));
+const { getConsole } = await import(LIB('console.js'));
 
 /* ------------------------------------------------------------------- harness */
 
@@ -310,6 +311,26 @@ await check('and the create still works with the tracker still down for reads', 
   await saveDraft(id, [card('history', REAL_TITLE)]);
   const { body } = await post('/api/console/create', { id, draft: { beads: [card('history', REAL_TITLE)] } });
   assert.equal(body.created.length, 1, JSON.stringify(body));
+});
+
+/* ------------------------------------------------ mid-turn create (bc-xl7n.246) */
+
+console.log('\ncreate while the chat is mid-turn');
+
+await check('a create sent while thinking files the beads and answers 200, closed:false — never an error after filing', async () => {
+  setIssues([]);
+  const id = await openChat();
+  const c = getConsole(id);
+  c.status = 'thinking';
+  resetCalls();
+  const { status, body } = await post('/api/console/create', { id, draft: { beads: [card('history', REAL_TITLE)] } });
+  assert.equal(status, 200, `filed beads must not be followed by an error: ${JSON.stringify(body)}`);
+  assert.equal(body.created.length, 1, JSON.stringify(body));
+  assert.equal(body.closed, false, 'the console stays open mid-turn');
+  assert.equal(calls().filter((x) => x[0] === 'create').length, 1);
+  assert.equal(getConsole(id).draft, null, 'the draft is spent, so a retap has nothing to refile');
+  assert.notEqual(getConsole(id).status, 'closed');
+  c.status = 'idle';
 });
 
 /* ------------------------------------------------------------ what is drawn */

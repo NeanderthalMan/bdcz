@@ -222,7 +222,9 @@ check('and a lock that never clears is a failure, not a timeout', lock?.timedOut
 
 console.log('\nthe other killed child');
 
-const flood = await caught(bdOf(FLOODS).run(WS, ['list', '--all']));
+const big = await bdOf(FLOODS).run(WS, ['export']).catch((e) => e);
+check('a 33MB export (delmar, bc-xl7n.243) is read whole, not killed at the old 32MiB', typeof big === 'string' && big.length === 33 * 1024 * 1024, big?.message);
+const flood = await caught(new Bd({ bin: FLOODS, actor: 'beadcause-test', maxBuffer: 1024 * 1024 }).run(WS, ['list', '--all']));
 check(
   'blowing maxBuffer kills bd too, and that one really is broken output',
   flood instanceof Error && flood.timedOut === false,

@@ -42,6 +42,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.js';
+import { chromeCandidates, findChrome } from '../lib/chromebin.js';
 import { launchChrome } from './helpers/chrome.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,21 +50,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* -------------------------------------------------------------- the chrome */
 
-// The one hardcoded path the other check scripts use, plus the places Chrome
-// actually lives when it is not there. CHROME_PATH wins, because the honest answer
-// to "it moved" is to let the caller say where it went rather than to ship a browser.
-const CHROME_CANDIDATES = [
-  process.env.CHROME_PATH,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
-  '/opt/homebrew/bin/chromium',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].filter(Boolean);
-
-const findChrome = () => CHROME_CANDIDATES.find((c) => fs.existsSync(c)) || null;
+// lib/chromebin.js's list, shared with every other check since bc-p4xiy. CHROME_PATH wins.
+const CHROME_CANDIDATES = chromeCandidates();
 
 /* ----------------------------------------------------------------- the cli */
 

@@ -79,7 +79,7 @@ const AGENTS = [
   ['console', 'the chat session'],
   ['dispatch', 'the comment answerer'],
   ['advocate', 'the repo advocate'],
-  ['epic-advocate', 'the Epic Advocate'],
+  ['effort-advocate', 'the Effort Advocate'],
   ['worker', 'the work session'],
   ['merge-advocate', 'the merge queue'],
   ['review-advocate', 'the pull request reviewer'],

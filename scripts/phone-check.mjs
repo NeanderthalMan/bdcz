@@ -26,8 +26,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const outDir = (process.argv.find((a) => a.startsWith('--out=')) || '').slice(6);
-// `--id=<bead>` opens the graph the way "What this is blocking" does, and asserts
-// that bead ends up under the glass rather than somewhere off screen.
+// `--id=<bead>` is the bead whose graph to open — required, because since bc-1kwl.41 a
+// graph is always one bead's family and there is no whole-workspace view to fall back
+// on. Pick one with plenty of siblings to check the case that used to need a pinch.
 const ID = (process.argv.find((a) => a.startsWith('--id=')) || '').slice(5);
 const cfg = loadConfig();
 const WS = args[0] || cfg.workspaces[0]?.name;
@@ -35,8 +36,8 @@ const WS = args[0] || cfg.workspaces[0]?.name;
 // editing, so a change can be checked before it is the thing serving the phone.
 const BASE = (process.argv.find((a) => a.startsWith('--base=')) || '').slice(7) || `http://127.0.0.1:${cfg.port}`;
 
-if (!WS) {
-  console.error('No workspace to check. Pass one: node scripts/phone-check.mjs <workspace>');
+if (!WS || !ID) {
+  console.error('Name a workspace and a bead: node scripts/phone-check.mjs <workspace> --id=<bead>');
   process.exit(1);
 }
 if (!fs.existsSync(CHROME)) {
@@ -112,7 +113,21 @@ const PROBE = `(() => {
     k: +k.toFixed(4),
     viewport: [W, H],
     box: nodes.length ? [Math.round(sceneBox.width), Math.round(sceneBox.height)] : [0, 0],
-    settled: (document.getElementById('growth') || {}).hidden === true,
+    // Set by graph.js once the family is drawn and fitted, in the same frame — there is
+    // no settling any more, so this is the one moment worth waiting for.
+    settled: !!main && main.dataset.drawn === '1',
+    // Every transform on the canvas, joined: two reads a second apart that differ mean
+    // something moved after it was drawn, which is what bc-1kwl.41 took out.
+    frame: [t, ...nodes.map((n) => n.getAttribute('transform') || '')].join('|'),
+    self: (() => {
+      const n = document.querySelector('g.gn.self');
+      if (!n) return null;
+      const r = n.getBoundingClientRect();
+      return {
+        on: r.left >= clientBox.left - 2 && r.right <= clientBox.right + 2 && r.top >= clientBox.top - 2 && r.bottom <= clientBox.bottom + 2,
+        at: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)],
+      };
+    })(),
     loupe: (() => {
       const rim = document.querySelector('.loupe-rim');
       const use = document.querySelector('.loupe use');
@@ -187,7 +202,7 @@ try {
   await s.send('Page.navigate', { url: `${BASE}/?${t}` });
   await sleep(1200);
   await evalJs(s, `localStorage.setItem('beadcause.token', ${JSON.stringify(cfg.token)})`);
-  const url = `${BASE}/graph?ws=${encodeURIComponent(WS)}${ID ? `&id=${encodeURIComponent(ID)}&scope=all` : ''}&${t}`;
+  const url = `${BASE}/graph?ws=${encodeURIComponent(WS)}&id=${encodeURIComponent(ID)}&${t}`;
   await s.send('Page.navigate', { url });
 
   console.log(`\niPhone 14 Pro ${VP.width}x${VP.height} @${VP.dpr}x · ${url}\n`);
@@ -198,10 +213,13 @@ try {
     p = await evalJs(s, PROBE);
     if (p.settled && p.nodes) break;
   }
-  // The glass goes up a beat after the layout settles, and when a bead was named
-  // it then slides under it — wait for that to finish before measuring.
-  await sleep(ID ? 5000 : 3000);
-  p = await evalJs(s, PROBE);
+  // Drawn means final. Read it once more a second later: the two must be the same
+  // picture, because nothing on this page moves once it is drawn but a pulse, and a
+  // pulse is a stroke width, not a transform.
+  await sleep(1200);
+  const later = await evalJs(s, PROBE);
+  const still = later.frame === p.frame;
+  p = later;
 
   if (!p.nodes) {
     console.log('  no beads drawn — is the daemon running, and does this workspace have open issues?');
@@ -239,13 +257,14 @@ try {
   }
 
   console.log('\nwhat a finger can do');
-  // Only for the whole-workspace view. Asking for one bead pans it to the middle,
-  // which pushes the far edge of the graph off screen on purpose.
+  check('nothing moves once drawn', still, still ? 'same transforms a second apart' : 'the scene or a node moved after the draw');
+  // With the glass up the bead is slid under it, which can push the far edge of a big
+  // family off screen on purpose; with it down the whole family must be in the frame.
   check(
     'everything on screen',
-    ID ? true : p.overflow <= 2,
-    ID
-      ? `${p.onScreen} of ${p.nodes} still visible after panning to ${ID}`
+    L.up ? true : p.overflow <= 2,
+    L.up
+      ? `${p.onScreen} of ${p.nodes} still visible with ${ID} under the glass`
       : `${p.onScreen} of ${p.nodes} beads visible` + (p.overflow > 0 ? `, worst bead ${p.overflow}px outside the canvas` : '')
   );
   // With few enough beads the scene is already readable and the glass stays down
@@ -269,12 +288,13 @@ try {
       L.reticled ? L.label : `nothing under the glass (${L.inGlass} beads inside it, none within reach of the reticle)`
     );
   }
-  if (ID) check('opened onto that bead', (L.label || '').startsWith(ID), L.label ? `glass holds ${L.label.slice(0, 40)}` : 'nothing under the glass');
+  if (L.up) check('opened onto that bead', (L.label || '').startsWith(ID), L.label ? `glass holds ${L.label.slice(0, 40)}` : 'nothing under the glass');
+  else check('opened onto that bead', !!(p.self && p.self.on), p.self ? (p.self.on ? `${ID} is on screen, ringed` : `${ID} is drawn off screen`) : `${ID} is not drawn`);
 
 
-  // Retried, because a pinch that lands on a bead sometimes does nothing at all —
-  // the node's drag behaviour stops propagation on touchstart, so the zoom bound
-  // to the svg above it never sees the gesture. A finger would just try again.
+  // Retried, as it was when the nodes carried a drag that swallowed a pinch landing on
+  // one. They carry none now (bc-1kwl.41), so the first try should do it; the retry
+  // stays so a regression reads as "took N tries" rather than as a bare failure.
   const beforePinch = p.k;
   let pinched = p;
   let tries = 0;
@@ -298,8 +318,15 @@ try {
     // The bead the brackets are on, or failing that the one nearest the middle
     // that is genuinely inside the glass. Tapping a bead outside it would be
     // aiming at something the magnification does not apply to.
+    // With the glass down there is no reticle, and the bead the graph was opened for
+    // is drawn at a size a finger can hit: tap that.
     const ret = document.querySelector('g.gn.reticled');
-    if (!ret) return null;
+    if (!ret) {
+      const self = document.querySelector('g.gn.self');
+      if (!self) return null;
+      const r = self.getBoundingClientRect();
+      return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+    }
     const box = document.getElementById('graph-main').getBoundingClientRect();
     const t = scene.getAttribute('transform') || '';
     const k = +((t.match(/scale\\(([-\\d.]+)\\)/) || [0, 1])[1]);
