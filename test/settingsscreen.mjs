@@ -247,11 +247,16 @@ await check('a paused advocate offers Resume, and a switched-off one only Turn o
 
 console.log('\nthe doors to Settings, and the ones that are gone');
 
-await check('the ⚙ beside the space name opens Settings, and the picker lists spaces only', async () => {
-  // bc-qzng7.13: Settings left the picker's first row for a button of its own.
+await check('Settings is a row under the bdcz mark, and the picker lists spaces only', async () => {
+  // bc-qzng7.13 gave Settings a ⚙ of its own beside the picker; bc-sw7x5 moved it into
+  // the mark's menu, as its last row, on every page with a top bar.
+  const bar = read('public/accountbar.js');
+  assert.ok(bar.includes("btn.id = 'open-settings'"), 'the mark’s menu has no Settings row');
+  assert.ok(bar.includes("btn.addEventListener('click', openSettings)"), 'the Settings row opens nothing');
+  assert.match(bar, /hoist\(\);\s*settingsRow\(\);\s*emptyMenu\(\);/, 'the Settings row is not drawn after the page’s own actions');
+  assert.match(bar, /panes\.go\('config'\)[\s\S]{0,80}?location\.href = '\/settings'/, 'the Settings row goes nowhere');
   const src = read('public/spacebar.js');
-  assert.ok(src.includes('id="space-settings"'), 'there is no ⚙ Settings button beside the picker');
-  assert.ok(src.includes(`'#space-settings').addEventListener('click', openSettings)`), 'the ⚙ button does not open anything');
+  assert.ok(!src.includes('id="space-settings"'), 'the ⚙ is back beside the picker');
   assert.ok(!src.includes(`'⚙ Settings'`) && !src.includes('go:settings'), 'the picker still has a Settings row');
 });
 
@@ -259,7 +264,7 @@ await check('the Config pill is gone from the row', async () => {
   assert.ok(!/\{ id: 'config'/.test(read('public/viewbar.js')), 'viewbar.js still declares a Config pill');
 });
 
-await check('no navigation is left in the logo menu', async () => {
+await check('no navigation is left in the logo menu but the one door to Settings', async () => {
   const src = read('public/accountbar.js');
   for (const gone of ['id="account-admin"', 'id="account-switch"', 'id="account-notifications"', 'href="/admin"']) {
     assert.ok(!src.includes(gone), `accountbar.js still draws ${gone}`);

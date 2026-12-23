@@ -319,9 +319,15 @@ await cleanupTmp(tmp);
 console.log('\nend to end, against this repo\n');
 
 {
-  const r = spawnSync(process.execPath, [BIN], { cwd: ROOT, encoding: 'utf8', timeout: 60000 });
+  // The child takes ~1s alone, but CI runs ~700 suites at once and this one has been seen
+  // taking 62s there — a 60s timeout killed it (status null, signal SIGTERM) and failed
+  // checks below. The timeout is only a hang guard, so it is generous — but it stays a
+  // minute under lib/gate.js DEFAULT_TIMEOUT_MS (300s, the whole suite's budget), so a
+  // hung child is killed here and the signal below prints, rather than the gate killing
+  // the suite first and the diagnostic never appearing.
+  const r = spawnSync(process.execPath, [BIN], { cwd: ROOT, encoding: 'utf8', timeout: 240000 });
   check('exits 0 (nothing owed) or 1 (something is) — never a crash', () =>
-    assert.ok(r.status === 0 || r.status === 1, `status ${r.status}\n${r.stderr}`)
+    assert.ok(r.status === 0 || r.status === 1, `status ${r.status} signal ${r.signal}\n${r.stderr}`)
   );
   const lines = r.stdout.split('\n').filter(Boolean);
   check('every line names one of the checks this file checks', () =>

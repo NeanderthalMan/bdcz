@@ -386,6 +386,34 @@ jobs:
       - run: npm ci
         if: steps.decide.outputs.code == 'true'
 
+      # Semgrep, for `npm run semgrep` below and for test/semgrep.mjs inside the suite
+      # (bc-8d44l). Pinned: move this with SEMGREP_VERSION in scripts/semgrep.mjs. Into a
+      # venv in the runner's tool cache, keyed on the version, so a self-hosted runner pays
+      # the install once rather than on every run; on PATH for the steps after this one.
+      #
+      # No actions/setup-python (bc-1yddy): its macOS installer mkdirs the hosted runners'
+      # /Users/runner/hostedtoolcache whatever AGENT_TOOLSDIRECTORY says, then runs
+      # `sudo installer`, and the self-hosted runner's user (ghrunner) can do neither, so
+      # every run died there. The Mac already has Homebrew's Pythons, readable by any user:
+      # 3.12 when it is there, else the first python3 on PATH.
+      - name: Install Semgrep
+        if: steps.decide.outputs.code == 'true'
+        run: |
+          PY=""
+          for c in /opt/homebrew/bin/python3.12 python3.12 /opt/homebrew/bin/python3 python3; do
+            if command -v "$c" >/dev/null 2>&1; then PY="$(command -v "$c")"; break; fi
+          done
+          [ -n "$PY" ] || { echo "no python3 on this runner, and Semgrep needs one"; exit 1; }
+          "$PY" --version
+          VENV="${RUNNER_TOOL_CACHE:-$HOME/.cache}/beadcause-semgrep-1.189.0-$("$PY" -c 'import sys;print("%d.%d"%sys.version_info[:2])')"
+          if ! "$VENV/bin/semgrep" --version >/dev/null 2>&1; then
+            rm -rf "$VENV"
+            "$PY" -m venv "$VENV"
+            "$VENV/bin/pip" install --quiet semgrep==1.189.0
+          fi
+          "$VENV/bin/semgrep" --version
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+
       # On a pull request and on a push to `main`. `b7e-affected` prints nothing and exits 1
       # when a changed file matched no suite — `|| true` keeps that from failing the step,
       # because an empty list is `b7e-shard --from`'s own spelling of "the whole roster",
@@ -467,6 +495,14 @@ jobs:
           STATUS=$?
           chmod 644 "$LOG" 2>/dev/null || true
           exit $STATUS
+
+      # beadcause's own Semgrep rules over the whole tree (bc-8d44l) — never narrowed,
+      # because a finding can be added by a change to any file in lib/, bin/ or public/, and
+      # b7e-affected maps files to suites, not to rules. About a minute. After the suite and
+      # run even when it failed, so a red suite does not hide a finding or the other way round.
+      - name: Semgrep, beadcause's own rules
+        if: ${{ !cancelled() && steps.decide.outputs.code == 'true' }}
+        run: npm run semgrep
 
   # The Linux run is not here: it lives in linux.yml and runs only on a manual dispatch,
   # so it never adds a check to a pull request or to `main` (bc-obucr.13).

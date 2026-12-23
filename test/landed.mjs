@@ -98,12 +98,19 @@ if (a[0] === 'repo' && a[1] === 'view') { console.log('{"nameWithOwner":"Neander
 // is logged, because "was the probe made at all" is half of what the cases below assert.
 if (a[0] === 'pr' && a[1] === 'view') {
   const views = JSON.parse(fs.readFileSync(${JSON.stringify(VIEWS)}, 'utf8'));
-  fs.appendFileSync(${JSON.stringify(VIEWED)}, a[2] + '\\n');
+  // bc-yy9c0: \`-R owner/repo\` asks another repo; such a view is keyed and logged as
+  // \`owner/repo#N\`, so it can never answer for this repo's own #N.
+  const key = arg('-R') ? arg('-R') + '#' + a[2] : a[2];
+  fs.appendFileSync(${JSON.stringify(VIEWED)}, key + '\\n');
+  if (arg('-R')) fs.appendFileSync(${JSON.stringify(VIEWED)} + '.fields', arg('--json') + '\\n');
   // The real gh's shortcut, measured against bc-2g8s: asked for the number *only*, it
   // hands back the number it was given without a network call, so it cannot say "gone".
   // A probe that asked for it would find every pull request, so the fake does the same.
   if (arg('--json') === 'number') { console.log(JSON.stringify({ number: Number(a[2]) })); process.exit(0); }
-  if (views[a[2]]) { console.error(views[a[2]]); process.exit(1); }
+  const v = views[key];
+  // A view that is JSON is the pull request itself; anything else is gh's dying line.
+  if (v && v.startsWith('{')) { console.log(v); process.exit(0); }
+  if (v) { console.error(v); process.exit(1); }
   console.log(JSON.stringify({ state: 'OPEN' }));
   process.exit(0);
 }
@@ -138,7 +145,7 @@ const asked = () => fs.readFileSync(ASKED, 'utf8').split('\n').filter(Boolean);
 const forgetAsked = () => fs.writeFileSync(ASKED, '');
 process.env.PATH = `${BIN}${path.delimiter}${process.env.PATH}`;
 
-const { reconcileLanded, landedReason, describeLanded, describeTruncation, windowDays } = await import(LIB('landed.js'));
+const { reconcileLanded, settleCrossRepo, landedReason, describeLanded, describeTruncation, windowDays } = await import(LIB('landed.js'));
 const { forgetPrefixes } = await import(LIB('beadref.js'));
 // The real predicate, so the fixture's gate below refuses exactly what the daemon's does.
 const { isMergeReason } = await import(LIB('bd.js'));
@@ -636,7 +643,7 @@ const closesOf = (bd) => bd.writes.filter((w) => w.kind === 'close');
     rows: [{ number: 410, state: 'MERGED', mergedAt: new Date().toISOString(), title: 'unrelated', headRefName: 'x', url: 'https://github.com/NeanderthalMan/widgets/pull/410' }],
   });
   check('a card for another repo with the same PR number is not closed by this repo merging it', closesOf(bd).length === 0 && result.cards.length === 0, JSON.stringify(bd.writes));
-  check('…and the skip names the other repo', result.skipped.some((x) => x.id === 'wg-orphan' && /example-service/.test(x.why)), JSON.stringify(result.skipped));
+  check('…it is asked about in its own repo instead (bc-yy9c0), where it is still open', viewed().includes('Northwind/example-service#410'), JSON.stringify(viewed()));
 }
 
 {
@@ -648,8 +655,127 @@ const closesOf = (bd) => bd.writes.filter((w) => w.kind === 'close');
   });
   const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [foreignCard] });
   const result = await reconcileLanded(bd, ws('orphan-foreign'), REPO, { rows: [] });
-  check('a card filed against another repository is not closed and its work bead is not told', bd.writes.length === 0 && result.orphaned.length === 0, JSON.stringify(bd.writes));
-  check('…it is skipped with a reason naming the other repo, and is never probed', result.skipped.some((x) => x.id === 'wg-orphan' && /example-service/.test(x.why)) && viewed().length === 0, JSON.stringify(result.skipped));
+  check('a card filed against another repository is not closed by this repo lacking its number', bd.writes.length === 0 && result.orphaned.length === 0, JSON.stringify(bd.writes));
+  check('…it is asked about in its own repo only — never as this repo\'s #410', viewed().includes('Northwind/example-service#410') && !viewed().includes('410'), JSON.stringify(viewed()));
+}
+
+/* --------------------------------- a card whose pull request is in another repo */
+
+const crossCard = () =>
+  orphanCard({
+    description: orphanCard().description.replace('olduser/widgets', 'Northwind/example-service').replace('olduser/widgets/pull', 'Northwind/example-service/pull'),
+  });
+const crossView = (state, extra = {}) =>
+  JSON.stringify({
+    number: 410,
+    state,
+    url: 'https://github.com/Northwind/example-service/pull/410',
+    baseRefName: 'main',
+    headRefName: 'x',
+    mergedAt: state === 'MERGED' ? '2026-10-05T00:00:00Z' : null,
+    mergeCommit: state === 'MERGED' ? { oid: 'c0ffee1234' } : null,
+    ...extra,
+  });
+
+{
+  forgetPrefixes();
+  // bc-yy9c0: cl-8b3d → Northwind/virtual-aurora-service#674, merged 2026-10-05, card open for ever.
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()] });
+  let landed = 0;
+  let swept = 0;
+  const result = await reconcileLanded(bd, ws('cross-merged'), REPO, {
+    rows: [],
+    land: async () => ((landed += 1), {}),
+    request: () => ((swept += 1), null),
+  });
+  const closed = closesOf(bd);
+  check('a card whose PR merged in another repo closes', closed.some((c) => c.id === 'wg-orphan' && /Merged Northwind\/example-service#410/.test(c.reason)), JSON.stringify(bd.writes));
+  check('…and so does its work bead, on a merge reason naming that repo', closed.some((c) => c.id === 'wg-aaa' && isMergeReason(c.reason) && /Merged #410 .*\(Northwind\/example-service\)/.test(c.reason)), JSON.stringify(closed));
+  check('…without fast-forwarding this checkout or asking for this repo’s conflict sweep', landed === 0 && swept === 0, `land ${landed}, sweep ${swept}`);
+  check('…and the summary says it was another repo’s pull request', /another repo's pull request.*Northwind\/example-service#410/.test(describeLanded(result)), describeLanded(result));
+}
+
+{
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': crossView('CLOSED') } });
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()] });
+  await reconcileLanded(bd, ws('cross-closed'), REPO, { rows: [] });
+  const closed = closesOf(bd);
+  check('a card whose PR was closed unmerged in another repo is retired', closed.length === 1 && closed[0].id === 'wg-orphan' && /without merging/.test(closed[0].reason), JSON.stringify(bd.writes));
+  check('…and the reason is not a merge one, and the work bead is told but stays open', !isMergeReason(closed[0]?.reason) && bd.writes.some((w) => w.kind === 'comment' && w.id === 'wg-aaa'), JSON.stringify(bd.writes));
+}
+
+{
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': 'error connecting to api.github.com' } });
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()] });
+  const result = await reconcileLanded(bd, ws('cross-outage'), REPO, { rows: [] });
+  check('another repo that does not answer writes nothing, and says why', bd.writes.length === 0 && result.skipped.some((x) => x.id === 'wg-orphan' && /could not read Northwind\/example-service#410/.test(x.why)), JSON.stringify(result.skipped));
+}
+
+{
+  // bc-t4i0x c3: the card is the only way back to another repo's merge, so a work bead the
+  // gate refuses keeps its card open and is asked about again next sweep.
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  const refuse = (id) => (id === 'wg-aaa' ? { kind: 'blocked', blockers: [{ id: 'wg-other' }], reason: 'blocked by wg-other' } : null);
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()], gate: refuse });
+  const result = await reconcileLanded(bd, ws('cross-refused'), REPO, { rows: [] });
+  check('a cross-repo bead the gate refuses leaves its card open, to be retried', closesOf(bd).length === 0 && result.skipped.some((x) => x.id === 'wg-aaa' && /wg-other/.test(x.why)), JSON.stringify(bd.writes));
+}
+
+{
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  // Real bd: the card blocks its bead until the card itself is closed.
+  let bd = null;
+  const byCard = (id) => (id === 'wg-aaa' && !closesOf(bd).some((c) => c.id === 'wg-orphan') ? { kind: 'blocked', blockers: [{ id: 'wg-orphan' }], reason: 'blocked by wg-orphan' } : null);
+  bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()], gate: byCard });
+  await reconcileLanded(bd, ws('cross-card-blocks'), REPO, { rows: [] });
+  const closed = closesOf(bd);
+  check('…but a bead blocked only by its own card closes, card first', closed.map((c) => c.id).join() === 'wg-orphan,wg-aaa', JSON.stringify(closed));
+}
+
+{
+  // bc-t4i0x c4: a card that names its repo only in its pull request URL is still foreign.
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  const urlOnly = orphanCard({ description: crossCard().description.replace(/repo: .*\n/, '') });
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [urlOnly] });
+  await reconcileLanded(bd, ws('cross-url-only'), REPO, { rows: [] });
+  check('a card naming its repo only in its URL is asked in that repo and settled', viewed().includes('Northwind/example-service#410') && closesOf(bd).some((c) => c.id === 'wg-aaa'), `${JSON.stringify(bd.writes)} viewed ${viewed()}`);
+}
+
+{
+  // bc-t4i0x c1: in a multi-repo workspace each checkout's sweep runs with `crossRepo: false`
+  // and the advocate asks once, for repos with no checkout — never forty times per card.
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()] });
+  const result = await reconcileLanded(bd, ws('cross-off'), REPO, { rows: [], crossRepo: false });
+  check('a checkout swept with crossRepo: false asks no other repo and writes nothing', viewed().length === 0 && bd.writes.length === 0 && !result.foreign, `${JSON.stringify(bd.writes)} viewed ${viewed()}`);
+  check('…and reports which repo it is, for the caller to collect', result.slug === 'NeanderthalMan/widgets', String(result.slug));
+}
+
+{
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()] });
+  const settled = await settleCrossRepo(bd, ws('cross-owned'), REPO, { owned: ['NeanderthalMan/widgets', 'example-service'] });
+  check('a card for a repo the workspace has a checkout for is left to that checkout’s own sweep', viewed().length === 0 && bd.writes.length === 0 && settled.cards.length === 0, `${JSON.stringify(bd.writes)} viewed ${viewed()}`);
+}
+
+{
+  forgetPrefixes();
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  fs.writeFileSync(VIEWED + '.fields', '');
+  const bd = fakeBd([{ id: 'wg-aaa' }], { questions: [crossCard()] });
+  const settled = await settleCrossRepo(bd, ws('cross-unowned'), REPO, { owned: ['NeanderthalMan/widgets'] });
+  const closed = closesOf(bd);
+  check('a card for a repo with no checkout is asked once and settled', viewed().join() === 'Northwind/example-service#410' && closed.some((c) => c.id === 'wg-orphan') && closed.some((c) => c.id === 'wg-aaa' && isMergeReason(c.reason)) && settled.closed.length === 1, `${JSON.stringify(closed)} viewed ${viewed()}`);
+  const fields = fs.readFileSync(VIEWED + '.fields', 'utf8').trim();
+  check('…asking only for what settling reads, not the full PR_FIELDS', fields === 'number,url,state,mergedAt,mergeCommit,baseRefName', fields);
 }
 
 {
@@ -1122,6 +1248,20 @@ fs.writeFileSync(PRS, JSON.stringify([mergedRow()]));
   check('three closes in one sweep reach the phone as a single card, not three', news.length === 1, JSON.stringify(events));
   check('naming how many', news[0]?.title?.includes('3'), JSON.stringify(news[0]));
   check('and every pull request it covers', [501, 502, 503].every((n) => news[0]?.text?.includes(`#${n}`)), JSON.stringify(news[0]));
+}
+
+{
+  // bc-t4i0x c2: a bead closed on another repo's merge reaches the phone like any other —
+  // through the advocate's once-per-workspace `settleCrossRepo`, not each checkout's sweep.
+  forgetPrefixes();
+  fs.writeFileSync(PRS, JSON.stringify([]));
+  scene({ views: { 'Northwind/example-service#410': crossView('MERGED') } });
+  const bd = fakeBd([{ id: 'wg-aaa', title: 'fix the other thing' }], { questions: [crossCard()] });
+  const { opened, events } = await tickWith(bd);
+  check('the tick closes a bead whose PR merged in a repo with no checkout here', bd.rows.get('wg-aaa').status === 'closed' && opened.length === 0, JSON.stringify(bd.writes));
+  check('…asking that repo exactly once', viewed().filter((v) => v === 'Northwind/example-service#410').length === 1, JSON.stringify(viewed()));
+  const news = events.filter((e) => e.type === 'landed');
+  check('…and the phone hears about it', news.length === 1 && news[0]?.id === 'wg-aaa', JSON.stringify(events));
 }
 
 console.log(`\n${ran - failures}/${ran} passed`);

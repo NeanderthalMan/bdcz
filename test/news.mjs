@@ -39,6 +39,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boundPort } from './helpers/net.mjs';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -216,7 +217,7 @@ for (const stays of ['pushCertificate', 'pushNoBackend', 'pushServingAgain']) {
   check(`${stays} is still on ntfy`, new RegExp(`export async function ${stays}\\b`).test(NOTIFY), 'this one cannot go native — it reports the poll path being down');
 }
 
-const SERVER = read('lib/server.js');
+const SERVER = daemonSource();
 check('the daemon emits a landing when the merge queue lands one', /bus\.emit\(landing\)/.test(SERVER));
 // The next three are pinned to `app.bus`, not to `bus`, and the prefix is the whole
 // point of the change: these three emits live in `startPoller`, where the only bus in

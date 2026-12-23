@@ -147,6 +147,11 @@ node bin/ask.js -w acme -t "Which auth flow?" -b ac-abc < brief.md   # -b blocks
 `-b <id>` makes the named issue depend on the question, so it stays out of
 `bd ready` until you answer.
 
+For a question that parks nothing — a finished proposal, a research run — name the bead it
+is *about* instead: `b7e-ask -w acme --about ac-abc -t "…" --label needs-approval < brief.md`
+files it under that bead's effort with `human` and the labels given, and prints
+`<card> under <effort>, from <bead>` ([b7e-ask](b7e/b7e-ask.md)).
+
 ### Suggested answers — when there is no block
 
 Most beads are not filed by anything that has heard of beadcause. A session ends,

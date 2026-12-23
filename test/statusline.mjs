@@ -25,6 +25,8 @@ import {
   planInstall,
   planUninstall,
   readSettings,
+  soleScript,
+  handsOff,
   writeSettings,
   settingsPath,
 } from '../lib/statusline.js';
@@ -74,6 +76,41 @@ test('ours from a moved checkout is pointed at this one, padding kept', () => {
   const p = planInstall(old, R);
   assert.equal(p.action, 'update');
   assert.deepEqual(p.settings.statusLine, { type: 'command', command: OURS, padding: 1 });
+});
+
+test('a hand-made forerunner that hands off to ours is adopted, its other keys kept', () => {
+  const mine = { model: 'x', statusLine: { type: 'command', command: '~/.claude/statusline-cost.sh', padding: 0 } };
+  const p = planInstall(mine, R, { forerunner: true });
+  assert.equal(p.action, 'adopt');
+  assert.deepEqual(p.settings, { model: 'x', statusLine: { type: 'command', command: OURS, padding: 0 } });
+  assert.equal(p.note, 'was ~/.claude/statusline-cost.sh');
+  assert.equal(planInstall({ statusLine: { command: OURS } }, R, { forerunner: true }).action, 'current', 'ours stays ours');
+});
+
+test('soleScript: one script and nothing else, or null; handsOff reads the script', () => {
+  assert.equal(soleScript({ command: '~/.claude/statusline-cost.sh' }, '/h'), '/h/.claude/statusline-cost.sh');
+  assert.equal(soleScript({ command: 'bash "$HOME/a b/x.sh"' }, '/h'), '/h/a b/x.sh');
+  assert.equal(soleScript({ command: '/a/x.sh' }, '/h'), '/a/x.sh');
+  assert.equal(soleScript({ command: '/a/x.sh | tee log' }, '/h'), null);
+  assert.equal(soleScript({ command: 'bash -c "y"' }, '/h'), null);
+  assert.equal(soleScript({ command: 'x.sh' }, '/h'), null);
+  assert.equal(soleScript(undefined, '/h'), null);
+  assert.ok(handsOff('BC_SL="$HOME/p/beadcause/scripts/statusline.sh"\nexec bash "$BC_SL"'));
+  assert.ok(!handsOff('echo my own status line'));
+  assert.ok(!handsOff(null));
+  assert.ok(handsOff('if [ -f x ]; then exec bash "$HOME/p/beadcause/scripts/statusline.sh"; fi'), 'a literal path, exec\'d');
+  assert.ok(handsOff('S=/p/beadcause/scripts/statusline.sh\n[ -f "$S" ] && exec "${S}" <<<"$in"'), 'a bare variable, exec\'d');
+  assert.ok(!handsOff('BC_SL="/p/beadcause/scripts/statusline.sh"\nbash "$BC_SL" --segment'), 'run, not handed off to');
+  assert.ok(!handsOff('X=/p/other.sh\nY=/p/beadcause/scripts/statusline.sh\nexec bash "$X"'), 'exec of something else');
+});
+
+test('a status line of your own that embeds the segment is never a forerunner (bc-573my c1)', () => {
+  const mine = `#!/bin/bash\ninput=$(cat)\n${embedLineFor('/p/beadcause')}\necho "my cost gauge"\n`;
+  assert.ok(!handsOff(mine), 'the embed line install prints is not a hand-off');
+  const p = planInstall({ statusLine: { type: 'command', command: '~/.claude/my-statusline.sh' } }, R, {
+    forerunner: handsOff(mine),
+  });
+  assert.equal(p.action, 'keep');
 });
 
 test('ours from this checkout is left as it is', () => {
@@ -132,6 +169,30 @@ test('the CLI writes ours into a fresh config dir and leaves a broken file alone
   assert.equal(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'), '{oops');
 });
 
+test('the CLI adopts a script that hands off to ours, and keeps one that does not', () => {
+  const dir = path.join(tmp, 'claude-adopt');
+  fs.mkdirSync(dir, { recursive: true });
+  const cli = () =>
+    spawnSync(process.execPath, [path.join(ROOT, 'lib', 'statusline.js'), 'install', R], {
+      env: { PATH: process.env.PATH, HOME: tmp, CLAUDE_CONFIG_DIR: dir },
+      encoding: 'utf8',
+    });
+  const script = path.join(tmp, 'statusline-cost.sh');
+  const settings = path.join(dir, 'settings.json');
+  fs.writeFileSync(script, '#!/bin/bash\necho mine\n');
+  writeSettings(settings, { statusLine: { type: 'command', command: '~/statusline-cost.sh' } });
+  let r = cli();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^left your own/);
+  assert.equal(readSettings(settings).settings.statusLine.command, '~/statusline-cost.sh');
+  fs.writeFileSync(script, '#!/bin/bash\nBC_SL="$HOME/p/beadcause/scripts/statusline.sh"\nexec bash "$BC_SL"\n');
+  r = cli();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^replaced the hand-made Claude Code status line/);
+  assert.equal(readSettings(settings).settings.statusLine.command, OURS);
+  assert.ok(fs.existsSync(script), 'the script itself is left for its owner');
+});
+
 /* ------------------------------------------------------------------ painting */
 
 const cfgDir = path.join(tmp, 'cfg');
@@ -150,10 +211,13 @@ const healthy = {
 
 const strip = (s) => s.replace(/\x1b\]8;;[^\x1b]*\x1b\\/g, '').replace(/\x1b\[[0-9;]*m/g, '');
 const links = (s) => [...s.matchAll(/\x1b\]8;;([^\x1b]+)\x1b\\/g)].map((m) => m[1]);
-function paint(cache, { args = [], env = {} } = {}) {
+// cwd: the folder whose branch 🔀 reads — a temporary one outside any checkout unless a
+// test says otherwise, so no paint ever asks gh about the branch these tests run on.
+function paint(cache, { args = [], env = {}, cwd = tmp } = {}) {
   if (cache === null) fs.rmSync(CACHE, { force: true });
   else fs.writeFileSync(CACHE, JSON.stringify(cache));
   const r = spawnSync('bash', [SCRIPT, ...args], {
+    cwd,
     input: '{"session_id":"s"}',
     // The segment's own tests: the session lines (bc-5req8) have theirs at the bottom.
     env: { PATH: process.env.PATH, HOME: tmp, TMPDIR: tmpDir, BEADCAUSE_CONFIG_DIR: cfgDir, BEADCAUSE_STATUS_FRESH: '100000', BEADCAUSE_STATUSLINE_SESSION: '0', ...env },
@@ -262,6 +326,84 @@ test('a ticket with no link still shows its key', () => {
 test('a session with no bead shows no bead part at all', () => {
   assert.equal(strip(paint(withBeads, { args: ['--bead', '--session', 'nobody'], env: BEAD_ENV })), '');
   assert.equal(strip(paint(healthy, { env: BEAD_ENV })), '● ⏳3 · #312 Gate tests 14m · ✋7 · ⚙16');
+});
+
+/* ------------------------------------------------------------------ the ID block (bc-d7xwx) */
+
+// A checkout on a worktree-* branch whose upstream is the PR branch — how a worktree
+// publishes (`git push -u origin HEAD:<pr-branch>`) — and a fake gh that answers for it
+// and writes down what it was asked.
+const repo = path.join(tmp, 'repo');
+fs.mkdirSync(repo);
+const git = (...a) => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: repo, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+git('init', '-q', '-b', 'main');
+git('commit', '-q', '--allow-empty', '-m', 'root');
+git('checkout', '-q', '-b', 'worktree-wt-1');
+git('remote', 'add', 'origin', 'git@github.com:o/r.git');
+git('config', 'branch.worktree-wt-1.remote', 'origin');
+git('config', 'branch.worktree-wt-1.merge', 'refs/heads/fix/bc-7kq-JIRA-42-thing');
+const top = git('rev-parse', '--show-toplevel');
+const ghLog = path.join(tmp, 'gh.log');
+const fakeGh = path.join(tmp, 'fake-gh');
+let ghAnswer = '[{"number":658,"url":"https://github.com/o/r/pull/658","state":"OPEN"}]';
+const writeGh = () => fs.writeFileSync(fakeGh, `#!/bin/sh\necho "$@" >> '${ghLog}'\ncat <<'EOF'\n${ghAnswer}\nEOF\n`, { mode: 0o755 });
+writeGh();
+const GH_ENV = { ...BEAD_ENV, BEADCAUSE_STATUS_GH: fakeGh, BEADCAUSE_PR_FRESH: '100000' };
+const refreshPr = (head) => {
+  const r = spawnSync('bash', [SCRIPT, '--refresh-pr', top, head], { env: { PATH: process.env.PATH, TMPDIR: tmpDir, BEADCAUSE_CONFIG_DIR: cfgDir, ...GH_ENV }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+};
+
+test('the PR is looked up by the upstream branch, not the worktree-* branch', () => {
+  fs.rmSync(ghLog, { force: true });
+  refreshPr('fix/bc-7kq-JIRA-42-thing');
+  assert.match(fs.readFileSync(ghLog, 'utf8'), /pr list --head fix\/bc-7kq-JIRA-42-thing --state all/);
+});
+
+test('bead, PR and ticket: one block, always in that order, ticket from the bead first', () => {
+  beadCache('cl-4f2', { id: 'cl-4f2', ws: 'work', jira: 'JIRA-6721', jiraUrl: 'https://j.example/browse/JIRA-6721' });
+  const out = paint(withBeads, { args: ['--bead', '--session', 's'], env: GH_ENV, cwd: repo });
+  assert.equal(strip(out), '🔖 cl-4f2 · 🔀 #658 · 🎫 JIRA-6721');
+  assert.deepEqual(links(out), ['http://127.0.0.1:9/v/work/cl-4f2', 'https://github.com/o/r/pull/658', 'https://j.example/browse/JIRA-6721']);
+});
+
+test('no session row: the bead and the ticket come off the branch', () => {
+  assert.equal(strip(paint(withBeads, { args: ['--bead', '--session', 'nobody'], env: GH_ENV, cwd: repo })), '🔖 bc-7kq · 🔀 #658 · 🎫 JIRA-42');
+});
+
+test('a merged PR is ✓, a closed one ✗; no PR at all leaves 🔀 out', () => {
+  ghAnswer = '[{"number":600,"url":"https://github.com/o/r/pull/600","state":"MERGED"}]'; writeGh(); refreshPr('fix/bc-7kq-JIRA-42-thing');
+  assert.equal(strip(paint(withBeads, { args: ['--bead', '--session', 'nobody'], env: GH_ENV, cwd: repo })), '🔖 bc-7kq · 🔀 #600 ✓ · 🎫 JIRA-42');
+  ghAnswer = '[{"number":601,"url":"https://github.com/o/r/pull/601","state":"CLOSED"}]'; writeGh(); refreshPr('fix/bc-7kq-JIRA-42-thing');
+  assert.match(strip(paint(withBeads, { args: ['--bead', '--session', 'nobody'], env: GH_ENV, cwd: repo })), /🔀 #601 ✗/);
+  ghAnswer = '[]'; writeGh(); refreshPr('fix/bc-7kq-JIRA-42-thing');
+  assert.equal(strip(paint(withBeads, { args: ['--bead', '--session', 'nobody'], env: GH_ENV, cwd: repo })), '🔖 bc-7kq · 🎫 JIRA-42');
+  ghAnswer = '[{"number":658,"url":"https://github.com/o/r/pull/658","state":"OPEN"}]'; writeGh(); refreshPr('fix/bc-7kq-JIRA-42-thing');
+});
+
+test('a gh that fails keeps the last answer', () => {
+  const r = spawnSync('bash', [SCRIPT, '--refresh-pr', top, 'fix/bc-7kq-JIRA-42-thing'], {
+    env: { PATH: process.env.PATH, TMPDIR: tmpDir, BEADCAUSE_CONFIG_DIR: cfgDir, ...GH_ENV, BEADCAUSE_STATUS_GH: '/bin/false' }, encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(strip(paint(withBeads, { args: ['--bead', '--session', 'nobody'], env: GH_ENV, cwd: repo })), /🔀 #658/);
+});
+
+test('on main nothing asks gh, and no PR is claimed', () => {
+  git('checkout', '-q', 'main');
+  try {
+    fs.rmSync(ghLog, { force: true });
+    const out = strip(paint(withBeads, { args: ['--bead', '--session', 'nobody'], env: { ...GH_ENV, BEADCAUSE_PR_FRESH: '0' }, cwd: repo }));
+    assert.equal(out, '');
+    spawnSync('sleep', ['0.3']);
+    assert.equal(fs.existsSync(ghLog), false);
+  } finally {
+    git('checkout', '-q', 'worktree-wt-1');
+  }
 });
 
 /* ------------------------------------------------------------------ a refresh */
@@ -403,16 +545,26 @@ fs.writeFileSync(path.join(cfg3, 'config.json'), JSON.stringify({
   port: 9, token: 't', projectRoot: proj3,
   repos: { arch: { root: climRoot } },
   workspaces: [{ name: 'arch', dir: path.join(climRoot, 'arch', '.beads') }],
-  remoteWorkspaces: { pebble: { url: `${studioUrl}/`, token: 'rt' } },
+  remoteWorkspaces: {
+    pebble: { url: `${studioUrl}/`, token: 'rt' },
+    // No inline token, only a key file beside config.json — the shape every migrated
+    // config has (bc-edydr). The empty token column must not shift the file name into it.
+    gravel: { url: studioUrl, tokenFile: 'gravel.key' },
+  },
 }));
+fs.writeFileSync(path.join(cfg3, 'gravel.key'), 'rt\n');
 const remoteFile = path.join(tmpDir, 'beadcause-queue-pebble.json');
-const rcode = await new Promise((resolve) => {
-  const child = spawn('bash', [SCRIPT, '--refresh-remote', 'pebble'], {
+const refreshRemote = (ws) => new Promise((resolve) => {
+  const child = spawn('bash', [SCRIPT, '--refresh-remote', ws], {
     env: { PATH: process.env.PATH, HOME: tmp, TMPDIR: tmpDir, BEADCAUSE_CONFIG_DIR: cfg3 },
     stdio: 'ignore',
   });
   child.on('exit', resolve);
 });
+const rcode = await refreshRemote('pebble');
+const pebbleSeen = remoteSeen.splice(0);
+const gcode = await refreshRemote('gravel');
+const gravelSeen = remoteSeen.splice(0);
 studio.close();
 
 test('a remote refresh reads that workspace alone, from the daemon that serves it', () => {
@@ -423,8 +575,17 @@ test('a remote refresh reads that workspace alone, from the daemon that serves i
   assert.equal(c.current.number, 41);
   assert.deepEqual(c.redBases, [], "other's red base is not pebble's");
   assert.equal(c.url, studioUrl, 'trailing slash trimmed');
-  assert.ok(remoteSeen.some((s) => s.p === '/api/queues' && s.token === 'rt'), JSON.stringify(remoteSeen));
+  assert.ok(pebbleSeen.some((s) => s.p === '/api/queues' && s.token === 'rt'), JSON.stringify(pebbleSeen));
   assert.equal(fs.existsSync(`${remoteFile}.lock`), false);
+});
+
+test('a remote with only a tokenFile sends that file\'s token, not its name', () => {
+  assert.equal(gcode, 0);
+  const q = gravelSeen.find((s) => s.p === '/api/queues');
+  assert.equal(q?.token, 'rt', JSON.stringify(gravelSeen));
+  const c = JSON.parse(fs.readFileSync(path.join(tmpDir, 'beadcause-queue-gravel.json'), 'utf8'));
+  assert.equal(c.up, true);
+  assert.equal(c.queue, 0, 'the 200 was summarised: queue is present, gravel has none');
 });
 
 const paint3 = (cwd, cache = { ...healthy, byws: { arch: { queue: 5, stuck: 0, redLinks: [], current: null } } }) =>
@@ -496,6 +657,7 @@ function sessionPaint(env = {}, extra = {}) {
     cost: { total_cost_usd: 1.25, total_duration_ms: 125000 }, workspace: { current_dir: '/r/beadcause/.claude/worktrees/wt-1' }, ...extra,
   });
   const r = spawnSync('bash', [SCRIPT], {
+    cwd: tmp,
     input,
     env: { PATH: process.env.PATH, HOME: sessHome, TMPDIR: tmpDir, BEADCAUSE_CONFIG_DIR: cfgDir, BEADCAUSE_STATUS_FRESH: '100000', ...env },
     encoding: 'utf8',
@@ -515,9 +677,42 @@ test('the whole command draws the session lines, with the segment on line 2', ()
   assert.equal(more, undefined);
 });
 
+test('a multi-megabyte prompt does not stall the paint, and reminders still come out (bc-qx3dz)', () => {
+  const big = path.join(sessCfg, 'projects', 'p', 'big.jsonl');
+  const lastPrompt = (content) => {
+    fs.writeFileSync(big, `${JSON.stringify({ type: 'user', message: { content } })}\n`);
+    return sessionPaint({}, { transcript_path: big })[2];
+  };
+  const filler = 'some words\n  of a log '.repeat(150_000); // ~3.4 MB, whitespace throughout
+  try {
+    const t0 = Date.now();
+    assert.match(lastPrompt(`why is\n this slow ${filler}`), /^💬 "why is this slow some words of a log .*…"$/);
+    // It took over 40s before the fix; the margin is for a loaded runner.
+    assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0}ms`);
+    // A reminder longer than the cut goes whole, not by its first 4000 characters.
+    assert.equal(lastPrompt(`hi <system-reminder>${filler}</system-reminder>there`), '💬 "hi there"');
+    assert.equal(lastPrompt('a <system-reminder>x</system-reminder>b <system-reminder>y</system-reminder>c'), '💬 "a b c"');
+    assert.equal(lastPrompt('a stray </system-reminder> tag'), '💬 "a stray </system-reminder> tag"');
+  } finally {
+    fs.rmSync(big, { force: true });
+  }
+});
+
+test('the ID block (bc-d7xwx) leads line 1, ahead of the name', () => {
+  const l1 = sessionPaint(GH_ENV, { workspace: { current_dir: repo } })[0];
+  assert.match(l1, /^🔀 #658 · 🎫 JIRA-42 {2}\| {2}📌 Proj - task {2}\| {2}📁 /);
+});
+
 test('cost is per turn and per session, from the first paint', () => {
   const l2 = sessionPaint({}, { cost: { total_cost_usd: 2.0, total_duration_ms: 185000 } })[1];
   assert.match(l2, /💰 \+\$0\.7500 · \$0\.75 {2}\| {2}🧩 50k\/200k \(25%\) {2}\| {2}⏱ 1m 0s$/);
+});
+
+test('the limit is the window Claude Code reports, then CLAUDE_CTX_LIMIT over it (bc-4udnh)', () => {
+  const big = { context_window: { context_window_size: 1000000 } };
+  assert.match(sessionPaint({}, big)[1], /🧩 50k\/1\.00M \(5%\)/);
+  assert.match(sessionPaint({ CLAUDE_CTX_LIMIT: '500000' }, big)[1], /🧩 50k\/500k \(10%\)/);
+  assert.match(sessionPaint({}, { context_window: { context_window_size: 0 } })[1], /🧩 50k\/200k \(25%\)/, 'no usable size: the model-id guess');
 });
 
 test('an idle stamp turns line 3 into the idle time, with the prompt after it', () => {
@@ -530,6 +725,53 @@ test('an idle stamp turns line 3 into the idle time, with the prompt after it', 
   }
 });
 
+test('statusline-idle.sh: stamp on Stop shows idle, clear on a prompt shows the prompt, silently', () => {
+  const IDLE = path.join(ROOT, 'scripts', 'statusline-idle.sh');
+  const hook = (mode, input = '{"session_id":"sx"}') =>
+    spawnSync('bash', [IDLE, mode], { input, env: { PATH: process.env.PATH, TMPDIR: tmpDir }, encoding: 'utf8' });
+  const stamp = path.join(tmpDir, 'claude-idle-sx');
+  try {
+    let r = hook('stamp');
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '', 'a hook that prints is noise on every turn');
+    assert.match(fs.readFileSync(stamp, 'utf8'), /^\d+\n$/);
+    assert.match(sessionPaint()[2], /^💤 idle \d+s · last: "the real question"$/);
+    r = hook('clear');
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '', 'UserPromptSubmit stdout would be injected into the prompt');
+    assert.ok(!fs.existsSync(stamp));
+    assert.equal(sessionPaint()[2], '💬 "the real question"');
+    assert.equal(hook('stamp', 'not json').status, 0, 'bad input still exits 0');
+    // Without the */* guard, stamp would write $TMPDIR/claude-idle-../x — so give it a
+    // directory to land in, and the assertion fails if the guard goes (bc-573my c3).
+    const escape = path.join(tmpDir, 'claude-idle-..');
+    fs.mkdirSync(escape, { recursive: true });
+    try {
+      assert.equal(hook('stamp', '{"session_id":"../x"}').status, 0);
+      assert.deepEqual(fs.readdirSync(escape), [], 'a session id never names a path');
+    } finally {
+      fs.rmSync(escape, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(stamp, { force: true });
+  }
+});
+
+test('the raw input is kept where the config dir has logs/, and nowhere else', () => {
+  const logs = path.join(sessCfg, 'logs');
+  const file = path.join(logs, 'statusline-input.json');
+  fs.rmSync(logs, { recursive: true, force: true });
+  sessionPaint();
+  assert.ok(!fs.existsSync(logs), 'no logs/ is made for it');
+  fs.mkdirSync(logs);
+  sessionPaint();
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).session_id, 'sx');
+  fs.rmSync(file);
+  sessionPaint({ BEADCAUSE_STATUSLINE_INPUT_LOG: '0' });
+  assert.ok(!fs.existsSync(file), 'and 0 turns it off');
+  fs.rmSync(logs, { recursive: true, force: true });
+});
+
 test('the context alerts follow the thresholds', () => {
   assert.match(sessionPaint({ CLAUDE_SOON_PCT: '20' })[1], /◔ compact soon$/);
   assert.match(sessionPaint({ CLAUDE_COMPACT_PCT: '20' })[1], /⚡ COMPACT NOW $/);
@@ -539,6 +781,8 @@ test('the context alerts follow the thresholds', () => {
 test('segment off, or no beadcause config: the session lines still draw, without it', () => {
   assert.match(sessionPaint({ BEADCAUSE_STATUSLINE: '0' })[1], /^Opus 5\.5 {2}\|/);
   assert.match(sessionPaint({ BEADCAUSE_CONFIG_DIR: path.join(tmp, 'nowhere') })[1], /^Opus 5\.5 {2}\|/);
+  // The Mac's hand-made status line called the switch CLAUDE_BC_STATUS.
+  assert.match(sessionPaint({ CLAUDE_BC_STATUS: '0' })[1], /^Opus 5\.5 {2}\|/);
 });
 
 test('BEADCAUSE_STATUSLINE_SESSION=0 goes back to the segment alone', () => {

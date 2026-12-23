@@ -86,8 +86,12 @@ Install beadcause as a launchd agent (macOS) or a systemd user unit (Linux).
                          Claude Code (and Tailscale, with --phone) are still checked
                          for and what is missing is named, but brew and apt are never run.
       --no-statusline    do not add beadcause to the Claude Code status line. Without
-                         this it is added only when no status line is set; one of your
-                         own is never replaced (the line to embed it is printed instead).
+                         this it is added only when no status line is set (or the set one
+                         only hands off to beadcause's); one of your own is never replaced
+                         (the line to embed it is printed instead). The idle-timer
+                         hooks (scripts/statusline-idle.sh on Stop/UserPromptSubmit)
+                         are wired either way: they only touch a stamp file in $TMPDIR,
+                         and they feed scripts/statusline.sh wherever it is embedded.
       --no-tray          no menu bar icon (macOS), and remember that: the daemon installs
                          the icon by itself when it finds none, and this stops it. Without
                          it the icon is built with swiftc and started at every login.
@@ -589,7 +593,8 @@ fi
 # scripts/claim-guard.sh is the only writer of the file-claim register (lib/claims.js):
 # without it no edit is claimed and no session is told a file is taken, and because it
 # fails open nothing else notices — studio ran its workers for twelve days that way. So
-# it is wired here, with scripts/bash-guard.sh beside it, on macOS and Linux alike.
+# it is wired here, with scripts/bash-guard.sh beside it, on macOS and Linux alike —
+# and the worktree guard, branch release, bd-create claim nudge and bd prime (bc-tnd4y.1).
 # Idempotent, every other key kept, a hook of your own never touched; lib/claudehooks.js
 # has the rules. Never fatal: the Work page says so when the hook is missing.
 HOOKS_RC=0
@@ -608,6 +613,31 @@ SKILLS_RC=0
 ( cd "$ROOT" && node scripts/claude-skills.mjs ) || SKILLS_RC=$?
 if [ "$SKILLS_RC" != 0 ]; then
   warn "not every Claude Code skill was linked (exit $SKILLS_RC) — carrying on."
+fi
+
+# ------------------------------------------- session scripts in ~/.claude (bc-tnd4y.2)
+
+# rename-session.sh and session-title.sh live in scripts/ and are linked to
+# ~/.claude/<name> (and $CLAUDE_CONFIG_DIR/<name>), the path every session, skill and doc
+# calls them by; a `git pull` updates them. --replace because a real file there is the
+# hand-made copy this replaces: it is moved into ~/.config/beadcause/replaced-scripts,
+# never deleted. A link to something else is left alone and reported. Never fatal.
+SCRIPTS_RC=0
+( cd "$ROOT" && node scripts/claude-scripts.mjs --replace ) || SCRIPTS_RC=$?
+if [ "$SCRIPTS_RC" != 0 ]; then
+  warn "not every session script was linked into ~/.claude (exit $SCRIPTS_RC) — carrying on."
+fi
+
+# ------------------------------------------- workflow rules in CLAUDE.md (bc-tnd4y.3)
+
+# The rules every session here follows — worktrees, rename every turn, claim what you
+# create — ship as claude/beadcause-rules.md. One marked `@`-import of it is appended to
+# ~/.claude/CLAUDE.md (and $CLAUDE_CONFIG_DIR's), creating the file if there is none;
+# nothing else in it is ever touched, and a `git pull` updates the rules. Never fatal.
+CLAUDEMD_RC=0
+( cd "$ROOT" && node scripts/claude-md.mjs ) || CLAUDEMD_RC=$?
+if [ "$CLAUDEMD_RC" != 0 ]; then
+  warn "beadcause's workflow rules were not imported into every CLAUDE.md (exit $CLAUDEMD_RC) — carrying on."
 fi
 
 # ------------------------------------------------------ commands on PATH (bc-rqxn7)
@@ -1128,9 +1158,11 @@ fi # end of the launchd path; the systemd one is install_systemd_service above
 
 # beadcause's segment for the Claude Code status line (bc-i2np7): the daemon's light,
 # the merge queue, the pull request it is on, beads asking you, live sessions. Set only
-# where no status line is set already; lib/statusline.js has the rules, and the reason a
-# status line of your own is never replaced. Never fails the install — the daemon is up
-# by now, and this is a convenience on top of it.
+# where no status line is set already, or where the one set is a hand-made script that
+# only hands off to ours (the Mac's statusline-cost.sh, bc-tnd4y.4); lib/statusline.js
+# has the rules, and the reason a status line of your own is never replaced. Its idle
+# timer's two hooks are wired with the other hooks, above. Never fails the install — the
+# daemon is up by now, and this is a convenience on top of it.
 if [ "$STATUSLINE" = 1 ]; then
   if ! command -v jq >/dev/null 2>&1; then
     warn "jq is missing, so the Claude Code status line segment would print nothing; skipped"

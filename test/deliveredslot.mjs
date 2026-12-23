@@ -139,7 +139,7 @@ const workerRow = () => ({
 });
 
 /** One tick, with a slot list and whatever the tracker is holding. */
-async function tick({ rows = [], psLines = async () => [] } = {}) {
+async function tick({ rows = [], psLines = async () => [], worker = {} } = {}) {
   const dir = process.env.BEADCAUSE_CONFIG_DIR;
   // `quiesce` + `removeTree` rather than a bare recursive `rmSync`: every write of
   // `advocates.json` schedules a common-repo commit 2000ms out whose `git init` lands in
@@ -181,7 +181,7 @@ async function tick({ rows = [], psLines = async () => [] } = {}) {
     },
   };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(cfg, null, 2));
-  fs.writeFileSync(path.join(dir, 'advocates.json'), JSON.stringify({ alpha: { workers: [workerRow()] } }, null, 2));
+  fs.writeFileSync(path.join(dir, 'advocates.json'), JSON.stringify({ alpha: { workers: [{ ...workerRow(), ...worker }] } }, null, 2));
 
   const advocates = createAdvocates(cfg, {
     bd: {
@@ -285,6 +285,30 @@ await check('a merge-bead about another bead leaves this worker exactly where it
     'somebody else’s merge is not this worker’s ending'
   );
   assert.deepEqual((card.closing || []).map((c) => c.id), [], 'and nothing is queued to be signalled');
+});
+
+/** bc-tnd4y.51: a window on a plan-group lead delivers under the member it worked. */
+const GROUP = { group: { beads: ['x-7.1', 'x-7.2'] } };
+
+await check('a group window whose member has an open merge-bead is finished as delivered', async () => {
+  const { card, parked } = await tick({
+    rows: [carded('m-3', MERGE_LABEL, 'x-7.2')],
+    worker: GROUP,
+  });
+  assert.deepEqual(card.workers.map((w) => w.id), [], 'the slot is free');
+  assert.deepEqual((card.closing || []).map((c) => c.id), ['x-7'], 'and the window is closable');
+  assert.match(sentenceOf(parked), /on the merge queue/, 'on the queue route, not judged broken');
+});
+
+await check('a group window whose member has a pr-delivery card is finished as delivered', async () => {
+  const { card } = await tick({ rows: [carded('d-2', DELIVERY_LABEL, 'x-7.1')], worker: GROUP });
+  assert.deepEqual(card.workers.map((w) => w.id), [], 'the slot is free');
+});
+
+await check('a group window with no delivery for any of its beads is judged as before', async () => {
+  const { card } = await tick({ rows: [carded('m-4', MERGE_LABEL, 'x-9')], worker: GROUP });
+  assert.deepEqual(card.workers.map((w) => w.id), ['x-7'], 'still on its slot');
+  assert.deepEqual((card.closing || []).map((c) => c.id), [], 'nothing queued to be signalled');
 });
 
 /* --------------------------------------------------------------------- teardown */

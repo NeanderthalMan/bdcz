@@ -59,7 +59,7 @@ session finishes ──► beadcause-deliver ──► pushes the branch ──�
               Merge · Ship · Request changes · Decline
 ```
 
-Nine things follow, and they are the whole of the change:
+Eleven things follow, and they are the whole of the change:
 
 - **The merge is still only ever through a pull request.** Not `git merge`, not
   `git push origin main`, not "just this once because it is trivial". There is still no
@@ -77,11 +77,11 @@ Nine things follow, and they are the whole of the change:
   **`QUEUED-`**, which is true when it is written, and the queue writes **`DONE-`** over
   it in `finish` — the same function that closes both beads because GitHub says the pull
   request merged. Nothing infers the merge: the one thing that knows is the thing that
-  renames. **Two doors write it now**, because two of them can be the first to know a
-  branch landed: the queue's `finish` — which since bc-xl7n.135 is also where a delivery
-  card's own Merge tap ends up, `--review` deliveries included, because the tap admits a
-  merge-bead the queue can see rather than merging beside it — and `reconcileLanded`, for
-  one merged on github.com. Each renames *before* it closes
+  renames. **Two doors write it now**, because either can be the first to know a
+  branch landed: the queue's `finish`, and `reconcileLanded` for one merged on github.com.
+  Since bc-xl7n.135 `finish` is also where a delivery card's own Merge tap ends up,
+  `--review` deliveries included, because the tap admits a merge-bead the queue can see
+  rather than merging beside it. Each renames *before* it closes
   the bead — the close is what makes the window reapable, so a rename after it races the
   signal that closes the window. `lib/retitle.js` does the writing, into both stores a
   name lives in — the pid record every guard here reads, and the transcript entry
@@ -179,10 +179,10 @@ Everything below about the card, the three answers and the markers is still exac
 happens when the merge does not — GitHub refused it, a check the branch broke went red
 three times over, a conflict nobody could settle, the space
 [asks for an approving review](asking.md#spaces--keeping-work-out-of-your-evening) and there is
-none, auto-merge is off, the session passed `--review` because it wanted a human on
-this one — the two of those never reach the queue at all — or the bead was
-[typed into the running app](navigating.md#the-worker-at-the-far-end-and-the-one-thing-it-may-not-do)
-— the one kind of work a worker here may not merge, whatever the space says. It went from
+none, auto-merge is off or the session passed `--review` because it wanted a human on
+this one (those two never reach the queue at all), or the bead was
+[typed into the running app](navigating.md#the-worker-at-the-far-end-and-the-one-thing-it-may-not-do),
+the one kind of work a worker here may not merge, whatever the space says. It went from
 being every delivery to being the interesting ones.
 
 ### The pull request says what is happening to it
@@ -273,7 +273,7 @@ offered unconditionally. On bc-n21dy (#543, 2026-08-21) taking it would have mer
 `fs.rmSync` in a teardown, which `test/tmpadoption.mjs` enumerates every suite on disk to
 catch — so accepting the flake would have turned `main` red for everybody at 365 of 382.
 
-So two things changed, and the smaller one is the one worth reading twice.
+So two things changed.
 
 **The flake is offered only where it is still available.** Where the base was measured and
 is green on this check, the refusal says so — *"The base is green on it, so this failure
@@ -303,7 +303,7 @@ file, the line, the offending source and the remedy — 774 characters out of a 
     1 of 13 failed
     test/tmpadoption.mjs failed (exit 1) — stopped at 365 of 382
 
-**The log and not the annotations**, and that is a measurement rather than a preference.
+**The log and not the annotations**, because that is what measuring showed.
 A check run's annotations are the obvious place to look and they are free of the download —
 on the run above they are two rows, one a Node deprecation warning and the other
 `Process completed with exit code 1.`, which is the same non-answer the refusal already
@@ -509,10 +509,10 @@ memoised on the promise rather than the result so a second branch waits on the f
 rather than starting another; only on the null, because a branch that answered a number
 needs nothing; and only where the downmerge budget allowed the ask in the first place, since
 a network read for a reading nobody is going to take buys nothing. A whole fetch rather than
-the narrower `fetch origin <sha>`, and that is the point rather than laziness: `behindBase`
+the narrower `fetch origin <sha>`, because `behindBase`
 counts `<head>..origin/<base>`, so a stale `origin/main` **under-reports** the drift and can
-answer a confident `0` for a branch that is genuinely behind — the same silent hold wearing
-a different hat. One fetch answers both halves, and on the day this was measured that was
+answer a confident `0` for a branch that is genuinely behind, which is the same silent hold
+by another route. One fetch answers both halves, and on the day this was measured that was
 one network read against 28.
 
 **It keeps a floor of two minutes across ticks, which the per-tick memo cannot give it.** A
@@ -538,7 +538,7 @@ intermittent, and that is the shape of it rather than a refutation.** The rescue
 incidental: `lib/prtree.js` and `lib/candidate.js` both fetch by sha for their own purposes,
 so a head the queue could not see at 16:16 is often in the object store by evening, hours
 after the tick that could have used it — 149 occurrences of *"this checkout cannot say"* on
-2026-08-26/27, none for three weeks, then 26 more in two minutes. One last honesty: while
+2026-08-26/27, none for three weeks, then 26 more in two minutes. One caveat: while
 the Actions quota is out, a downmerge pushes, CI is refused a runner in seconds, and the
 branch is then red against a base `lib/basegate.js` has just called green from a local gate
 run — so this converts a silent permanent hold into refusals and inbox cards. That is more
@@ -770,7 +770,7 @@ Three conditions, and each is doing work:
   takes the old path and waits, which is what it would have done anyway. This can only
   ever shorten the life of a pull request that was already green.
 
-**What it gives up is bc-rcrt's, and it is worth naming rather than burying.**
+**What it gives up is bc-rcrt's.**
 `.github/workflows/test.yml` runs on every pull request because two branches that each
 pass alone can still break `main` together — the merge is a third thing neither of them
 tested — and the downmerge is where that gets caught before it lands. Skipping the re-run
@@ -1081,11 +1081,10 @@ queue has to be able to **take back** — a branch that was only ever waiting fo
 has no verdict of its own to write over it, so without that, *nothing has reviewed this*
 would sit on a merged-and-approved bead reading as its own problem.
 
-**An approval is for a commit, not for a branch.** This repo has no branch protection, so
-GitHub does not dismiss an approving review when new commits land — and a resolver may push
-to a pull request after it is queued, which at sixty-odd merges a week happens to nearly
-every approved branch before it lands. An approval given for one diff would otherwise sit
-there gating the merge of another. So the review records **which commit it was given for**,
+**An approval is for a commit, not for a branch.** With no branch protection, GitHub keeps
+an approval standing through new commits (above), and a resolver may push to a pull request
+after it is queued, which at sixty-odd merges a week happens to nearly every approved branch
+before it lands. So the review records **which commit it was given for**,
 and the queue compares that against the head:
 
 - **A downmerge leaves the approval standing.** Merging `main` in is not a change to the
@@ -1125,8 +1124,46 @@ ReviewAdvocate — an agent, not Adam"*, and merged six seconds later with both 
 #617 the same at 16:14:35Z. #539 took the other branch — a *changes* verdict with three
 comments, and the worker's window opened on it. That is every arrow in the table above
 drawn by the daemon rather than by a suite, and it is the evidence bc-36xx was waiting for.
+**It was off again from 2026-08-24 to 2026-12-08.** You turned it off to let about
+67 waiting pull requests drain ("disable the review advocate for now", bc-196cz), and
+nothing recorded that the change was temporary. It stayed off for three and a half
+months, including after you answered "turn it on" on bc-ip8t0.22 (2026-11-29). You
+turned it back on by hand on 2026-12-08. bc-8cwc1 is the guard against a repeat: a gate
+turned off must record why and until when, and the daemon asks again when that runs out.
 [The whole loop is also driven end to end in one suite](#the-whole-loop-in-one-suite--delivered-reviewed-answered-approved-merged),
 with the flag on, so the join stays pinned when nothing happens to be in the queue.
+
+### The integrity audit — three checks in code, not in the worker's prompt
+
+bc-rn07n, from *ScientistTwo*'s integrity audit and the AutoSOTA appendix: agents told in
+the prompt not to touch the evaluator touched it anyway, so the rule has to live in the
+thing that merges. Right after the review gate and before any downmerge, the queue runs
+`lib/integrityaudit.js` on every agent delivery a person has not admitted with `/merge`.
+Your answer to bc-rkf0q made these hard gates from the start, whatever `reviewRequired`
+says.
+
+- **I1 — an independent re-run.** The daemon checks the delivered commit out into a
+  throwaway worktree and runs **its own** `b7e-shipgate`, which is deployed `main`, over the
+  delivered diff. That means the affected suites, picked by base's selector (your answer to
+  bc-jizep). The branch's `scripts/test.mjs` and `lib/affected.js` are never executed. Red
+  goes back to the worker once per head, the way a red check does. A second red on the
+  same head becomes a card.
+- **I2 — the grader is not edited.** The diff's paths are checked against the grading
+  surfaces in `.beadcause/integrity.json`, which is read from the **base** branch and lists
+  itself. Adding a file passes. Modifying, renaming or deleting one becomes a card that
+  names the paths. That includes a bead whose `beadfiles` declared them: a person decides,
+  and `/merge` on the card admits it.
+- **I4 — the diff against the bead.** The held-out judge (`heldOutJudge.model`) gets the
+  work bead's title, description and acceptance plus the diff. It gets nothing else: no PR
+  body, no worker notes, comments, `--tests` or transcript. It answers met, unmet or not
+  checkable for each criterion. Any unmet criterion becomes a card. So does a judge that
+  ran as one of the bead's workers.
+
+The results go on the merge bead (an `integrity` block plus one comment per check) and
+on `refs/beadcause/integrity-audits`. Each commit there names the controls it operates.
+The change sample's CC8.1 "tested" cell now reads I1's re-run and never the worker's
+`--tests` line. A repository with no `.beadcause/integrity.json` on its base is not
+audited.
 
 ### One reviewer per pull request — the window the daemon opens
 
@@ -1412,23 +1449,19 @@ leaves nothing holding merges, and the `reviewedSha` comparison now guards that 
 every verdict, not approvals only: a suggestion-only `changes` verdict is a look at one diff
 exactly as an approval is, and a worker's push since it sends the branch round again.
 
-**Two halves, and this section is the second one.** Narrowing what holds a branch is the
-gate's own change, described just above; what is documented here is what happens to the
-findings a merge goes over, whichever way they got past the gate — a verdict (approving or
-not) that leaves only suggestions and questions unresolved, or a pull request you admitted
-yourself through `/merge`. They become **work of
-their own**: one follow-up bead per pull request per verdict round, with one child per
+**The findings a merge goes over become work of their own**, whichever way they got past
+the gate described just above: a verdict (approving or not) that leaves only suggestions and
+questions unresolved, or a pull request you admitted yourself through `/merge`. That means
+one follow-up bead per pull request per verdict round, with one child per
 finding, filed at the moment the branch merges (`lib/reviewfollowup.js`,
 `test/reviewfollowup.mjs`).
 
-What went wrong without it is the obvious thing and it is worth saying plainly: the merge
-closes the merge-bead, and the merge-bead's notes are where the reviewer's whole verdict
+Without it, the merge closes the merge-bead, and the merge-bead's notes are where the reviewer's whole verdict
 lives. Everything a reviewer raised and nobody had settled went into a closed bead nothing
 reads. Turning the gate off would have drained the queue the same night by not reviewing at
 all; this keeps every review that is happening now and stops it costing a merge.
 
-Three things about it are decisions rather than implementation, and each is the sort that
-looks like a detail until it is wrong:
+Three of its decisions look like details until they are wrong:
 
 - **It hangs off neither bead in front of it.** The merge-bead closes with the merge by
   construction, and the work bead closes with it unless it is an epic. An open child of a
@@ -1512,7 +1545,7 @@ Both ends are now the same rule the epic already had, in the two files that own 
   it: a `Set` of the parent edges' values answers *could this bead have children* with no
   subprocess, and only a yes costs the `bd children` call. Measured here on 2026-08-28: 331
   open beads, of which 5 are non-epics with any child at all.
-- **`sweepFinishedEpics` (`lib/finishedepic.js`) offers a follow-up parent the same one-tap
+- **`sweepFinishedEfforts` (`lib/finishedeffort.js`) offers a follow-up parent the same one-tap
   close card an epic gets**, in its own words rather than the epic's — nothing in it says
   "theme". Without that half the fix is the worse one: the hold releases when the last child
   closes, and the parent goes back into `bd ready` for ever, with `maxAttemptsPerBead`
@@ -1530,7 +1563,7 @@ nothing else (a finding child carries the plain label only). Labelling the paren
 was the cheaper candidate and is wrong for the opposite reason — `container` means permanent
 furniture, `Bd.ready` filters it out unconditionally, and a bead that is *meant to end* would
 then be held out of the one queue that could end it. (`test/epicqueue.mjs`,
-`test/finishedepic.mjs`.)
+`test/finishedeffort.mjs`.)
 
 ### The notification with nothing to answer
 
@@ -1856,8 +1889,7 @@ it rather than one:
   unforgivable failure arriving through the mechanism meant to prevent it.
 
 **A root is an epic at any priority, or a P0** — `isRoot` in `lib/ownership.js`. Until
-bc-htoy it was a P0 and nothing else, and that was a mistake worth naming rather than
-quietly correcting: an epic *is* a decision, which is what filing one means, and priority
+bc-htoy it was a P0 and nothing else, and that was a mistake: an epic *is* a decision, which is what filing one means, and priority
 says how urgent that decision is rather than whether it was made. Tying them together
 meant the only way to root work, take an `owner:` label, or be given an Effort Advocate was
 to claim the work was the most urgent thing on the tracker — so either the board filled
@@ -1867,7 +1899,7 @@ It **widened** rather than moved, and the reason is one bead: `lib/errors.js` fi
 daemon crash at P0 by construction, and those are `type=task`. Had a root become "an
 epic", the first thing to stop being workable would have been the stack trace the app
 filed on itself — off the board and refused at the door, which is exactly the failure
-bc-rfnr.4 exists to prevent, arriving through the mechanism meant to fix it.
+bc-rfnr.4 exists to prevent.
 
 So the parent is chosen at the filing seam (`lib/homing.js`), and the rule is one
 sentence: **a bead lands under the root that the work which found it belongs to** —
@@ -2046,17 +2078,16 @@ found by an Effort Advocate running a census by hand off `bd export`; none of th
 have been found otherwise. Since #402 fixed the other source — a daemon filing with no
 parent at all — this was the whole remaining inflow to the unsorted backlog.
 
-`lib/rootclose.js` is a sweep on the poll cycle that says it, and the two decisions in it
-are worth naming:
+`lib/rootclose.js` is a sweep on the poll cycle that says it, and it makes two decisions:
 
-**It is a sweep and not a hook on the close**, for `lib/epicdone.js`'s reason and about
+**It is a sweep and not a hook on the close**, for `lib/effortdone.js`'s reason and about
 the identical event: a bead closes in four places and only one of them is this process — a
 tap on this app, `bd close` typed at a terminal, a worker session, or the same arriving
 over `bd dolt pull` — and bd has no pre-close hook. There is no call site to hook, only a
 row that changes.
 
 **It asks about state rather than about a transition**, which is the one place it departs
-from `lib/epicdone.js`. That file accepts losing an epic that closed while the daemon was
+from `lib/effortdone.js`. That file accepts losing an epic that closed while the daemon was
 down, because "a chime for something that finished yesterday is noise"; the opposite is
 true here, since a chime is over in a second and a stranded bead is permanent. So the
 question is *is this bead unworkable right now, and was a root closing what did it*,
@@ -2509,7 +2540,7 @@ already open — and written whether or not the workspace keeps a session log, f
 the hour cost". An overflow is said out loud once in the daemon log, with the numbers on it,
 because "it overflowed" alone is not enough to re-rate anything.
 
-**One thing this does not fix, and it is worth knowing.**
+**What this does not fix: the window size.**
 [`MODEL_BY_TIER`](#which-model-a-session-comes-up-on--the-tier-at-spawn-time) sends `high` to
 plain `opus`, which is *also* a 200k window. Rating a bead `high` today buys a better model
 and not one token more room, so a bead that overflows Sonnet on breadth rather than on
@@ -2970,10 +3001,6 @@ measured and is now two checks in `test/pr.mjs`. So every early return consults
 guessed at a second time — and the clear happens above those returns, so a read that dies
 before GraphQL still cannot leave a stale `true` standing behind it.
 
-**What this does not yet do.** Nothing further — the wiring this section used to describe
-as left for later, anchoring a comment to its thread and resolving the ones a worker's
-answer settled, is folded in above (bc-36xx.31).
-
 ### What it does to the two things that were already here
 
 **A fourth ending.** The advocate reads three endings off a session that exits: closed,
@@ -3011,8 +3038,7 @@ The retirement note says which answered: `retired by beadcause after #42` and `r
 by beadcause after a1b2c3d` are different stories, and only one of them is findable
 later.
 
-**The session log's landing note had the same blind spot**, and it is worth naming
-separately because it fails more quietly. `refs/notes/beadcause` records which commit
+**The session log's landing note had the same blind spot**, and it fails more quietly. `refs/notes/beadcause` records which commit
 finally brought a session's branch into main, and it found that commit by walking the
 ancestry — so after a squash merge it would never find one, the note would never be
 written, and the entry waiting to write it would sit in the pending list being retried

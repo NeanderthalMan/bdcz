@@ -337,6 +337,16 @@ check('unclaim, close, label add/remove and dep add/remove all land cleanly', ()
   assert.deepEqual(worldOf().deps['al-7'], []);
 });
 
+check('dep add refuses a captured-output target, in either flag spelling too (bc-xl7n.447)', () => {
+  resetCalls();
+  for (const tail of [['warning: beads.role not configured'], ['--blocked-by=warning:x'], ['--depends-on=a b']]) {
+    const r = run(['-w', 'alpha', 'dep', 'add', 'al-7', ...tail]);
+    assert.notEqual(r.status, 0, tail.join(' '));
+    assert.match(r.stderr, /refusing dependency edge/);
+  }
+  assert.equal(calls().length, 0, 'bd was never spawned');
+});
+
 check('label add verifies after a timeout the same way comment does', () => {
   resetCalls();
   const { status, stdout } = run(['-w', 'alpha', 'label', 'add', 'al-8', 'agent-filed', '--timeout', CEILING], {

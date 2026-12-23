@@ -386,6 +386,225 @@ await checkAsync('SIGTERM while the reverted run is up restores the file and lea
   assert.equal(git(dir, 'status', '--porcelain'), statusBefore, 'git status is exactly what it was before the call');
 });
 
+/* ================================================= 5b. one fix among two in a file */
+
+console.log('\n<path>:<a>-<b> reverts one fix among two in the same file, and only that one\n');
+
+check('parseTarget reads a range, a single line, and a bare path', () => {
+  assert.deepEqual(cp.parseTarget('lib/a.js:10-12'), { path: 'lib/a.js', range: [10, 12] });
+  assert.deepEqual(cp.parseTarget('lib/a.js:7'), { path: 'lib/a.js', range: [7, 7] });
+  assert.deepEqual(cp.parseTarget('lib/a.js:12-10'), { path: 'lib/a.js', range: [10, 12] });
+  assert.deepEqual(cp.parseTarget('lib/a.js'), { path: 'lib/a.js', range: null });
+});
+
+/**
+ * `lib/pair.js` with two independent fixes: fix A on lines 2-3 (two lines, one block),
+ * fix B on line 9, filler between so `-U0` keeps them apart. The fixes are left
+ * uncommitted on top of the buggy commit, so the restore is also tested against
+ * working-tree bytes git does not hold. `test/pair.mjs` has one check per fix.
+ */
+function pairBody(a, b) {
+  return [
+    '// pair',
+    `export const FIX_A = ${a};`,
+    `export const FIX_A_TOO = ${a};`,
+    '// filler 4',
+    '// filler 5',
+    '// filler 6',
+    '// filler 7',
+    '// filler 8',
+    `export const FIX_B = ${b};`,
+    '',
+  ].join('\n');
+}
+const pairSuite = (sleepMs = 0) =>
+  [
+    "import assert from 'node:assert/strict';",
+    "import { FIX_A, FIX_A_TOO, FIX_B } from '../lib/pair.js';",
+    'let failures = 0;',
+    'function check(name, fn) {',
+    '  try { fn(); console.log(`  ok   ${name}`); }',
+    '  catch (err) { failures += 1; console.log(`  FAIL ${name}`); console.log(`       ${err.message}`); }',
+    '}',
+    "check('catches fix A', () => assert.equal(FIX_A && FIX_A_TOO, true));",
+    "check('catches fix B', () => assert.equal(FIX_B, true));",
+    `setTimeout(() => process.exit(failures ? 1 : 0), ${sleepMs});`,
+  ].join('\n');
+function makePairRepo(name, sleepMs = 0) {
+  const { dir, sha } = makeRepo(name, { 'lib/pair.js': pairBody(false, false), 'test/pair.mjs': pairSuite(sleepMs) });
+  fs.writeFileSync(path.join(dir, 'lib/pair.js'), pairBody(true, true));
+  return { dir, atSha: sha };
+}
+
+await checkAsync('reverting only fix A flips check A and leaves check B green, and the file comes back byte for byte', async () => {
+  const { dir, atSha } = makePairRepo('pair-a');
+  const file = path.join(dir, 'lib/pair.js');
+  const before = fs.readFileSync(file);
+  const statusBefore = git(dir, 'status', '--porcelain');
+  const result = await cp.counterprove(dir, { at: atSha, paths: ['lib/pair.js:3'], suites: ['pair'] });
+  assert.equal(result.ok, true, result.refusal);
+  assert.deepEqual(
+    result.suites[0].flipped.map((c) => c.name),
+    ['catches fix A'],
+  );
+  assert.equal(result.suites[0].total, 2, 'check B ran and stayed green');
+  assert.deepEqual(result.reverted, [{ path: 'lib/pair.js', blocks: [[2, 3]], of: 2 }], 'a range inside a block reverts the whole block');
+  assert.match(cp.reportLines(result).join('\n'), /lib\/pair\.js: only lines 2-3 \(1 of 2 changed blocks\)/);
+  assert.ok(fs.readFileSync(file).equals(before));
+  assert.equal(git(dir, 'status', '--porcelain'), statusBefore);
+});
+
+await checkAsync('the other way round: reverting only fix B flips only check B', async () => {
+  const { dir, atSha } = makePairRepo('pair-b');
+  const result = await cp.counterprove(dir, { at: atSha, paths: [{ path: 'lib/pair.js', range: [9, 9] }], suites: ['pair'] });
+  assert.deepEqual(
+    result.suites[0].flipped.map((c) => c.name),
+    ['catches fix B'],
+  );
+});
+
+await checkAsync('a whole-path revert of the same file flips both — the thing a range exists to tell apart', async () => {
+  const { dir, atSha } = makePairRepo('pair-whole');
+  const result = await cp.counterprove(dir, { at: atSha, paths: ['lib/pair.js'], suites: ['pair'] });
+  assert.deepEqual(result.suites[0].flipped.map((c) => c.name).sort(), ['catches fix A', 'catches fix B']);
+});
+
+/*
+ * bc-s39xy c1: the pair above swaps one line for one, so no block moves the line count.
+ * Here an unselected block above changes it, and the selected block is a pure deletion or
+ * adds a line whose text occurs elsewhere — the two shapes `git apply -R --unidiff-zero`
+ * misplaced with exit 0. The suite copies the file it sees to `seen`, outside the repo,
+ * so the bytes the revert actually wrote can be compared, not only which checks flipped.
+ */
+const seenSuite = (rel) =>
+  [
+    "import fs from 'node:fs';",
+    `fs.copyFileSync(new URL('../${rel}', import.meta.url), new URL('../../' + process.env.SEEN_NAME, import.meta.url));`,
+    "console.log('  ok   saw the file');",
+  ].join('\n');
+async function revertSeen(name, at, now, range) {
+  const { dir, sha } = makeRepo(name, { 'lib/shift.js': at, 'test/shift.mjs': seenSuite('lib/shift.js') });
+  fs.writeFileSync(path.join(dir, 'lib/shift.js'), now);
+  process.env.SEEN_NAME = `${name}.seen`;
+  try {
+    const result = await cp.counterprove(dir, { at: sha, paths: [{ path: 'lib/shift.js', range }], suites: ['shift'] });
+    assert.equal(result.ok, true, result.refusal);
+    assert.ok(fs.readFileSync(path.join(dir, 'lib/shift.js'), 'utf8') === now, 'the file came back as it was');
+    return { result, seen: fs.readFileSync(path.join(tmp, `${name}.seen`), 'utf8') };
+  } finally {
+    delete process.env.SEEN_NAME;
+  }
+}
+const numbered = (n, from = 1) => Array.from({ length: n }, (_, i) => `line ${from + i}\n`);
+
+await checkAsync('fix A adds 3 lines, fix B deletes 2 further down: reverting only B puts its lines back where they were', async () => {
+  const at = numbered(12).join('');
+  const nowLines = numbered(12);
+  nowLines.splice(9, 2); // fix B: drop "line 10" and "line 11"
+  nowLines.splice(2, 0, 'added a\n', 'added b\n', 'added c\n'); // fix A: three lines after "line 2"
+  const now = nowLines.join('');
+  const { result, seen } = await revertSeen('shift-delete', at, now, [12, 13]);
+  assert.deepEqual(result.reverted, [{ path: 'lib/shift.js', blocks: [[12, 13]], of: 2 }]);
+  const want = numbered(12);
+  want.splice(2, 0, 'added a\n', 'added b\n', 'added c\n');
+  assert.equal(seen, want.join(''), 'fix A stays in, and only fix B is undone');
+});
+
+await checkAsync('6 lines added at the top, a lone } added at line 13: reverting only line 13 removes that }, not an earlier one', async () => {
+  const at = ['function f() {\n', '  return 1;\n', '}\n', 'x\n', 'y\n', 'z\n'].join('');
+  const nowLines = ['function f() {\n', '  return 1;\n', '}\n', 'x\n', 'y\n', 'z\n', '}\n'];
+  nowLines.unshift('// 1\n', '// 2\n', '// 3\n', '// 4\n', '// 5\n', '// 6\n');
+  const now = nowLines.join('');
+  assert.equal(now.split('\n')[12], '}', 'the added } is on line 13');
+  const { result, seen } = await revertSeen('shift-repeat', at, now, [13, 13]);
+  assert.deepEqual(result.reverted, [{ path: 'lib/shift.js', blocks: [[13, 13]], of: 2 }]);
+  assert.equal(seen, nowLines.slice(0, 12).join(''), 'the } at line 9 stays and the one at 13 goes');
+});
+
+await checkAsync('a ranged revert leaves the file mode alone, and diff.interHunkContext does not fuse the two fixes', async () => {
+  const { dir, atSha } = makePairRepo('pair-mode');
+  const file = path.join(dir, 'lib/pair.js');
+  git(dir, 'config', 'diff.interHunkContext', '20');
+  fs.chmodSync(file, 0o755);
+  const result = await cp.counterprove(dir, { at: atSha, paths: ['lib/pair.js:9'], suites: ['pair'] });
+  assert.equal(result.ok, true, result.refusal);
+  assert.deepEqual(result.reverted, [{ path: 'lib/pair.js', blocks: [[9, 9]], of: 2 }]);
+  assert.deepEqual(result.suites[0].flipped.map((c) => c.name), ['catches fix B']);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o755);
+});
+
+check('revertHunks refuses a block whose lines are not what the diff says, rather than guess', () => {
+  const hunk = { span: [2, 2], start: 2, count: 1, old: ['b\n'], now: ['B\n'] };
+  assert.deepEqual(cp.revertHunks('a\nB\nc\n', [hunk]), { text: 'a\nb\nc\n' });
+  assert.match(cp.revertHunks('a\nX\nc\n', [hunk]).refusal, /lines 2 no longer hold/);
+});
+
+check('revertHunks keeps a missing final newline on whichever side had it', () => {
+  // at: "a\nb" (no newline), now: "a\nB\n"
+  const hunk = { span: [2, 2], start: 2, count: 1, old: ['b'], now: ['B\n'] };
+  assert.equal(cp.revertHunks('a\nB\n', [hunk]).text, 'a\nb');
+});
+
+await checkAsync('a range that touches no change refuses, names the changed lines, and mutates nothing', async () => {
+  const { dir, atSha } = makePairRepo('pair-miss');
+  const before = fs.readFileSync(path.join(dir, 'lib/pair.js'));
+  const result = await cp.counterprove(dir, { at: atSha, paths: ['lib/pair.js:5-6'], suites: ['pair'] });
+  assert.equal(result.ok, false);
+  assert.match(result.refusal, /touch no change.*changed lines are 2-3, 9/);
+  assert.ok(fs.readFileSync(path.join(dir, 'lib/pair.js')).equals(before));
+});
+
+await checkAsync('one path named both whole and as a range refuses', async () => {
+  const { dir, atSha } = makePairRepo('pair-both');
+  const result = await cp.counterprove(dir, { at: atSha, paths: ['lib/pair.js', 'lib/pair.js:2'], suites: ['pair'] });
+  assert.equal(result.ok, false);
+  assert.match(result.refusal, /both whole and as a line range/);
+});
+
+await checkAsync('a range of a file that did not exist at --at refuses — the range would be the whole file', async () => {
+  const { dir, atSha } = makePairRepo('pair-new');
+  fs.writeFileSync(path.join(dir, 'lib/fresh.js'), 'export const X = 1;\n');
+  git(dir, 'add', 'lib/fresh.js');
+  const result = await cp.counterprove(dir, { at: atSha, paths: ['lib/fresh.js:1'], suites: ['pair'] });
+  assert.equal(result.ok, false);
+  assert.match(result.refusal, /new or deleted/);
+});
+
+await checkAsync('SIGTERM while a ranged revert is up puts the file back byte for byte', async () => {
+  const { dir, atSha } = makePairRepo('pair-sigterm', 4000);
+  const file = path.join(dir, 'lib/pair.js');
+  const before = fs.readFileSync(file);
+  const statusBefore = git(dir, 'status', '--porcelain');
+  const child = spawn(process.execPath, [BIN, '--dir', dir, '--at', atSha, 'lib/pair.js:2-3', '--', 'pair'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const exitPromise = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  const deadline = Date.now() + 15000;
+  let mutated = false;
+  while (Date.now() < deadline) {
+    if (fs.readFileSync(file, 'utf8').includes('FIX_A = false')) {
+      mutated = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(mutated, 'the ranged revert never landed within 15s');
+  assert.match(fs.readFileSync(file, 'utf8'), /FIX_B = true/, 'only fix A was reverted');
+  await new Promise((r) => setTimeout(r, 300));
+  child.kill('SIGTERM');
+  const { signal } = await exitPromise;
+  assert.equal(signal, 'SIGTERM');
+  assert.ok(fs.readFileSync(file).equals(before));
+  assert.equal(git(dir, 'status', '--porcelain'), statusBefore);
+});
+
+check('the CLI takes <path>:<a>-<b>, relative to --dir, and says which lines it reverted', () => {
+  const { dir, atSha } = makePairRepo('pair-cli');
+  const r = spawnSync(process.execPath, [BIN, '--dir', dir, '--at', atSha, 'lib/pair.js:9-9', '--', 'pair'], { encoding: 'utf8', cwd: ROOT });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /only lines 9 \(1 of 2 changed blocks\)/);
+  assert.match(r.stdout, /1 of 2 flipped/);
+  assert.match(r.stdout, /FAIL catches fix B/);
+});
+
 /* ==================================================================== 6. the CLI */
 
 console.log('\nbin/b7e-counterproof.js — argv, exit codes, --json\n');

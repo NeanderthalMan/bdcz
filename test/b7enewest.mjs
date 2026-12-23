@@ -386,13 +386,16 @@ console.log('\n--json is one object, untruncated, on an unpiped stdout\n');
 
 {
   const { work } = makeRepo();
+  // Few worktrees, many files each: the bulk comes from file names, not git round-trips —
+  // forty worktrees took over 300s on a loaded CI runner (bc-xl7n.378).
+  const BULK = 10;
   // Enough rows that the object is far larger than a pipe buffer (64KB).
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < BULK; i++) {
     const wt = addWorktree(work, `bulk-${i}`);
     for (let f = 0; f < 6; f++) fs.writeFileSync(path.join(wt, `pipeline/lib/generated-file-with-a-long-name-${i}-${f}.js`), `x${i}${f}\n`);
     // and files outside the paths, which every row lists by name
     fs.mkdirSync(path.join(wt, 'elsewhere'), { recursive: true });
-    for (let f = 0; f < 30; f++) fs.writeFileSync(path.join(wt, `elsewhere/another-quite-long-file-name-for-branch-${i}-number-${f}.txt`), `y${i}${f}\n`);
+    for (let f = 0; f < 400; f++) fs.writeFileSync(path.join(wt, `elsewhere/another-quite-long-file-name-for-branch-${i}-number-${f}.txt`), `y${i}${f}\n`);
     git(wt, 'add', '-A');
     git(wt, 'commit', '-q', '-m', `bulk ${i} adds a good many files on the asked-about path`);
   }
@@ -405,7 +408,7 @@ console.log('\n--json is one object, untruncated, on an unpiped stdout\n');
   }
   check('stdout parses as one JSON object', parsed !== null, `${r.stdout.length} bytes; tail: ${r.stdout.slice(-80)}`);
   check('it is bigger than a pipe buffer', r.stdout.length > 65536, String(r.stdout.length));
-  check('every candidate is a row', parsed?.rows?.length === 40, String(parsed?.rows?.length));
+  check('every candidate is a row', parsed?.rows?.length === BULK, String(parsed?.rows?.length));
   check('exit code is still 1', r.status === 1, String(r.status));
 }
 

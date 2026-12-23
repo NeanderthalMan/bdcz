@@ -7,6 +7,9 @@
   <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
   <title>Beadcause · glossary</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <script src="/report.js"></script>
+  <!-- The palette (bc-pezzm): in <head> so the chosen theme is on <html> before the first paint, and just after the reporter so a fault in it is still caught. -->
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body class="doc-body">
@@ -35,7 +38,7 @@
 
   <!-- Every error this page hits, sent back to the daemon as a P0 bead. Ahead of every
        other script, because it can only catch what loads after it. -->
-  <script src="/report.js"></script>
+  <script src="/ctxterm.js" defer></script>
   <script src="/orbit.js"></script>
   <script src="/freshness.js"></script>
   <script src="/hashroute.js"></script>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The two briefs bc-jk4m adds — what an epic worker is told, and what a group is told.
+ * The two briefs bc-jk4m adds — what an effort worker is told, and what a group is told.
  *
  *     npm test
  *     node test/planbrief.mjs
@@ -9,12 +9,12 @@
  * test/land.mjs, which makes the same argument at length for the three worker endings).
  * These two are worth their own file because each carries a failure the others cannot:
  *
- * 1. **An epic worker that implements.** Every other brief here ends in a delivery, so an
+ * 1. **An effort worker that implements.** Every other brief here ends in a delivery, so an
  *    agent handed an epic and a list of ready children has every prior pointing at writing
  *    the code. The one thing that makes a planner a planner is that its brief says, early
  *    and with a reason, not to — and a brief that drifts back toward "work these beads" is
  *    bc-bhp9 with a longer preamble and one window doing five beads again.
- * 2. **An epic worker that endorses its own subtree.** lib/endorse.js is two layers
+ * 2. **An effort worker that endorses its own subtree.** lib/endorse.js is two layers
  *    precisely so an unattended hour cannot land on work nobody has looked at. A planner
  *    files the beads it thinks should exist, which is exactly the case the marker is for,
  *    so the brief has to say that filing is allowed and endorsing is not.
@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { planPromptFor, workPromptFor } = await import(path.join(HERE, '..', 'lib', 'session.js'));
+const { dispatchable } = await import(path.join(HERE, '..', 'lib', 'plan.js'));
 
 let failures = 0;
 const ok = (name) => console.log(`  ✓ ${name}`);
@@ -47,7 +48,7 @@ const KIDS = [
   { id: 'x-1.2', title: 'Serve https' },
 ];
 
-/* ------------------------------------------------------------- the epic worker */
+/* ------------------------------------------------------------- the effort worker */
 
 const plan = planPromptFor('alpha', EPIC, KIDS, 'Adam');
 
@@ -208,7 +209,7 @@ check('it lists the rest of the group', /bd show x-1\.2    # Serve https/.test(b
 check('it says what pull requests were intended, and where', /The plan expects 1 pull request/.test(brief) && /    alpha — Terminate TLS in the router/.test(brief));
 
 check(
-  'the epic worker\'s words are quoted, every line of them',
+  'the effort worker\'s words are quoted, every line of them',
   PROMPT.split('\n').every((line) => brief.includes(`> ${line}`.trimEnd())),
   'an unquoted heading in an agent-authored prompt restructures the page around it'
 );
@@ -228,7 +229,7 @@ check('— the marker step', brief.includes('** BEAD WORK DONE **'));
 check('— the discovery ending', /bin\/file\.js/.test(brief));
 check('— and it still never says to merge main by hand', !/git merge origin\/main[\s\S]*by hand/.test(brief) && !/git push origin main/.test(brief));
 
-/* a group of one is an ordinary thing: an epic worker deciding a bead is its own change. */
+/* a group of one is an ordinary thing: an effort worker deciding a bead is its own change. */
 const solo = workPromptFor('alpha', { ...bead, group: { ...bead.group, beads: [] } }, 1, pr, 'Adam');
 check('a group of one still gets its prompt and its PR plan', /Yours is `x-1\.1` on its own/.test(solo) && /The plan expects 1 pull request/.test(solo));
 check('and does not claim beads that are not there', !/bd show x-1\.2/.test(solo));
@@ -262,6 +263,56 @@ check(
   withAbsent
 );
 check('and it says outright not to work the second kind', /leave (it|them) alone rather than working (it|them) anyway/.test(withAbsent));
+
+
+/**
+ * bc-tnd4y.45. A member whose only open blockers are other members of its own group is work
+ * for this window, after its blocker. Anything blocked from outside stays withheld.
+ */
+const row = (id, extra = {}) => [id, { id, title: `title ${id}`, status: 'open', priority: 2, labels: [], ...extra }];
+const dep = (from, to, type = 'blocks') => [`${from}~${to}`, { type, from, to }];
+const gplan = { epic: 'x-9', groups: [{ name: 'g', prompt: 'p', prs: [{ repo: 'alpha' }], beads: ['x-9.1', 'x-9.2', 'x-9.3'] }] };
+const gqueue = [{ id: 'x-9.1', title: 't', repo: 'alpha' }];
+const reasonsOf = (rows, edges) => {
+  const { groupOf } = dispatchable(gplan, { queue: gqueue, workers: [], beads: new Map(rows), edges: new Map(edges) });
+  return Object.fromEntries(groupOf.get('x-9.1').absent.map((a) => [a.id, a]));
+};
+const base = [row('x-9.1'), row('x-9.2'), row('x-9.3')];
+
+const chained = reasonsOf(base, [dep('x-9.2', 'x-9.1'), dep('x-9.3', 'x-9.2')]);
+check('a member blocked only by the lead is group-blocked, not blocked', chained['x-9.2'].reason === 'group-blocked', JSON.stringify(chained));
+check('and so is one blocked by a group-blocked member (a chain)', chained['x-9.3'].reason === 'group-blocked', JSON.stringify(chained));
+check('it records what it waits on', chained['x-9.2'].after.join() === 'x-9.1' && chained['x-9.3'].after.join() === 'x-9.2');
+
+const outside = reasonsOf([...base, row('y-1')], [dep('x-9.2', 'x-9.1'), dep('x-9.2', 'y-1')]);
+check('a member also blocked from outside the group stays blocked', outside['x-9.2'].reason === 'blocked', JSON.stringify(outside));
+const outsideChain = reasonsOf([...base, row('y-1')], [dep('x-9.2', 'y-1'), dep('x-9.3', 'x-9.2')]);
+check('and so does one behind it', outsideChain['x-9.3'].reason === 'blocked' && outsideChain['x-9.2'].reason === 'blocked');
+const held = reasonsOf([row('x-9.1'), row('x-9.2', { labels: ['human'] }), row('x-9.3')], [dep('x-9.3', 'x-9.2')]);
+check('a member behind a held (human) group member stays blocked', held['x-9.3'].reason === 'blocked', JSON.stringify(held));
+const closedBlocker = reasonsOf([...base.slice(0, 2), row('x-9.3'), row('y-1', { status: 'closed' })], [dep('x-9.2', 'y-1'), dep('x-9.2', 'x-9.1')]);
+check('a closed outside blocker does not count', closedBlocker['x-9.2'].reason === 'group-blocked', JSON.stringify(closedBlocker));
+const soft = reasonsOf([...base, row('y-1')], [dep('x-9.2', 'x-9.1'), dep('x-9.2', 'y-1', 'discovered-from')]);
+check('a discovered-from edge outside the group does not make it look blocked', soft['x-9.2'].reason === 'group-blocked', JSON.stringify(soft));
+const softOnly = reasonsOf(base, [dep('x-9.2', 'x-9.1', 'relates-to')]);
+check('and a relates-to edge alone does not make it group-blocked', softOnly['x-9.2'].reason === 'blocked', JSON.stringify(softOnly));
+const noEdges = dispatchable(gplan, { queue: gqueue, workers: [], beads: new Map(base) }).groupOf.get('x-9.1').absent;
+check('with no edge map it is the old residual blocked', noEdges.every((a) => a.reason === 'blocked'));
+
+const groupBrief = workPromptFor(
+  'alpha',
+  { ...bead, id: 'x-9.1', group: { ...bead.group, epic: 'x-9', beads: [], absent: Object.values(chained) } },
+  1,
+  pr,
+  'Adam'
+);
+check(
+  'the brief tells the window to do a group-blocked member in the same branch, after its blocker, with --also',
+  /bd show x-9\.2    # title x-9\.2 — after x-9\.1/.test(groupBrief) && /same branch, after the bead/.test(groupBrief) && /--also/.test(groupBrief) && /repeatable \\?`?--also/.test(groupBrief),
+  groupBrief
+);
+const blockedBrief = workPromptFor('alpha', { ...bead, group: { ...bead.group, absent: [{ id: 'x-9.4', title: 'out', reason: 'blocked' }] } }, 1, pr, 'Adam');
+check('a blocked-from-outside member is still told to be left alone', /leave it alone/.test(blockedBrief) && !/bd show x-9\.4/.test(blockedBrief));
 
 /* and a bead the advocate never touched must be byte-for-byte what it always was. */
 const plainA = workPromptFor('alpha', { id: 'x-1.1', title: 'Read the certificate' }, 1, pr, 'Adam');

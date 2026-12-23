@@ -603,8 +603,43 @@
    * — clears its dedupe, and the next `report` or the 45-second heartbeat says it again.
    * Both are inside `FORGET_MS`, so a presence route that really is down still files on
    * the second failed heartbeat.
+   *
+   * `/api/queues` is the releases pane's and the merge board's data (bc-xqywz). Neither
+   * asks it on a timer: `load` in public/releases.js and public/mergeboard.js runs on
+   * every stream event that touches a queue and on every resync, so on a page left open
+   * it is out every few seconds — and it is slow, a `gh` sweep per repo, routinely one to
+   * six seconds — so it is in flight for a real share of the page's life and catches the
+   * same blips the questions poll does. One "Failed to fetch" at 00:09:16 on 2026-12-08
+   * from page `/` on an Android phone that had signed in ten seconds before, with the
+   * daemon's log showing it answering `/api/queues` at 00:09:13 and again at 00:09:19 and
+   * no restart, swap or deploy inside the minute. Both callers keep what is on screen,
+   * set `state.error` and draw it as a line rather than a toast, and the next queue event
+   * asks again — the merge queue moves every thirty seconds, inside `FORGET_MS`, so a
+   * queues route that really is down still files on the first ask `SUSTAINED_MS` in. A
+   * 500 from it still files at once, as bc-19vt did: that path is the 5xx branch, not
+   * this one.
+   *
+   * `/api/advocate-log` is the monitor's advocate transcript (bc-pb3up). `pumpLogs` in
+   * public/monitor.js asks it every `LOG_MS` — two and a half seconds — for every
+   * advocate whose panel is open or that is surveying, so on a monitor left open it is
+   * the most frequent request the page makes and catches every blip the others do. One
+   * "Failed to fetch" at 09:32:20 on 2026-12-13 from page `/`, from the same extension's
+   * interceptor, with the daemon's log showing it serving /api/questions and
+   * /api/live-sessions in the same two seconds (its loop busy, nothing down) and no
+   * restart, swap or deploy since the day before. Its caller swallows the failure and
+   * asks again on the next tick, so an advocate-log route that really is down still files
+   * `SUSTAINED_MS` in, and a 5xx from it files at once.
    */
-  const PARKED = ['/api/poll', '/api/console/poll', '/api/questions', '/api/unendorsed', '/api/deploys', '/api/presence'];
+  const PARKED = [
+    '/api/poll',
+    '/api/console/poll',
+    '/api/questions',
+    '/api/unendorsed',
+    '/api/deploys',
+    '/api/presence',
+    '/api/queues',
+    '/api/advocate-log',
+  ];
 
   /**
    * How long a parked path must have been failing, with nothing answering, to be news.
@@ -649,8 +684,33 @@
       strikes.set(path, now);
       return false;
     }
-    return now - since >= SUSTAINED_MS;
+    // Nothing failing inside the minute after a wake counts towards the stretch: it is
+    // measured from whichever is later. See `WAKE_GRACE_MS`.
+    return now - Math.max(since, woke + WAKE_GRACE_MS) >= SUSTAINED_MS;
   }
+
+  /**
+   * How long after the page comes back the network is given to come back with it.
+   *
+   * bc-00jhc: a releases tab on the Mac, its display off overnight, filed "GET
+   * /api/deploys failed" sixty-two seconds after the display turned on (pmset: "Display
+   * is turned on" at 07:24:42 local, the report at 11:25:44Z). The daemon is on the
+   * studio box, across the tailnet, and a machine that has just woken spends its first
+   * minute finding its Wi-Fi, then its tailnet path; the strip's poll caught two
+   * thirty-second ticks of that, which is exactly `SUSTAINED_MS`. The report's own POST
+   * reached the daemon ten seconds later, and nothing failed after it.
+   *
+   * So the first minute after the page is shown again, or the browser says it is online
+   * again, does not count towards a stretch: its span is measured from whichever is later,
+   * its first failure or the end of the grace. A route really down through a wake still files, `SUSTAINED_MS` after the
+   * grace ends — a minute and a half after the wake rather than half a minute. The same
+   * trade `standDown` already makes, said there: late on a page that has just come back,
+   * never never.
+   */
+  const WAKE_GRACE_MS = 60 * 1000;
+
+  /** When the page last came back — shown again, or back online. */
+  let woke = -Infinity;
 
   /**
    * Something answered on this path, so whatever was wrong is over.
@@ -685,11 +745,19 @@
    */
   function standDown() {
     strikes.clear();
+    woke = Date.now();
   }
   try {
     (window.document || window).addEventListener('visibilitychange', standDown);
   } catch {
     /* an environment without that event is an environment that is never hidden */
+  }
+  // The browser's own word that the network is back is the same edge: whatever failed
+  // before it was the network, and the minute after it is `WAKE_GRACE_MS`.
+  try {
+    window.addEventListener('online', standDown);
+  } catch {
+    /* nothing to listen to */
   }
 
   /* -------------------------------------------------------------------- fetch */

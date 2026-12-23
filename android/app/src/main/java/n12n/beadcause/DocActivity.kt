@@ -1,5 +1,6 @@
 package n12n.beadcause
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.ActionMode
@@ -25,6 +26,8 @@ import n12n.beadcause.databinding.ActivityDocBinding
 class DocActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDocBinding
+    /** Undoes [SpeechBridge.install]: this page stops following the reading when it goes. */
+    private var unhookSpeech: () -> Unit = {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +46,10 @@ class DocActivity : AppCompatActivity() {
             builtInZoomControls = true
             displayZoomControls = false
         }
+
+        // Listen (bc-kb8rq): the page reads the document aloud through this, and the
+        // reading carries on in ReadAloudService after this screen is gone.
+        unhookSpeech = SpeechBridge.install(this, binding.webView)
 
         val host = Uri.parse(Prefs.baseUrl(this).orEmpty()).host
         binding.webView.webViewClient = object : WebViewClient() {
@@ -100,7 +107,25 @@ class DocActivity : AppCompatActivity() {
         add(ID_SUGGEST, R.string.doc_note_suggest, "suggest")
     }
 
+    /**
+     * The reading notification brings this screen back with CLEAR_TOP + SINGLE_TOP rather
+     * than opening a second reader (bc-xl7n.445.5). Same document: leave the page as it
+     * is. Another one: load it here.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val url = intent.data ?: return
+        setIntent(intent)
+        val showing = binding.webView.url?.let { Uri.parse(it).getQueryParameter("p") }
+        val wanted = url.getQueryParameter("p")
+        if (wanted == null || wanted == showing) return
+        binding.toolbar.title = wanted.substringAfterLast('/')
+        binding.progress.visibility = View.VISIBLE
+        binding.webView.loadUrl(url.toString())
+    }
+
     override fun onDestroy() {
+        unhookSpeech()
         binding.webView.destroy()
         super.onDestroy()
     }

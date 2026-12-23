@@ -79,6 +79,7 @@ const {
 } = await import(LIB('sessionaudit.js'));
 const { FILED_LABEL, PRIORITY_FLOOR } = await import(LIB('filing.js'));
 const { UNENDORSED } = await import(LIB('endorse.js'));
+const { homeFor } = await import(LIB('homing.js'));
 const { indexFrom, PARENT_EDGE } = await import(LIB('ancestry.js'));
 
 let failures = 0;
@@ -847,6 +848,52 @@ await checksAsync('the third audit run that records the same miss files one bead
   assert.deepEqual(filed, [0, 0, 1, 0], 'filed on the third record and only then');
   const ledger = await readLedger(repo);
   assert.equal(ledger.missBeads.filter((x) => x.command === 'b7e-onlymiss').length, 1, 'the ledger remembers it was filed');
+});
+
+checks('a command whose newest miss record is older than 30 days is not due', () => {
+  const day = 86_400_000;
+  const now = Date.parse('2026-12-20T12:00:00Z');
+  const rec = (daysAgo) => ({ slug: 'b7e-old', existing: 'b7e-old', sessions: ['bc-aaa'], at: new Date(now - daysAgo * day).toISOString() });
+  assert.equal(repeatedMisses([rec(60), rec(50), rec(40)], [], MISS_REPEATS, { now }).length, 0, 'all stale');
+  assert.equal(repeatedMisses([rec(60), rec(50), rec(5)], [], MISS_REPEATS, { now }).length, 1, 'one recent record keeps it due');
+});
+
+checks('a skill-miss bead never homes under the epic of the session it cites', () => {
+  const beads = [
+    { id: 'bc-khoe', issue_type: 'epic', status: 'open', priority: 1, labels: [] },
+    { id: 'bc-khoe.11', issue_type: 'task', status: 'open', priority: 2, labels: [], dependencies: [{ issue_id: 'bc-khoe.11', depends_on_id: 'bc-khoe', type: PARENT_EDGE }] },
+    { id: 'bc-xl7n', issue_type: 'epic', status: 'open', priority: 2, labels: ['unsorted'] },
+  ];
+  const index = indexFrom(beads.map((b) => JSON.stringify(b)).join('\n'));
+  const loose = homeFor(index, { from: 'bc-khoe.11', homeLabel: 'self-started-skills' });
+  assert.equal(loose.parent, 'bc-khoe', 'the old behaviour falls through to from');
+  const strict = homeFor(index, { from: 'bc-khoe.11', homeLabel: 'self-started-skills', homeStrict: true });
+  assert.equal(strict.parent, 'bc-xl7n');
+});
+
+await checksAsync('an audit does not file a miss bead whose title is already open, and records it', async () => {
+  const MISS2 = blockOf(`findings:
+  - command: b7e-dupmiss
+    title: Sessions assembled what b7e-dupmiss prints
+    kind: miss
+    existing: b7e-dupmiss
+    sessions: [bc-aaa, bc-ccc]
+    evidence: By hand.
+`);
+  const title = missBead({ command: 'b7e-dupmiss', records: 3, sessions: [], from: '', to: '' }).title;
+  let openId = '';
+  for (let i = 0; i < MISS_REPEATS; i += 1) {
+    const bd = fakeBd();
+    bd.listLabel = async () => (openId ? [{ id: 'bc-xl7n.900', title, status: 'open' }] : []);
+    openId = 'x';
+    const { auditor } = auditorOver({ bd, answer: MISS2, now: () => when + (30 + i) * 60_000 });
+    const out = await auditor.audit(repo, WS, { force: true });
+    assert.equal(out.ran, true, out.why);
+    assert.equal(bd.created.filter((c) => c.issue.labels.includes(MISS_LABEL)).length, 0, 'nothing filed');
+    if (i === MISS_REPEATS - 1) assert.equal(out.missFiled[0]?.bead, 'bc-xl7n.900');
+  }
+  const ledger = await readLedger(repo);
+  assert.equal(ledger.missBeads.filter((x) => x.command === 'b7e-dupmiss' && x.bead === 'bc-xl7n.900').length, 1, 'the ledger remembers the open bead');
 });
 
 /* --------------------------------------------------------------------- done */

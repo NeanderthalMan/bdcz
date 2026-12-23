@@ -367,7 +367,10 @@ try {
   // reader lands on the dialog before its first control — a Tab is what actually
   // reaches the ✕.
   await tab(false);
-  check('Tab from the panel reaches its close button', await activeIs('.drawer [data-role="close"]'), '');
+  // With a document open the header's first control is the reader's Aa (bc-h17po), ahead
+  // of the ✕: that is where a Tab lands, and where the trap's edges are.
+  const HEAD_FIRST = '.drawer [data-role="page"]';
+  check('Tab from the panel reaches the header’s first control, the Aa', await activeIs(HEAD_FIRST), '');
 
   // Backward off the close button — the one direction drawer.js can see coming — goes
   // looking for the framed page's own last focusable rather than treating the iframe
@@ -375,7 +378,7 @@ try {
   await tab(true);
   const wentIntoFrame = await activeOutsideFrame('.drawer-frame');
   check(
-    'Shift-Tab off the drawer’s ✕ reaches into the framed page rather than stopping at the iframe',
+    'Shift-Tab off the header’s first control reaches into the framed page rather than stopping at the iframe',
     wentIntoFrame,
     wentIntoFrame ? 'landed on the iframe, with focus delegated into its content' : 'stayed on the ✕ — no wrap at all'
   );
@@ -393,8 +396,8 @@ try {
   })()`);
   await sleep(150);
   check(
-    'focus that escapes the drawer while it is open snaps straight back to the ✕',
-    await activeIs('.drawer [data-role="close"]'),
+    'focus that escapes the drawer while it is open snaps straight back to the header’s first control',
+    await activeIs(HEAD_FIRST),
     ''
   );
 

@@ -155,6 +155,21 @@ export function harnessDiff(a, b) {
 /* ----------------------------------------------------------------------- one rep */
 
 /**
+ * Why a rep must not count, when its agent ran under a harness other than the one asked for
+ * (bc-d5xio), or null. A tree older than `--harness` ignores BEADCAUSE_EVAL_HARNESS and runs
+ * `claude`, and its runs carry no `harness` field. Without this check, `--harness freehand
+ * --arm base=<old tree>` would compare two harnesses and report it as two trees.
+ */
+export function harnessMismatch(observed, env = process.env) {
+  const wanted = String(env.BEADCAUSE_EVAL_HARNESS || 'claude').trim() || 'claude';
+  const ran = [...new Set((observed || []).map((o) => o?.harness || 'claude'))];
+  const wrong = ran.filter((h) => h !== wanted);
+  if (!wrong.length) return null;
+  return `asked for --harness ${wanted}, but this tree ran its agent under ${wrong.join(', ')}. ` +
+    'A tree older than --harness always runs claude, so this arm would compare harnesses, not trees';
+}
+
+/**
  * The child side: import the eval from `tree`, run it once, print one result line.
  *
  * Everything is optional on the far side — `checks` and `resetChecks` only exist in trees
@@ -182,6 +197,12 @@ export async function runChild(tree, id, model) {
   out.observed = typeof helpers.observed === 'function' ? helpers.observed() : null;
   out.costUsd = helpers.spent?.() ?? 0;
   out.ms = Date.now() - t0;
+  const mismatch = harnessMismatch(out.observed);
+  if (mismatch) {
+    out.outcome = 'error';
+    out.message = mismatch;
+    out.check = null;
+  }
   process.stdout.write(`\n${MARK}${JSON.stringify(out)}\n`);
 }
 

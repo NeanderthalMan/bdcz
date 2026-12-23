@@ -48,7 +48,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 
-const { GRANTS, WRITES_FALSE_EXCEPTIONS, grantProblems, grantCommand, classifyCommand, isWriteCall, writeCalls } =
+const { GRANTS, WRITES_FALSE_EXCEPTIONS, grantProblems, grantCommand, classifyCommand, isWriteCall, writeCalls, unwrap } =
   await import(path.join(ROOT, 'lib', 'grants.js'));
 const foundation = await import(path.join(ROOT, 'lib', 'foundation.js'));
 const { discover, TAGS } = await import(path.join(ROOT, 'evals', 'run.mjs'));
@@ -203,6 +203,23 @@ check('leading environment assignments and exec do not hide the verb', () => {
   assert.equal(classifyCommand('BEADS_DIR=/tmp bd show bc-x'), 'read');
   assert.equal(classifyCommand('exec bd list'), 'read');
   assert.equal(classifyCommand('FOO=1 rm -rf /'), 'write');
+});
+
+check('wrappers are read past by one unwrap shared with the FreeHand lane (bc-xl7n.397.3)', () => {
+  assert.equal(classifyCommand('env bd list'), 'read');
+  assert.equal(classifyCommand('time bd show bc-x'), 'read');
+  assert.equal(classifyCommand('env -u X FOO=1 bd show bc-x'), 'read');
+  assert.equal(classifyCommand('timeout 5 bd list'), 'read');
+  assert.equal(classifyCommand('env bd create x'), 'write');
+  assert.equal(classifyCommand('time rm -rf /tmp/x'), 'write');
+  assert.equal(classifyCommand('env'), 'write', 'a wrapper with nothing after it runs nothing this file knows');
+  // bc-6xglg c4: a wrapper that does more than run bd is not read past.
+  for (const c of ['env -Stouch bd show x', 'time -o out.txt bd list', 'eval bd show x $(printf "\\073") bd create y', 'sudo bd list', 'doas bd list', 'xargs bd show']) {
+    assert.equal(classifyCommand(c), 'write', c);
+  }
+  assert.deepEqual(unwrap(['env', '-u', 'X', 'FOO=1', 'time', 'bd', 'show', 'x']), ['bd', 'show', 'x']);
+  assert.deepEqual(unwrap(['xargs', '-n', '1', 'bd', 'close']), ['bd', 'close']);
+  assert.deepEqual(unwrap(['grep', 'bd']), ['grep', 'bd']);
 });
 
 check('memory is its own class — neither a read nor folded into one', () => {

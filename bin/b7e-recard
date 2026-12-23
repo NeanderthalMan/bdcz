@@ -57,7 +57,7 @@
  * rather than writes.
  *
  * **It says out loud when a cut block was a machine sweep's.** `supersedeAsk`,
- * `inMainAsk` and `finishedEpicAsk` each raise their card by appending a block *and* a
+ * `inMainAsk` and `finishedEffortAsk` each raise their card by appending a block *and* a
  * marker to `notes`. On a bead whose description already carries a block, that card was
  * shadowed from the moment it was written and nobody ever saw it; cutting it changes
  * nothing anybody could read, and the marker left behind is what stops the sweep asking

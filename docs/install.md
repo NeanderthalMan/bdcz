@@ -63,15 +63,46 @@ alike:
   register, which is how a session learns that another one is already editing a file and
   how the advocate holds back a bead whose files are taken.
 - `scripts/bash-guard.sh` on `PreToolUse` for `Bash` — refuses the shell commands this
-  setup forbids (`gh auth switch`, `bd init` over a CLAUDE.md, …). Every rule in it is a
-  mistake an unattended session makes, so a host that runs workers needs it most.
+  setup forbids (`gh auth switch`, `bd init` over a CLAUDE.md, a `git reset --hard` that
+  does not name its checkout with `-C`, a `pkill` of every session's gate, …). Every rule
+  in it is a mistake an unattended session makes, so a host that runs workers needs it most.
+- `scripts/worktree-guard.sh guard` on `PreToolUse` for `Write|Edit|NotebookEdit` — in a
+  repo whose main checkout has a `.claude/worktrees/` folder, denies an edit in that main
+  checkout (`.claude/**`, `CLAUDE.md` and `.gitignore` excepted) and in a worktree whose
+  lock names another *live* session. `scripts/worktree-guard.sh report` on `SessionStart`
+  says which of those the session is standing in before its first edit.
+- `scripts/worktree-branch-release.sh detach` on `SessionStart` — in the background,
+  renames the branch of a `.claude/worktrees/` worktree nobody has touched for a day, and
+  that no live session has locked, to `worktree-<dir>`, so the name can be checked out
+  elsewhere. A branch whose same-named upstream still exists and is not yet merged into the
+  remote's main is kept: that name is its open pull request's. Same commit, same upstream; each rename is logged in
+  `~/.claude/logs/worktree-branch-release.log`. It sweeps the repos beside this checkout,
+  or the folders named in `BEADCAUSE_WORKTREE_ROOTS` (colon-separated).
+- `scripts/bd-create-claim-nudge.sh` on `PostToolUse` for `Bash` — after a `bd create`
+  that printed ids, tells the session to claim with `bin/claim.js` any bead it will work
+  itself, before the advocate dispatches a worker onto it.
+- `bd prime --hook-json` on `SessionStart` — bd's own workflow context. Not added where
+  some other `bd prime` is already on `SessionStart` (what `bd setup claude` writes).
+- `scripts/prompt-clock.sh` on `UserPromptSubmit` — adds one line of context with the current
+  local and UTC time and the session's name. `BEADCAUSE_PROMPT_CLOCK=0` turns it off.
+- `scripts/turn-meter.sh` on `PostToolUse` for every tool — in a session beadcause
+  launched (`BEADCAUSE_AGENT` set), hands the model one line about itself, at most once a
+  minute or whenever its context crosses into a new tenth of the window:
+  `Meter: context 142k of 1.00M (14%) · 3.21M tokens, 96% cached · ≈$4.87 · 23m elapsed · 41 turns`.
+  The cost is estimated from list prices in `lib/turnmeter.js`. A window opened by hand
+  gets nothing unless `BEADCAUSE_TURN_METER=1`; `=0` turns it off everywhere, and
+  `BEADCAUSE_TURN_METER_EVERY=<seconds>` changes the minute (`0` = after every tool).
 
-Both fail open: with the daemon down, or `jq` missing, they say nothing and the edit goes
-ahead. That is also why a missing hook used to go unnoticed — so the daemon now says so:
+All of them fail open: with the daemon down, or `jq` missing, they say nothing and the edit
+goes ahead. That is also why a missing hook used to go unnoticed — so the daemon now says so:
 when sessions are live on this host and the claim hook is not in settings, or no edit has
 reached the register for 45 minutes, the Work page's health line carries a ⚠ clause.
 A re-run changes nothing, every other key in settings.json is kept, a hook of your own is
-never touched, and one of ours pointing at an old checkout is pointed at this one.
+never touched, and one of ours pointing at an old checkout is pointed at this one. So is a
+hand-made copy of one of these scripts in `~/.claude/hooks/` — the worktree guard, the
+branch release and the nudge lived there on one Mac before they shipped here — re-pointed
+in place rather than run twice (`~/.claude/hooks/bash-guard.sh` excepted: it is left
+running beside ours).
 **An update finishes this step itself.** A merge deploys through a router swap, not
 through the installer, so a host installed before a hook existed would never get it. The
 backend therefore adds any of these hooks that is missing each time it is promoted — from
@@ -94,6 +125,20 @@ They are links, so a `git pull` updates them. A skill of your own with the same 
 never replaced; the installer says so, and `node scripts/claude-skills.mjs --replace`
 moves yours into `~/.config/beadcause/replaced-skills/` and links beadcause's.
 `npm run uninstall-service` removes only the links it made. Rules: `lib/claudeskills.js`.
+
+**It makes every Claude Code session load beadcause's workflow rules.** The rules sessions
+here follow — a new worktree via `EnterWorktree` before the first edit, rename the session
+every turn, claim a bead you create with `beadcause-claim`, how beads and the memory dir
+divide the work, run the `humanizer` skill on new prose — ship as
+`claude/beadcause-rules.md`. The installer appends two marked lines to `~/.claude/CLAUDE.md` (and `$CLAUDE_CONFIG_DIR/CLAUDE.md`), creating the file if
+there is none: a comment saying what they are, and an `@`-import of that file by this
+checkout's absolute path, so it resolves on any machine and a `git pull` updates the rules.
+Nothing else in the file is touched; it stays yours, for what is true of you and of that
+one machine. A backend promotion adds the import where it is missing, so a host installed
+before the rules shipped gets them with the merge. `npm run uninstall-service` removes only
+those two lines (and the file, if install created it and nothing else is left).
+`node scripts/claude-md.mjs [--dry-run|--uninstall]` runs the step on its own. Rules:
+`lib/claudemd.js`.
 
 **It puts every beadcause command on PATH** — each `"bin"` entry in package.json
 (`beadcause-merge`, `beadcause-file`, `beadcause-endorse`, `b7e-gate`, …) gets a small
@@ -184,8 +229,11 @@ npm run check                # the checks around the agent log — safe with the
                              # (also run inside `npm test`, as test/agentlog.mjs)
 npm run secrets              # has a secret ever reached the config repo's history?
 npm run scrub -- --out <dir> # a public snapshot of HEAD, scrubbed by scrub.json, then gated
-                             # (--commit to commit it, --check <dir> to gate one; never pushes)
+                             # (--commit to commit it, --check <dir> to gate one; never pushes;
+                             #  needs TruffleHog — see "TruffleHog, for publishing a snapshot")
                              # (published by hand to github.com/NeanderthalMan/bdcz)
+npm run semgrep              # beadcause's own Semgrep rules (semgrep/) over its own code
+                             # (CI runs it on every pull request; needs Semgrep — see "Semgrep")
 npm run agentrepo            # is the tier 3 experiment actually running, and in both arms?
 npm run swap:status          # which build is answering the port, and the certificate on it
 npm run uninstall-service    # remove the service (keeps your config and token)
@@ -214,7 +262,38 @@ runs `tray.sh run` rather than the binary, rebuilds it and starts the new one. T
 asking you — the same `/api/health`, `/api/spaces` and `/api/questions` the Claude Code status
 line reads — and its menu opens the app, the endorsement and merge queues, the docket and the
 advocate console, and starts, stops or restarts the daemon through `scripts/service.mjs`, the
-way `npm start | stop | restart` does. **Quit** keeps it gone until the next login; a crash
+way `npm start | stop | restart` does. **Right-click** (or ⌃/⌥-click) the icon for that menu.
+**A left click opens the activity HUD**, a popover that shows what is happening right now on
+the daemon the icon follows: each advocate worker and the bead it is on, which interactive
+sessions are busy, what each advocate picks up next and why it is holding off, and the merge
+and release queues. It reads `/api/work` and `/api/queues`, and a click on a row opens that
+bead, raises that session or opens that pull request. It is live: the icon long-polls each
+daemon's `/api/poll` and refreshes the moment its bus moves, with a 4s poll while the HUD is
+open as the floor. Each running worker shows its phase and its last tool call (read from its
+transcript with `/api/session-log?peek=1`), and one that is on a second attempt, idle for ten
+minutes or running past 45 is tinted amber with a **log** link to its session page. With
+more than one daemon, the stacked-squares button (or **Every machine in one list** in the
+menu) merges them into one list, each row tagged with its host. While anything is being
+worked, the icon carries a hammer and a count ahead of the asking count.
+
+**Notifications.** The icon tells you when a worker finishes or delivers to the merge
+queue, starts another attempt or looks stuck, and when a pull request hits conflicts or
+failing checks, merges, or goes live; clicking one opens the bead or the pull request. The
+bell in the HUD (or **Notify me about activity** in the menu) turns them off. That is
+when macOS lets the icon notify — and macOS 27 does not: the icon is built on your Mac
+and ad-hoc signed, and such an app is refused before macOS ever asks you, so it never
+appears under System Settings ▸ Notifications to be turned on. The web app posts the same
+notifications instead: open beadcause from Chrome (installed as an app, or a tab) and turn
+on **Settings ▸ Notifications ▸ Desktop notifications**; Chrome asks once. A click opens
+the bead, the session or the pull request. One open window posts them, however many are
+open. (The icon used to fall back to `osascript`, which macOS credits to Script Editor —
+a click on one opened Script Editor — so it no longer does.)
+
+`BEADCAUSE_TRAY_DUMP=1` prints the HUD as text after the menu, and adding
+`BEADCAUSE_TRAY_HUD_PNG=<path>` renders it to an image, so it can be checked over ssh.
+`BEADCAUSE_TRAY_SELFTEST=1` runs the parse and notification checks against canned payloads
+and exits non-zero on a failure.
+**Quit** keeps it gone until the next login; a crash
 brings it back. It is compiled on your Mac rather than shipped built, so there is nothing to
 sign or notarise and no Gatekeeper prompt. `--no-tray` removes it and records
 `tray.enabled: false` in config.json so the daemon does not put it back; `--tray` turns it on
@@ -314,6 +393,14 @@ agents keep running on the box. `tmux -CC new -A -s bc-<workspace>` also works b
 exists with `ssh <box> tmux ls`. A new session only exists once an agent has opened a
 window in that workspace. Without iTerm2, plain `ssh -t <box> tmux attach -t bc-<workspace>`
 works anywhere (switch windows with `Ctrl-b n` / `Ctrl-b w`).
+
+The menu bar icon does this for you. **Live sessions ▸ Watch workspace** opens the watch,
+and clicking one remote session, or a handoff that is waiting on you, brings its tab to the
+front of that same window (opening the watch first if needed), so there is one iTerm window
+per workspace rather than one per session (bc-su2xm). **Talk to the advocate ▸ <workspace>**
+opens a new `claude` under that workspace's advocate, in its tmux session on the box, and
+shows it there as a tab. Set iTerm2 ▸ Settings ▸ General ▸ tmux ▸ *Tabs in a new window* so
+the tabs land together.
 
 **Phone from a server.** Same two parts as the Mac, with these differences:
 
@@ -518,6 +605,59 @@ sessions. With it, the tabs are moved as they are, busy ones included:
 3. Nothing else: the daemon asks iTerm for an API cookie over AppleScript (`request
    cookie and key for app named "beadcause"`), using the Automation permission it
    already has for opening tabs.
+
+### TruffleHog, for publishing a snapshot
+
+`npm run scrub` (build or `--check` a public snapshot for github.com/NeanderthalMan/bdcz)
+gates every snapshot on a [TruffleHog](https://github.com/trufflesecurity/trufflehog)
+secret scan as well as its own deny list (bc-3q2rp). Without TruffleHog it stops at exit
+2 before building anything, so only a machine that cuts snapshots needs it — the daemon
+and `npm test` do not (the test uses a fake).
+
+It is pinned to **3.100.1** (`TRUFFLEHOG_VERSION` in `scripts/scrub-snapshot.mjs`). Any
+other version still runs, with a warning; move the pin and this line together.
+
+- **macOS:** `brew install trufflehog` (Homebrew carries only the latest; check
+  `trufflehog --version` and bump the pin in a pull request if it has moved on).
+- **Linux:** the release binary, checked against its published checksums:
+
+  ```sh
+  v=3.100.1; cd "$(mktemp -d)"
+  gh release download v$v -R trufflesecurity/trufflehog \
+    -p "trufflehog_${v}_linux_amd64.tar.gz" -p "trufflehog_${v}_checksums.txt"
+  grep linux_amd64.tar.gz trufflehog_${v}_checksums.txt | sha256sum -c -
+  tar xzf trufflehog_${v}_linux_amd64.tar.gz trufflehog
+  install -m 755 trufflehog ~/.local/bin/trufflehog
+  ```
+
+`BEADCAUSE_TRUFFLEHOG=<path>` points the gate at a binary not on `PATH`. The scan asks
+for `--results=verified,unknown` — a secret TruffleHog confirmed live, or could not check
+— and prints file, line and detector, never the secret. A verified-live finding means
+**rotate that credential**: a recut drops it from the snapshot, but not from the
+published history or anybody's clone of it.
+
+### Semgrep, for the house rules
+
+`npm run semgrep` runs the rules in `semgrep/` — unquoted shell interpolation, markdown
+HTML that skips DOMPurify, an `/api/` route above the token gate, a WebSocket upgrade
+with no token check (bc-8d44l) — first against their own fixtures, then over lib/,
+scripts/, public/ and bin/. A finding passes only when `semgrep/allowlist.json` names it
+with a reason. CI installs Semgrep and runs it on every pull request, so a machine needs
+it only to run the check before pushing; `npm test` runs without it and says what it
+skipped.
+
+It is pinned to **1.189.0** (`SEMGREP_VERSION` in `scripts/semgrep.mjs`, and the
+`semgrep==` in `.github/workflows/test.yml`); move all three together. It needs Python
+3.10 or newer:
+
+```sh
+python3 -m venv ~/.local/share/semgrep-venv
+~/.local/share/semgrep-venv/bin/pip install semgrep==1.189.0
+ln -sf ~/.local/share/semgrep-venv/bin/semgrep ~/.local/bin/semgrep
+```
+
+`BEADCAUSE_SEMGREP=<path>` points the check at a binary not on `PATH`. It runs with
+metrics and the version check off, so it does not phone anywhere.
 
 ### Worth knowing before you rely on it
 

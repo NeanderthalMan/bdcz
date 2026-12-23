@@ -228,10 +228,12 @@ console.log('\nthe tab that went, and the pill that came back');
 await check('PRs is still reachable, and the board’s three paths still light a pill', () => {
   // bc-qzng7.2 and .3: there is no PRs pill any more. The pull requests waiting on you are
   // Inbox's Kind filter (`kinds: ['question', 'pr']` on the Inbox pill keeps it lit), and
-  // the board is Work's Stage filter, with its three paths lighting Work through `views`.
+  // the board's three paths land on the advocates view, which is its own pill again
+  // (bc-vdfan); its merge-queue tab lights Work through the pseudo view `prs`.
   const row = read('public/viewbar.js');
   assert.match(row, /id: 'home',[^\n]*kinds: \['question', 'pr'\]/, 'nothing on the row is lit under the PRs narrowing');
-  assert.match(row, /id: 'epics',[^\n]*views: \['advocates', 'releases'/, 'the board’s paths light no pill');
+  assert.match(row, /id: 'advocates',[^\n]*href: '\/#advocates'/, 'the board’s paths light no pill');
+  assert.match(row, /id: 'epics',[^\n]*views: \[[^\]]*'prs'/, 'the merge queue lights no pill');
   assert.match(read('public/inboxfilter.js'), /const STAGES = \[/, 'Work has no Stage filter to list the pull requests');
   assert.match(
     read('public/hashroute.js'),

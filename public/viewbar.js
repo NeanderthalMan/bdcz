@@ -252,21 +252,31 @@
     // and `kinds` keeps this pill lit while one of them is chosen — `?kind=question` and
     // `?kind=pr` from an old link or notification still land here.
     { id: 'home', kind: 'home', icon: '📥', label: 'Inbox', count: true, kinds: ['question', 'pr'] },
-    // Work — what is moving (bc-qzng7.3). The effort board with a pipeline strip on
-    // each card, your chats under it, and one line of advocate health over it. It took
-    // in four pills: My Efforts (this one, renamed — the id stays `epics`), Chats (the
-    // `session` narrowing, so `?kind=session` still lights it), and Advocates and
-    // Releases, whose panes are Work's details now rather than places on the row.
+    // Chats — a pill again (bc-vdfan). bc-qzng7.3 folded the chats under the Work board
+    // and bc-fbok8 put a 💬 Chat action on the row to scroll down to them; Adam moved them
+    // back out onto the row on the site map. A narrowing of Home like Inbox's kinds:
+    // `?kind=session` lands here and the list is the chats alone, newest first. Still out
+    // of Inbox's unnarrowed list and its count (`work` on the kind in inboxfilter.js) — a
+    // chat is a conversation you were having, not something waiting on you.
+    { id: 'session', kind: 'session', icon: '💬', label: 'Chats' },
+    // Work — what is moving (bc-qzng7.3). The effort board (the My Efforts pill, renamed —
+    // the id stays `epics`) with a pipeline strip on each card, and one line of advocate
+    // health over it.
     //
-    // Efforts (bc-kaxkj), one card per effort that opens into its graph, is a third
-    // details pane: it was going to be its own pill and the landing page, and Adam's
-    // answer on #320 was "Work holds the Effort cards". Its link is on the health line.
+    // Its details panes are Efforts (bc-kaxkj — Adam's answer on #320 was "Work holds the
+    // Effort cards"), Releases, and since bc-vdfan the merge queue. `prs` below is not a
+    // view id: the queue is the advocate console's `?tab=prs`, which `lit` reports as
+    // `prs` so this pill lights over it rather than Advocates.
     //
     // `views` lights it on those panes, and `back` is what keeps it a control there:
     // the lit pill is normally a dead `<span>`, but on a details pane the lit pill is the
     // way back to the board, so it stays a button. No count: one badge in the app, on
     // Inbox, so a number always means "waiting on you".
-    { id: 'epics', kind: 'epics', icon: '🛠️', label: 'Work', views: ['advocates', 'releases', 'efforts'], kinds: ['session'], back: true },
+    { id: 'epics', kind: 'epics', icon: '🛠️', label: 'Work', views: ['releases', 'efforts', 'prs'], back: true },
+    // The advocate console — a pill again (bc-vdfan). bc-qzng7.3 made it one of Work's
+    // details panes, reached only from the health line; Adam moved it back onto the row
+    // on the site map. Its roster and Mirror tabs light it; its merge queue lights Work.
+    { id: 'advocates', icon: '📣', label: 'Advocates', href: '/#advocates' },
     // Every bead, one pill (bc-yjekg.3). It was two — `Ledger`, the record of every bead
     // the space has had (the `history` pane), and `All Beads`, Home narrowed to the live
     // ones (the `bead` kind) — and the two answered one question from two ends. They are
@@ -280,11 +290,9 @@
     // one pill is lit for, read by `pillOf`. Which side a tap lands on is the toggle you
     // last chose, remembered on this device — see `beadsMode`.
     { id: 'beads', icon: '🧿', label: 'Beads', views: ['history'], kinds: ['bead'] },
-    // There were Advocates and Releases pills here, behind ⋯, and they are gone
-    // (bc-qzng7.3). Both are Work's details now: the health line at the top of Work opens
-    // the advocate console, and the Shipping stage there is what Releases was for. Their
-    // panes and every address they had (/monitor, /prs, /releases, /deploys …) are
-    // unchanged and light Work — see `views` on the Work pill above.
+    // There was a Releases pill here, behind ⋯, and it is gone (bc-qzng7.3): it is one
+    // of Work's details panes, and every address it had (/releases, /deploys …) still
+    // lands there and lights Work — see `views` on the Work pill above.
     // There was a Config pill here, last in the ⋯ menu, and it is gone (bc-qzng7.1). The
     // space's settings are one page of the Settings screen now, which is the same pane
     // (`#config`) grown into a grouped list: this space, its advocate, its repos,
@@ -414,7 +422,16 @@
    * five pills share one address *and* one empty hash, so neither can tell them apart and
    * the filter is the answer instead.
    */
-  const lit = () => pillOf(onHome() ? narrowed : here() || '');
+  const lit = () => pillOf(onHome() ? narrowed : onQueue() ? 'prs' : here() || '');
+
+  /**
+   * Is the advocate console showing its merge queue tab? That tab is Work's (bc-vdfan),
+   * so the row lights Work over it rather than Advocates. Asked of public/montabs.js,
+   * which owns the swap; it may not have run yet on the first draw, which is the roster.
+   */
+  function onQueue() {
+    return here() === 'advocates' && window.beadcause?.monTabs?.active?.() === 'prs';
+  }
 
   /**
    * The pill that draws a view or a narrowing: its own, or the one that took it in.
@@ -720,7 +737,10 @@
       const on = p.id === cur && !away;
       const showable = !on && !!a.view && !!panes?.has(a.view) && a.view !== here();
       const narrows = !on && !!a.kind && homeIsHere();
-      const act = showable || narrows;
+      /* Advocates tapped from the merge queue: the same pane, so not `showable`, but the
+         roster is a different tab of it — a swap public/montabs.js makes (bc-vdfan). */
+      const toRoster = !on && p.id === 'advocates' && onQueue();
+      const act = showable || narrows || toRoster;
       /* Where the tap has to land first. The pane for a view pill; Home for a kind pill
          tapped from anywhere else, because a narrowing of a list means nothing until the
          list is the one on screen. Empty when the pane is already right. */
@@ -732,8 +752,10 @@
         ? 'aria-current="page"'
         : away
           ? `type="button" aria-current="page" data-pane="${esc(route.HOME)}"${a.kind ? ` data-kind="${esc(a.kind)}"` : ''}`
+          : toRoster
+          ? 'type="button" data-montab="advocates"'
           : act
-          ? `type="button"${pane ? ` data-pane="${esc(pane)}"` : ''}${narrows ? ` data-kind="${esc(a.kind)}"` : ''}` +
+          ? `type="button"${pane ?` data-pane="${esc(pane)}"` : ''}${narrows ? ` data-kind="${esc(a.kind)}"` : ''}` +
             (showable && a.side ? ` data-beads="${esc(a.side)}"` : '')
           : `href="${esc(a.href)}"`;
       /* The badge, on the four that carry one, on every pane of the shell. Not `aria-hidden`: it is
@@ -787,17 +809,11 @@
     const find =
       '<button type="button" class="viewpill viewpill-act viewpill-find" data-act="find" aria-label="Find (⌘K)">' +
       '<span class="viewpill-icon" aria-hidden="true">🔎</span><span class="viewpill-label">Find</span></button>';
-    /* Chat, right of ＋ (bc-fbok8). Chats stopped being a pill when bc-qzng7.3 folded them
-       under the Work board, and nothing on the row said so — they were there only for
-       someone who knew to scroll past every effort. An action rather than a place, so it
-       is never lit: what it opens is Work, and Work's pill lights for that. Drawn whether
-       or not ＋ is, so the way to your chats does not vanish on the views with no create. */
-    const chat =
-      '<button type="button" class="viewpill viewpill-act viewpill-chat" data-act="chats" aria-label="Your chats — on Work, under the board">' +
-      '<span class="viewpill-icon" aria-hidden="true">💬</span><span class="viewpill-label">Chat</span></button>';
+    /* There was a 💬 Chat action right of ＋ (bc-fbok8), scrolling Work down to the chats
+       under its board. Chats is a pill again since bc-vdfan, so the action is gone. */
     const drawn = row.map((p) => one(p, false));
     const at = row.findIndex((p) => p.id === 'epics');
-    drawn.splice(at === -1 ? drawn.length : at + 1, 0, ...(plus ? [plus, chat] : [chat]));
+    if (plus) drawn.splice(at === -1 ? drawn.length : at + 1, 0, plus);
     nav.innerHTML = toolsHtml() + drawn.join('') + more + find;
     paintTools();
     /* Two groups: what this app does (the advocates, the releases, the space's settings)
@@ -953,41 +969,11 @@
     else load('/pages.js', find);
   }
 
-  /**
-   * Chat (bc-fbok8): Work, scrolled to its Chats heading.
-   *
-   * `set` rather than `pick`, because `pick` toggles — a tap while already on Work would
-   * drop you on Home. The heading is drawn by the repaint the switch causes, so it is
-   * looked for over a few frames rather than once; none means no open chats, and Work is
-   * still the right place to have landed. Off the shell, the address does it:
-   * `?kind=session` lands on Work (see `set` in public/inboxfilter.js).
-   */
-  function chatsGo() {
-    const filter = window.beadcause?.inboxFilter;
-    if (!homeIsHere() || !filter?.set) {
-      location.href = '/?kind=session';
-      return;
-    }
-    if (!onHome()) panes?.go(route.HOME);
-    filter.set(['epics']);
-    /* A picked Stage chip swaps the board — and the Chats under it — for one stage's pull
-       requests, so the heading this seeks is never drawn and the tap went dead (bc-j0lki).
-       The board is where the chats are, so back to it. */
-    filter.setStage?.('');
-    let tries = 0;
-    const seek = () => {
-      const head = document.querySelector('.work-chats');
-      if (head) return head.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (++tries < 30) requestAnimationFrame(seek);
-    };
-    requestAnimationFrame(seek);
-  }
-
   /** What a tapped pill asks for, on the row or in the menu. */
   function act(btn) {
     if (btn.dataset.act === 'compose') return document.getElementById('compose')?.click();
     if (btn.dataset.act === 'find') return openFind();
-    if (btn.dataset.act === 'chats') return chatsGo();
+    if (btn.dataset.montab) return window.beadcause?.monTabs?.show?.(btn.dataset.montab);
     if (btn.dataset.act === 'filters') return setFilters(!filtersOpen());
     /* The pane first and the narrowing second, and the order is the point: a kind pill
        tapped from another pane carries both, and picking the kind before Home is the pane
@@ -1064,6 +1050,11 @@
     draw();
     reveal();
   });
+
+  /* The advocate console swapped tabs (bc-vdfan): its merge queue lights Work and its
+     roster and Mirror light Advocates, so the row is over a different pill without the
+     pane having moved. public/montabs.js says so on the document. */
+  document.addEventListener?.('beadcause:montab', () => draw());
 
   /* The filter panel folds away on a tap outside it and on Escape — the menu's own trade,
      on the document rather than a backdrop. A tap inside the row is a pill being used,

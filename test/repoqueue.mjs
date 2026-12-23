@@ -161,7 +161,7 @@ async function tick({
       flagInMain: false,
       sessionLog: false,
       // Batching is the *fallback* since bc-jk4m — an epic nobody has planned goes to an
-      // epic worker first, and only an epic that cannot be planned is batched. This suite
+      // effort worker first, and only an epic that cannot be planned is batched. This suite
       // is about which checkout a batch opens in, so it turns planning off and tests the
       // fallback directly; test/epicplan.mjs owns the other branch.
       planEpics: false,

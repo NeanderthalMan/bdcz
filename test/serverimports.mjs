@@ -18,9 +18,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DAEMON_FILES, daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const LIB = (name) => path.join(HERE, '..', 'lib', name);
+const ROOT = path.join(HERE, '..');
+const LIB = (name) => path.join(ROOT, 'lib', name);
 
 let ran = 0;
 let failures = 0;
@@ -54,19 +56,22 @@ function assertSorted(specs, file) {
   }
 }
 
-await check('lib/server.js import statements are sorted by path', () => {
-  const specs = importSpecifiers(fs.readFileSync(LIB('server.js'), 'utf8'));
-  assert.ok(specs.length > 100, `read ${specs.length} imports — the pattern stopped matching`);
-  assertSorted(specs, 'lib/server.js');
-});
+// lib/server.js and every module split out of it (bc-xhswd) keep the same convention.
+for (const file of DAEMON_FILES) {
+  await check(`${file} import statements are sorted by path`, () => {
+    const specs = importSpecifiers(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    assert.ok(specs.length > 10, `read ${specs.length} imports — the pattern stopped matching`);
+    assertSorted(specs, file);
+  });
 
-await check('lib/server.js multi-name imports stay one name per line', () => {
-  const src = fs.readFileSync(LIB('server.js'), 'utf8');
-  const folded = src
-    .split('\n')
-    .filter((l) => /^import \{[^}]*,[^}]*\} from /.test(l));
-  assert.deepEqual(folded, [], 'an import naming several bindings on one line — unfold it, one name per line');
-});
+  await check(`${file} multi-name imports stay one name per line`, () => {
+    const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const folded = src
+      .split('\n')
+      .filter((l) => /^import \{[^}]*,[^}]*\} from /.test(l));
+    assert.deepEqual(folded, [], 'an import naming several bindings on one line — unfold it, one name per line');
+  });
+}
 
 await check('lib/detachedsweeps.js imports and SWEEPS are sorted', async () => {
   const src = fs.readFileSync(LIB('detachedsweeps.js'), 'utf8');
@@ -82,12 +87,12 @@ await check('lib/detachedsweeps.js imports and SWEEPS are sorted', async () => {
   }
 });
 
-await check('lib/server.js builds no self-clocked sweep by hand that the registry builds', async () => {
-  const src = fs.readFileSync(LIB('server.js'), 'utf8');
+await check('the daemon builds no self-clocked sweep by hand that the registry builds', async () => {
+  const src = daemonSource();
   const { SWEEPS } = await import(LIB('detachedsweeps.js'));
   for (const s of SWEEPS) {
-    assert.ok(!src.includes(`${s.create.name}(`), `${s.create.name} is called in lib/server.js — it is built by lib/detachedsweeps.js`);
-    assert.ok(!src.includes(`app.${s.key}?.sweep`), `app.${s.key} is kicked by hand in lib/server.js — kickDetachedSweeps does that`);
+    assert.ok(!src.includes(`${s.create.name}(`), `${s.create.name} is called in the daemon — it is built by lib/detachedsweeps.js`);
+    assert.ok(!src.includes(`app.${s.key}?.sweep`), `app.${s.key} is kicked by hand in the daemon — kickDetachedSweeps does that`);
   }
 });
 

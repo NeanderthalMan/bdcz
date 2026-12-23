@@ -42,6 +42,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -636,7 +637,7 @@ checks('a ticket the ingester has not reached draws nothing at all', () => {
 console.log('\nthe wiring, which is the half no unit test reaches');
 
 {
-  const server = fs.readFileSync(LIB('server.js'), 'utf8');
+  const server = daemonSource();
   check('the ingester is constructed beside the epic filer', /createIngester\(\{/.test(server));
   // The join, and specifically which list it is made from. Off `epics.filed` — this
   // tick's creations — a daemon that restarted an hour after the epics were filed would

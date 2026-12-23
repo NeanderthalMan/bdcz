@@ -34,6 +34,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (f) => path.join(HERE, '..', 'lib', f);
@@ -257,7 +258,7 @@ fs.rmSync(LEDGER_PATH, { force: true });
 
 console.log('\nand lib/server.js actually says it\n');
 
-const server = fs.readFileSync(path.join(HERE, '..', 'lib', 'server.js'), 'utf8');
+const server = daemonSource();
 
 await check(
   () => assert.doesNotMatch(server, /if \(board\.unavailable\) return;/),

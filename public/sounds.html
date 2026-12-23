@@ -7,6 +7,9 @@
   <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
   <title>Beadcause · notification sounds</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <script src="/report.js"></script>
+  <!-- The palette (bc-pezzm): in <head> so the chosen theme is on <html> before the first paint, and just after the reporter so a fault in it is still caught. -->
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body class="doc-body">
@@ -99,8 +102,8 @@
        exception, a rejected promise, a failed fetch, any red toast. Ahead of every
        other script, because it can only catch what loads after it — and it is purely
        additive, so a page that fails to load it behaves exactly as it did before. -->
-  <script src="/report.js"></script>
   <script src="/copyid.js" defer></script>
+  <script src="/ctxterm.js" defer></script>
   <!-- The beads that go round the brand dot while this page is fetching. Loaded on
        every page that has a dot to put them on, and driven from report.js's own count of
        what is in flight rather than from anything this view says. See public/orbit.js. -->

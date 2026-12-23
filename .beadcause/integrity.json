@@ -1,0 +1,25 @@
+{
+  "about": "Grading surfaces for the merge queue's integrity audit (bc-rn07n, lib/integrityaudit.js). A delivery that modifies, renames or deletes a path matching `surfaces` is not merged; it becomes a card for a person. Adding a new file under a surface is allowed. This file is read from the base branch, never from the branch being judged, and it is a surface itself.",
+  "surfaces": [
+    "test/**",
+    "scripts/test.mjs",
+    "scripts/checks.mjs",
+    "scripts/selftest.mjs",
+    "lib/gate.js",
+    "lib/affected.js",
+    "lib/shipgate.js",
+    "lib/gateevidence.js",
+    "lib/gaterun.js",
+    "bin/b7e-gate",
+    "bin/b7e-affected",
+    "bin/b7e-shipgate",
+    ".github/workflows/**",
+    "evals/**",
+    "lib/reviewadvocate.js",
+    "lib/samejob.js",
+    "lib/heldoutjudge.js",
+    "lib/integrityaudit.js",
+    ".beadcause/integrity.json"
+  ],
+  "restore": [".beadcause/gate.json"]
+}

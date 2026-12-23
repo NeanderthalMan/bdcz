@@ -331,7 +331,7 @@ check('every function tick() reaches owes nothing, and the scan reached a real n
 check('the deliberate null-at-boot clocks are notes, and there are enough of them to mean it', () => {
   const r = analyse({ advocateSrc, wsshapeSrc, docs });
   const names = r.notes.map((n) => n.message.split(' ')[0]);
-  for (const c of ['lastLandedAt', 'lastSupersededAt', 'lastFarBlockedAt', 'lastFinishedEpicAt', 'lastInMainAt', 'lastNotInMainAt', 'lastInflightAt']) {
+  for (const c of ['lastLandedAt', 'lastSupersededAt', 'lastFarBlockedAt', 'lastFinishedEffortAt', 'lastInMainAt', 'lastNotInMainAt', 'lastInflightAt']) {
     assert.ok(names.includes(c), `${c} is a decision record() carries`);
   }
 });

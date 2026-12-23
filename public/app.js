@@ -771,7 +771,7 @@
       const s = document.createElement('script');
       s.src = '/vendor/mermaid.js';
       s.onload = () => {
-        const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+        const dark = window.beadcause?.theme ? window.beadcause.theme.dark() : matchMedia('(prefers-color-scheme: dark)').matches;
         window.mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
@@ -1160,8 +1160,7 @@
    * `.card-head`'s own top padding down to 6 (see `.card-top + .card-head`), so an
    * empty one is not invisible: it is a gap where the head used to start.
    */
-  function cardTopHtml(q) {
-    const on = state.menu === q.key;
+  function cardTopHtml(q, meta = '') {
     const open = state.open.has(q.key);
     const bulk = propBulkHtml(q);
     // And the tick, which is a third thing that acts on the whole card — bc-iaju1.5.
@@ -1178,15 +1177,16 @@
     const nav = open
       ? `<div class="card-nav">
         <button class="collapse back" data-act="collapse" data-key="${esc(q.key)}" aria-label="Back to the list">← Back</button>
-        <div class="menu-wrap">
-          <button class="kebab${on ? ' on' : ''}" data-act="menu" data-key="${esc(q.key)}"
-            aria-haspopup="true" aria-expanded="${on}" aria-label="More actions">⋮</button>
-          ${on ? menuHtml(q.key) : ''}
-        </div>
+        ${kebabHtml(q.key)}
       </div>`
       : '';
-    return `<div class="card-top${tick ? ' has-tick' : ''}">
+    // An open question card's pills ride in the bar beside Back and ⋮ — the row had a
+    // phone's width of nothing to the right of them, and the head under it spent two
+    // wrapped rows on the same pills (see `cardHtml`).
+    return `<div class="card-top${tick ? ' has-tick' : ''}${open && meta ? ' has-meta' : ''}">
       ${nav}
+      ${open ? meta : ''}
+      ${open && meta ? slideHandleHtml(q.key, 'top') : ''}
       ${tick}
       ${bulk}
     </div>`;
@@ -1277,33 +1277,65 @@
   }
 
   /**
-   * What is behind the kebab: the three ways out of a card that aren't reading it.
+   * What is behind the ⋮: everything about a card that is neither reading it nor
+   * answering it (bc-9z15f).
    *
-   * The first two act *on* this bead and differ only in which screen the session
-   * lands on — the Mac's, or this one. The third goes the other way: what work
-   * comes off the back of it. All but the first are anchors rather than buttons,
-   * because both of those pages open from `?ws=&seed=` on their own (see
-   * public/term.js and public/console.js) and so need nothing from this one.
+   * First, on every card, **a terminal on it**: the same sheet the floating `>_` opens
+   * (public/ctxterm.js), handed this card's bead or pull request instead of reading the
+   * screen, so you can ask about a card in a list without opening it first. The sheet is
+   * where the choice of place is: this phone, the desktop, or any other machine connected
+   * to beadcause. It replaced two items — "Discuss in a Claude session on the Mac", which
+   * went through `POST /api/session` and so *endorsed* the bead as a side effect of
+   * asking about it, and "Drive a session on it from here", which is the sheet's phone
+   * choice.
    *
-   * The key is `workspace/id`; a workspace name never contains a slash, so the first
-   * one splits it.
+   * Then the things that used to be buttons on the card face and are only occasionally
+   * wanted: a bead's Docket and Graph (on every agent card, shut ones included, until
+   * bc-9z15f), the session log while an agent has the card, and the console that works
+   * out the next beads. Anchors where the page opens itself from its query, buttons where
+   * this page has to do something.
+   *
+   * The key is `workspace/id` for a bead, `pr:ws#n` or `jira:ws/KEY` otherwise; a workspace name
+   * never contains a slash, so the first one splits it.
    */
   function menuHtml(key) {
-    const cut = String(key).indexOf('/');
-    const ws = String(key).slice(0, cut);
-    const id = String(key).slice(cut + 1);
-    return `<div class="menu" role="menu">
-      <button class="menu-item" role="menuitem" data-act="discuss" data-key="${esc(key)}">
-        <span class="glyph">&gt;_</span> Discuss in a Claude session on the Mac
-      </button>
-      <a class="menu-item" role="menuitem"
-        href="/terminal?ws=${encodeURIComponent(ws)}&amp;seed=${encodeURIComponent(id)}">
-        <span class="glyph">⌨️</span> Drive a session on it from here
-      </a>
-      <a class="menu-item" role="menuitem"
-        href="/console?ws=${encodeURIComponent(ws)}&amp;seed=${encodeURIComponent(id)}">
-        <span class="glyph">🧾</span> Work out the next beads from this
-      </a>
+    // A plan card is its epic and a held card its bead: the ⋮ speaks about the bead.
+    const k = String(key).replace(/^(plan|held):/, '');
+    const pr = /^(pr|jira):/.test(k); // not a bead: a pull request or a ticket
+    const cut = k.indexOf('/');
+    const ws = pr ? '' : k.slice(0, cut);
+    const id = pr ? '' : k.slice(cut + 1);
+    const q = pr ? null : byKey(key);
+    const item = (act, glyph, words, on = key) =>
+      `<button class="menu-item" role="menuitem" data-act="${act}" data-key="${esc(on)}"><span class="glyph">${glyph}</span> ${words}</button>`;
+    const link = (href, glyph, words, blank = false) =>
+      `<a class="menu-item" role="menuitem" href="${esc(href)}"${
+        blank ? ' target="_blank" rel="noopener noreferrer"' : ''
+      }><span class="glyph">${glyph}</span> ${words}</a>`;
+    const rows = [item('ctxterm', '&gt;_', 'Discuss in a terminal…', k)];
+    if (!pr) {
+      const at = { workspace: ws, id };
+      if (q && (q.awaitingAgent || state.logs.has(key))) {
+        rows.push(item('log', '📜', state.logs.has(key) ? 'Hide the session log' : 'Session log'));
+      }
+      rows.push(link(docketUrl(at), '🗂', 'Docket', true));
+      rows.push(link(graphUrl(at), '🕸', 'Graph', true));
+      rows.push(link(`/console?ws=${encodeURIComponent(ws)}&seed=${encodeURIComponent(id)}`, '🧾', 'Work out the next beads from this'));
+    }
+    return `<div class="menu" role="menu">${rows.join('')}</div>`;
+  }
+
+  /**
+   * The ⋮ itself, and its menu while it is the open one. `corner` is a shut card's: small,
+   * borderless, in the top right where a list row's overflow button goes, so it adds no
+   * row to a card in a list of a hundred (bc-9z15f). Open, it sits beside ← Back.
+   */
+  function kebabHtml(key, corner = false) {
+    const on = state.menu === key;
+    return `<div class="menu-wrap${corner ? ' card-corner' : ''}">
+      <button class="kebab${corner ? ' small' : ''}${on ? ' on' : ''}" data-act="menu" data-key="${esc(key)}"
+        aria-haspopup="true" aria-expanded="${on}" aria-label="More actions">⋮</button>
+      ${on ? menuHtml(key) : ''}
     </div>`;
   }
 
@@ -2250,9 +2282,8 @@
       ${row('running', 'Running', `<span class="work-health-line">${esc(line)}</span>`, '<a class="work-now-go" href="#advocates">Sessions ›</a>')}
       <nav class="work-doors" aria-label="More on Work">
         <a class="work-health-go" href="#efforts" title="Every effort, started or not, with its progress and timeline">All efforts</a>
-        <a class="work-health-go" href="#advocates" title="The advocates running sessions, their queues and the plumbing">Advocates</a>
+        <a class="work-health-go" href="#advocates?tab=prs&amp;sub=queue" title="The pull requests in the order the merge queue will try them">Merge queue</a>
         <a class="work-health-go" href="#releases" title="What has merged and where it has shipped">Releases</a>
-        <a class="work-health-go" href="#advocates?tab=mirror" title="Follow what your phone has open, on a bigger screen">Mirror</a>
       </nav>
     </div>`;
   }
@@ -2382,6 +2413,7 @@
     if (state.open.has(row.key)) return prFullHtml(row, p, card);
     return `<article class="card pr-card" id="card-${cardId(row.key)}" data-key="${esc(row.key)}"
       data-stage="${esc(p.stage)}">
+      ${kebabHtml(row.key, true)}
       <button class="work-row pr-row" type="button" data-act="pr-open" data-key="${esc(row.key)}"
         aria-expanded="false">
         ${card.bodyHtml(p, { repo: true })}
@@ -2418,7 +2450,10 @@
     return `<article class="card pr-card open" id="card-${cardId(row.key)}" data-key="${esc(row.key)}"
       data-stage="${esc(p.stage)}">
       <div class="card-top">
-        <button class="collapse back" data-act="collapse" data-key="${esc(row.key)}" aria-label="Back to the list">← Back</button>
+        <div class="card-nav">
+          <button class="collapse back" data-act="collapse" data-key="${esc(row.key)}" aria-label="Back to the list">← Back</button>
+          ${kebabHtml(row.key)}
+        </div>
       </div>
       <div class="card-head">
         <div class="work-row pr-row">${card.bodyHtml(p, { titleHref: p.url, repo: true })}</div>
@@ -3269,8 +3304,10 @@
     // *and* no mic it has nothing in it, and used to be hidden for exactly that
     // reason.
     const mic = window.beadcause?.dictation?.buttonHtml({ label: 'Dictate this answer' }) || '';
+    // No "Comment only → Answerer replies" line any more: the strip is the mic and the
+    // ⋯ at the end of the button row, and who replies is the emoji on the ⋯ and its
+    // label. paintAgents still rewrites a `.reply-who` if one is ever drawn.
     return `<div class="reply-bar"${state.agents.length || mic ? '' : ' hidden'}>
-      <span class="reply-who">${replyLineHtml(chosen)}</span>
       ${mic}
       <div class="agent-wrap"${state.agents.length ? '' : ' hidden'}>
         <button class="agent-dots${chosen?.armed ? ' armed' : ''}${on ? ' on' : ''}" data-act="agent-menu"
@@ -3327,6 +3364,43 @@
       // server falls back to the default agent exactly as it did before this existed.
       state.agents = [];
     }
+  }
+
+  /**
+   * The open card's two slides, and what puts them away.
+   *
+   * An open question card is one scroller (see `.card.open` in style.css) with a bar
+   * pinned to each end: the top one is Back, ⋮ and the pills; the bottom one, the dock,
+   * is the options and the answer box. Pinned, they took most of a phone between them
+   * and left the details a slot to read through. So reading puts them away: a swipe
+   * down the card slides both off, reaching the top brings the top one back, reaching
+   * the end brings the dock back, and a handle at each edge brings either back by hand.
+   *
+   * Per card key, and outside the DOM, because the poll rebuilds the card every 25
+   * seconds and a slide that came back on every rebuild would be no slide at all.
+   */
+  const slides = new Map(); // key -> { top: away?, dock: away? }
+  const slideOf = (key) => slides.get(key) || { top: false, dock: false };
+  const slideClasses = (key) => {
+    const s = slideOf(key);
+    return `${s.top ? ' top-away' : ''}${s.dock ? ' dock-away' : ''}`;
+  };
+  // Each handle hangs off the outer edge of its own bar, so it rides the bar off screen
+  // and is left showing at the screen's edge — a drawer's tab — when the bar is away.
+  const slideHandleHtml = (key, part) =>
+    part === 'top'
+      ? `<button type="button" class="slide-handle top" data-act="slide" data-slide="top" data-key="${esc(
+          key
+        )}" aria-label="Show the top bar">▾</button>`
+      : `<button type="button" class="slide-handle dock" data-act="slide" data-slide="dock" data-key="${esc(
+          key
+        )}" aria-label="Show the options and the answer box">✎ Answer</button>`;
+  function setSlide(card, part, away) {
+    const key = card?.dataset.key;
+    if (!key) return;
+    const s = { ...slideOf(key), [part]: away };
+    slides.set(key, s);
+    card.classList.toggle(part === 'top' ? 'top-away' : 'dock-away', away);
   }
 
   function cardHtml(q) {
@@ -3412,6 +3486,24 @@
 
     const brief = open ? briefHtml(q) : '';
     const draft = getDraft(q.key);
+    // Open, the whole row of pills — the labels and the owner live here and only here
+    // (bc-yjekg.4), and since the open card was given slides, in the top bar beside
+    // Back rather than in the head under it. Shut, a card is a row in a list of a
+    // hundred, so it leads with the question and says where it is from in one muted
+    // line under it (`.meta-line`); everything only *about* the bead waits for the tap.
+    const meta = open
+      ? `<div class="meta">
+          <span class="pill">${esc(q.workspace)}</span>
+          <span class="pill id">${esc(q.id)}</span>
+          ${q.priority != null ? `<span class="pill p${q.priority}">P${q.priority}</span>` : ''}
+          ${q.dependentCount ? `<span class="pill">blocks ${q.dependentCount}</span>` : ''}
+          ${modelChipHtml(q)}
+          ${approvalChipHtml(q)}
+          ${addresseeHtml(q)}
+          <time>${esc(relTime(q.createdAt))}</time>
+        </div>`
+      : '';
+    const optionsBlock = options ? `<div class="options">${options}${discuss}</div>` : '';
 
     // `open` takes the card full screen — see .card.open in style.css. A question is
     // read one at a time, and on a phone expanding inline meant the brief, the thread
@@ -3446,37 +3538,15 @@
     // the anchor's chain-narrowing between this title and the one at the card's foot.
     return `<article class="card${open ? ' open' : ''}${draft ? ' has-draft' : ''}${
       q.failed ? ' has-failed' : ''
-    }${q.awaitingAgent ? ' replied' : ''}${openingCardClass(
+    }${q.awaitingAgent ? ' replied' : ''}${open ? slideClasses(q.key) : ''}${openingCardClass(
       q
     )}" id="card-${cardId(q.key)}" data-key="${esc(
       q.key
     )}"${shutCardAct(open)}>
-      ${cardTopHtml(q)}
+      ${cardTopHtml(q, meta)}
+      ${open ? '' : kebabHtml(q.key, true)}
       <div class="card-head">
-        ${
-          // Open, the whole row of pills — the labels and the owner live here and only
-          // here (bc-yjekg.4). Shut, a card is a row in a list of a hundred, and the
-          // pills were most of its height: two wrapped rows of them above the question
-          // on a phone, before you could read what was being asked. So a shut card
-          // leads with the question and says where it is from in one muted line under
-          // it (`.meta-line`, below), and everything that is only *about* the bead —
-          // the model chip, who it is for, the arrived-quietly postmark — waits for
-          // the tap that opens it.
-          open
-            ? `<div class="meta">
-          <span class="pill">${esc(q.workspace)}</span>
-          <span class="pill id">${esc(q.id)}</span>
-          ${q.priority != null ? `<span class="pill p${q.priority}">P${q.priority}</span>` : ''}
-          ${q.dependentCount ? `<span class="pill">blocks ${q.dependentCount}</span>` : ''}
-          ${modelChipHtml(q)}
-          ${approvalChipHtml(q)}
-          ${addresseeHtml(q)}
-          <time>${esc(relTime(q.createdAt))}</time>
-        </div>
-        ${addressPanelHtml(q)}
-        ${arrivedQuietHtml(q)}`
-            : ''
-        }
+        ${open ? `${addressPanelHtml(q)}${arrivedQuietHtml(q)}` : ''}
         ${activityHtml(q)}
         <button type="button" class="q"${shutCardAct(open)}${
           open ? ' tabindex="-1"' : ''
@@ -3488,29 +3558,18 @@
       ${answeredBeforeHtml(q)}
       ${proposalHtml(q)}
       ${deliveryHtml(q)}
-      ${options ? `<div class="options">${options}${discuss}</div>` : ''}
+      ${open ? '' : optionsBlock}
       ${
-        // The foot is down to one thing, and it is a body of content rather than a
-        // control: the details toggle is in the top bar and the log is the only
-        // button left that opens a second pane on the card. Drawn only while an
-        // agent has it, or for as long as its pane is open — the reply can land
-        // while you are still reading the log, and a pane whose button has gone
-        // with the flag that drew it is one you can no longer close.
-        q.awaitingAgent || state.logs.has(q.key)
-          ? `<div class="actions">
-        <button class="linkish log-btn" data-act="log" data-key="${esc(q.key)}">${
-          state.logs.has(q.key) ? 'Hide session log' : 'Session log'
-        }</button>
-      </div>`
-          : ''
-      }
-      ${
+        // The session log is a pane, not a button: the button that opens and shuts it
+        // is in the ⋮ (bc-9z15f), offered while an agent has the card or while the pane
+        // is open — so a reply landing as you read never takes the way to close it.
+
         state.logs.has(q.key)
           ? `<pre class="agent-log" data-log="${esc(q.key)}">${esc(state.logText.get(q.key) || 'opening the log…')}</pre>`
           : ''
       }
       <div class="brief"${open ? '' : ' hidden'}>${brief}</div>
-      ${open ? freeformHtml(q) : ''}
+      ${open ? `<div class="dock">${slideHandleHtml(q.key, 'dock')}${optionsBlock}${freeformHtml(q)}</div>` : ''}
     </article>`;
   }
 
@@ -3576,7 +3635,6 @@
       ? 'Answer &amp; keep open'
       : esc(answerLabel(picked, q));
     return `<div class="freeform${declining ? ' declining' : ''}">
-      ${replyBarHtml(q.key)}
       ${failedNoteHtml(q)}
       ${gateNoteHtml(q)}
       ${gated ? gateWhyHtml(q, gated) : ''}
@@ -3594,6 +3652,7 @@
         <button class="${commentOnly ? 'primary' : 'secondary'}" data-act="note" data-key="${esc(q.key)}">${
       commentOnly ? 'Comment' : 'Comment only'
     }</button>
+        ${replyBarHtml(q.key)}
       </div>
       ${declining ? '' : dismissHtml(q)}
     </div>`;
@@ -4205,6 +4264,7 @@
       q
     )}" id="card-${cardId(q.key)}" data-key="${esc(q.key)}"${shutCardAct(open)}>
       ${cardTopHtml(q)}
+      ${open ? '' : kebabHtml(q.key, true)}
       <div class="card-head">
         <div class="meta">
           <span class="pill">${esc(q.workspace)}</span>
@@ -4224,10 +4284,6 @@
             ? `<p class="subtitle">${[q.type, q.actor].filter(Boolean).map(esc).join(' · ')}</p>`
             : ''
         }
-      </div>
-      <div class="actions">
-        <a class="linkish" href="${esc(docketUrl(q))}" target="_blank" rel="noopener noreferrer">Docket →</a>
-        <a class="linkish" href="${esc(graphUrl(q))}" target="_blank" rel="noopener noreferrer">Graph →</a>
       </div>
       <div class="brief"${open ? '' : ' hidden'}>${open ? agentBriefHtml(q) : ''}</div>
     </article>`;
@@ -5192,6 +5248,7 @@
     const asks = Array.isArray(b.questions) ? b.questions.length : 0;
     const data = `data-key="${esc(q.key)}" data-ws="${esc(b.workspace)}" data-id="${esc(b.id)}"`;
     return `<article class="card plan-card verdict-card held-card" id="card-${cardId(q.key)}" data-key="${esc(q.key)}">
+      ${kebabHtml(q.key, true)}
       <div class="card-head">
         <p class="subtitle">🗳 Held for your endorsement · ${esc(b.workspace)} · ${esc(b.id)}</p>
         <p class="q">${esc(q.title)}</p>
@@ -5277,6 +5334,7 @@
       p.revision
     )}"`;
     return `<article class="card plan-card verdict-card" id="card-${cardId(q.key)}" data-key="${esc(q.key)}">
+      ${kebabHtml(q.key, true)}
       <div class="card-head">
         <p class="subtitle">📋 Plan waiting for you · ${esc(p.workspace)} · ${esc(p.epic)}</p>
         <p class="q">${esc(q.title)}</p>
@@ -8119,7 +8177,7 @@
   /**
    * The epic is finished, and the close offered rather than left for you to notice.
    *
-   * `advocacy.finished` is lib/finishedepic.js's own fingerprint — either of them, since
+   * `advocacy.finished` is lib/finishedeffort.js's own fingerprint — either of them, since
    * bc-jvt0.5 gave that sweep a second question — so it has already asked, on the bead,
    * with a `decision` block and the `human` label. So the
    * only thing owed here is the way *in* to the card it wrote, and that is `p0-answer`:
@@ -8183,7 +8241,7 @@
    *     up right now if something is holding it. **Not a button offering to make a second
    *     one**: the launch would be refused by `/api/bead/advocate`'s own rule, and an offer
    *     whose only outcome is a 409 is worse than no offer at all.
-   *   - **Done** — lib/finishedepic.js has already asked whether this epic is finished, by
+   *   - **Done** — lib/finishedeffort.js has already asked whether this epic is finished, by
    *     either of its two questions: every child closed, or (bc-jvt0.5) worked as one job
    *     with that work in `main`. The close is offered here rather than left to be noticed
    *     in the inbox, and the launch is not: there is nothing left under this epic for an
@@ -9219,9 +9277,9 @@
     // "what the board would be" — `loadBoard` still sweeps for it under a kind pill,
     // because the counts on the pill row and in the monitor are about what you are
     // answerable for and not about which view happens to be up.
-    // Work (bc-qzng7.3): the health line over the board, a Stage narrowing that swaps
-    // the board for the pull requests at one stage, and the chats under the board. All
-    // three are Work's alone; the board is still drawn by `p0SectionHtml`.
+    // Work (bc-qzng7.3): the health line over the board, and a Stage narrowing that swaps
+    // the board for the pull requests at one stage. Both are Work's alone; the board is
+    // still drawn by `p0SectionHtml`.
     const stage = boardOnly ? window.beadcause?.inboxFilter?.stage?.() || '' : '';
     const stageOf = window.beadcause?.inboxFilter?.stageOf;
     if (boardOnly) {
@@ -9255,21 +9313,9 @@
           }</div>`,
         });
       }
-    } else if (boardOnly) {
-      const chats = forPills
-        .filter((q) => q.session)
-        .sort((a, b) => String(b.session.updatedAt).localeCompare(String(a.session.updatedAt)));
-      // Drawn with none too: the view bar's 💬 Chat scrolls to this heading, and with no
-      // heading to land on the tap did nothing at all (bc-j0lki).
-      chunks.push({
-        key: '@work-chats',
-        html: `<h2 class="p0-kind work-chats">Chats <span class="p0-kind-n">${chats.length}</span></h2>`,
-      });
-      for (const q of chats) chunks.push({ key: q.key, html: chatRowHtml(q) });
-      if (!chats.length) {
-        chunks.push({ key: '@work-chats-none', html: '<div class="empty">No chats yet — ＋ New starts one.</div>' });
-      }
     }
+    // The chats were drawn under the board here from bc-qzng7.3; they are the Chats pill's
+    // own list again since bc-vdfan (the `@chat` section, under `?kind=session`).
     const missed = troubleHtml();
     if (missed) chunks.push({ key: '@trouble', html: missed });
     // Directly beneath it, in the same place and for the same reason. Second of the two
@@ -9461,6 +9507,8 @@
     // because a phone had tapped Chats would be reporting the phone, not the tracker.
     const listBeads = visible.filter((q) => !q.pr && !q.session && !q.jira).length;
     publishView(listBeads + (beadPicked() ? 0 : p0AsksN(p0Cards())));
+    // The top few shut cards, fetched ahead so the next tap opens without a round trip.
+    scheduleWarm();
   }
 
   /**
@@ -10373,7 +10421,8 @@
   }
 
   /**
-   * Pull the full record (comments included) the first time a card is opened.
+   * A card's full record (comments included), written into the list's own row object.
+   * bc-qu3rb.
    *
    * Two endpoints, because the two kinds of bead are not the same thing.
    * `/api/question` parses the decision block and is only meaningful for a `human`
@@ -10381,35 +10430,92 @@
    * same endpoint the graph's detail sheet uses. Fields are copied across by name
    * rather than with a bare Object.assign, so the list's own `agent` flag and the
    * slimmed-down shape it was built from survive the merge.
+   *
+   * **One fetch per card in the air, shared.** The tap, the press that comes just
+   * before it (`pointerdown`), the hover and the background warm-up all ask through
+   * here, so a tap that lands while its card's prefetch is still in flight waits for
+   * that one rather than starting a second `bd` round trip behind it. A cold
+   * `/api/question` is two `bd` spawns and took 1.5–3.6s on the daemon on 2026-12-22;
+   * the press-to-click gap alone is a tenth of that, and the warm-up is all of it.
+   * `fresh` (a forced refresh) skips the shared one, because it is asking for state
+   * newer than whatever is already on its way.
+   *
+   * Rejects when the fetch fails; the caller decides what a failure leaves behind.
+   */
+  const detailFetches = new Map();
+  function fetchDetail(key, q, { fresh = false } = {}) {
+    if (!fresh && detailFetches.has(key)) return detailFetches.get(key);
+    const ws = encodeURIComponent(q.workspace);
+    const id = encodeURIComponent(q.id);
+    const p = (
+      q.agent
+        ? api(`/api/bead?workspace=${ws}&id=${id}`).then((full) => {
+            q.description = full.description || '';
+            q.notes = full.notes || '';
+            q.comments = full.comments || [];
+            q.files = full.files || [];
+          })
+        : api(`/api/question?workspace=${ws}&id=${id}`).then((full) => {
+            Object.assign(q, full);
+          })
+    ).then(() => {
+      q.detailAt = Date.now();
+    });
+    if (fresh) return p;
+    detailFetches.set(key, p);
+    p.catch(() => {}).finally(() => {
+      if (detailFetches.get(key) === p) detailFetches.delete(key);
+    });
+    return p;
+  }
+
+  /** Has this row's full record been fetched? `undefined` means never; `''` means empty. */
+  const hasDetail = (q) => (q.agent ? q.description !== undefined : Boolean(q.comments));
+
+  /**
+   * Which `expand()` is the latest *opening* one. bc-qu3rb.
+   *
+   * The fix for the card you already left showing up before the one you tapped: tap A,
+   * its fetch is slow, tap B — B's open is instant or its own fetch is quicker, and then
+   * A's fetch lands and used to open A over it. Now A's landing sees a newer opening
+   * started after it and only keeps the data. Refreshes of a card that is already open
+   * are not counted, so a poll's refresh in the air cannot cancel a tap.
+   */
+  let openingSeq = 0;
+
+  /** Older than this, a card opened from fetched-ahead data refreshes itself behind it. */
+  const DETAIL_STALE_MS = 30_000;
+
+  /**
+   * Pull the full record (comments included) the first time a card is opened, and open
+   * it — unless a later tap has opened something else in the meantime.
    */
   async function expand(key, force = false) {
+    // A card opens with both of its bars out, whatever it was left with last time.
+    if (!state.open.has(key)) slides.delete(key);
     const q = byKey(key);
     if (!q) return;
     // Opening, as opposed to refreshing one that is already up. Only the first of
     // those gets to move the reader — see jumpToMine.
     const opening = !state.open.has(key);
-    const ws = encodeURIComponent(q.workspace);
-    const id = encodeURIComponent(q.id);
-    if (q.agent) {
-      // `undefined` means never fetched; `''` means fetched and genuinely empty.
-      if (force || q.description === undefined) {
-        try {
-          const full = await api(`/api/bead?workspace=${ws}&id=${id}`);
-          q.description = full.description || '';
-          q.notes = full.notes || '';
-          q.comments = full.comments || [];
-          q.files = full.files || [];
-        } catch {
-          q.description = q.description || '';
-          q.comments = q.comments || [];
-        }
-      }
-    } else if (force || !q.comments) {
+    const seq = opening ? ++openingSeq : openingSeq;
+    // Fetched ahead (press, hover, warm-up) but long enough ago that the thread may
+    // have moved: open on what is there now and refresh it behind the open.
+    const stale = !force && hasDetail(q) && Date.now() - (q.detailAt || 0) > DETAIL_STALE_MS;
+    if (force || !hasDetail(q)) {
       try {
-        Object.assign(q, await api(`/api/question?workspace=${ws}&id=${id}`));
+        await fetchDetail(key, q, { fresh: force });
       } catch {
+        if (q.agent) q.description = q.description || '';
         q.comments = q.comments || [];
       }
+    }
+    // Overtaken. An opening tap whose fetch landed after a newer tap, or a refresh of a
+    // card you have since closed: the data is kept on the row, and nothing moves.
+    if (opening ? seq !== openingSeq : !state.open.has(key)) {
+      if (state.opening === key) state.opening = null;
+      paintOpening();
+      return;
     }
     // The pending mark's life ends here rather than back at the tap, and this line is
     // what makes a cached card open without a flash of it: on the path above where
@@ -10435,6 +10541,115 @@
     // after the card it belongs to opened. Calling it unconditionally rather than only on
     // that path costs one query with nothing to find on every other one.
     paintOpening();
+    // Opened instantly on data fetched ahead a while ago: bring the thread up to date
+    // behind it. A plain `render()`, so it waits rather than land under a half-typed
+    // answer, and only while this card is still the one open.
+    if (stale) {
+      fetchDetail(key, q, { fresh: true })
+        .then(() => {
+          if (state.open.has(key)) render();
+        })
+        .catch(() => {});
+    }
+  }
+
+  /**
+   * Fetch a card's full record ahead of the tap, so opening it is instant. bc-qu3rb.
+   *
+   * Through `fetchDetail`, so a tap during the fetch shares it. A poll merges into the
+   * row object rather than replacing it (`adopt`), so the fetched half survives the
+   * next refresh. A failure forgets the attempt, leaving `expand()` to try again on the
+   * tap. `state.p0prefetch` remembers what has been tried, so the warm-up and repeated
+   * presses never ask twice for the same card.
+   */
+  function prefetchCard(key) {
+    const q = byKey(key);
+    if (!q || hasDetail(q) || state.inFlight.has(key) || state.p0prefetch.has(key)) return null;
+    state.p0prefetch.add(key);
+    return fetchDetail(key, q).catch(() => {
+      state.p0prefetch.delete(key);
+    });
+  }
+
+  /**
+   * The cards a press or a hover could be about to open: a shut card, an effort tree's
+   * "asks you" row, and a sweep row's title. Each carries the bead key in `data-key`.
+   */
+  // The shut card's selector is built from `shutCardAct` rather than typed: edit mode
+  // finds a control by grepping this file for its `data-act`, so it is written once.
+  const SHUT_CARD = `.card[${shutCardAct(false).trim()}]`;
+  const OPENS_A_CARD = `${SHUT_CARD}, [data-act=p0-answer], [data-act=sw-open]`;
+
+  /**
+   * Start the fetch on the press, not the click. bc-qu3rb.
+   *
+   * A click fires on release, so on a phone the press is a tap's first 100–300ms that
+   * the fetch can already be using. Ignored on anything that is not a card opener, or
+   * when the press is on a control drawn on the card (`cardBodyOpens`).
+   */
+  listEl.addEventListener(
+    'pointerdown',
+    (ev) => {
+      const el = ev.target.closest?.(OPENS_A_CARD);
+      if (!el || !listEl.contains(el)) return;
+      if (el.classList.contains('card') && !cardBodyOpens(ev, el)) return;
+      prefetchCard(el.dataset.key);
+    },
+    { capture: true, passive: true }
+  );
+
+  /**
+   * With a mouse, a pointer resting on a card for a moment is the press before the
+   * press. The pause keeps a pointer sweeping down the list from fetching every row.
+   */
+  let hoverTimer = 0;
+  listEl.addEventListener('pointerover', (ev) => {
+    if (ev.pointerType !== 'mouse') return;
+    const el = ev.target.closest?.(OPENS_A_CARD);
+    clearTimeout(hoverTimer);
+    if (!el || !listEl.contains(el)) return;
+    hoverTimer = setTimeout(() => prefetchCard(el.dataset.key), 150);
+  });
+
+  /**
+   * Fetch the first few shut question cards ahead, one at a time. bc-qu3rb.
+   *
+   * The cards at the top of the list are the ones most likely to be tapped next, and a
+   * card whose record is already in hand opens without a round trip at all. Kept small
+   * and serial on purpose: the daemon's own bottleneck is starting `bd` processes, and a
+   * page that fetched every row on load would be adding to the very stall it is hiding.
+   * Agent cards are left to the press, because nobody works down them in order.
+   * Scheduled a couple of seconds after a render so the poll's own work goes first.
+   */
+  const WARM_CARDS = 3;
+  let warmTimer = 0;
+  let warming = false;
+  function scheduleWarm() {
+    clearTimeout(warmTimer);
+    warmTimer = setTimeout(warmCards, 2000);
+  }
+  async function warmCards() {
+    if (warming || document.hidden) return;
+    warming = true;
+    try {
+      const keys = [...listEl.querySelectorAll(SHUT_CARD)]
+        .slice(0, WARM_CARDS * 2)
+        .map((el) => el.dataset.key)
+        .filter((k) => {
+          const q = byKey(k);
+          return q && !q.agent;
+        });
+      let n = 0;
+      for (const k of keys) {
+        if (n >= WARM_CARDS) break;
+        const p = prefetchCard(k);
+        if (!p) continue;
+        n += 1;
+        await p;
+      }
+    } finally {
+      warming = false;
+    }
   }
 
   /**
@@ -10468,25 +10683,12 @@
   }
 
   /**
-   * Fetch a question card's full record ahead of the tap, so opening it is instant.
-   *
-   * The same `/api/question` `expand()` makes, written into the same object — `expand`
-   * skips its own fetch once `q.comments` is there, and a poll merges into the object
-   * rather than replacing it (`adopt`), so the fetched half survives the next refresh.
-   * A failure forgets the attempt, leaving `expand()` to try again on the tap.
+   * Fetch an effort's question card ahead of the tap (bc-s31p5) — `prefetchCard`, kept
+   * to question cards because the effort chain only ever opens those.
    */
-  async function p0Prefetch(key) {
-    const q = byKey(key);
-    if (!q || q.agent || q.comments || state.p0prefetch.has(key)) return;
-    state.p0prefetch.add(key);
-    try {
-      const full = await api(
-        `/api/question?workspace=${encodeURIComponent(q.workspace)}&id=${encodeURIComponent(q.id)}`
-      );
-      if (!q.comments) Object.assign(q, full);
-    } catch {
-      state.p0prefetch.delete(key);
-    }
+  function p0Prefetch(key) {
+    if (byKey(key)?.agent) return;
+    prefetchCard(key);
   }
 
   /**
@@ -10697,7 +10899,7 @@
    * selected; `getSelection` is optional-chained because a fake DOM in a test has no
    * reason to implement it.
    */
-  const CARD_BODY_KEEPS_TAP = 'a[href], button, input, textarea, select, label, summary, pre, [contenteditable]';
+  const CARD_BODY_KEEPS_TAP = 'a[href], button, input, textarea, select, label, summary, pre, [contenteditable], .menu';
 
   function cardBodyOpens(ev, card) {
     const inner = ev.target.closest?.(CARD_BODY_KEEPS_TAP);
@@ -10705,6 +10907,43 @@
     if (String(window.getSelection?.() ?? '').trim()) return false;
     return true;
   }
+
+  /**
+   * Reading an open card slides its bars away; reaching an end brings that end's back.
+   *
+   * Only a scroll the reader made counts. The card is rebuilt and its place put back
+   * on every poll (capturePlace / settlePlace), and those scrolls must not fold the
+   * bars away under someone who is not touching the screen — so a scroll only hides
+   * within a moment of a finger, a wheel or a key. Reaching an end shows that end's bar
+   * whoever scrolled there. Nothing hides while the dock holds the focus (you are
+   * typing in it) or while a menu or the roster is open off one of them.
+   */
+  let slideInputAt = 0;
+  for (const ev of ['touchmove', 'wheel', 'keydown']) {
+    addEventListener(ev, () => (slideInputAt = Date.now()), { passive: true, capture: true });
+  }
+  const slideTops = new WeakMap();
+  listEl.addEventListener(
+    'scroll',
+    (ev) => {
+      const card = ev.target;
+      if (!(card instanceof Element) || !card.matches('.card.open') || !card.querySelector(':scope > .dock')) return;
+      const y = card.scrollTop;
+      const was = slideTops.has(card) ? slideTops.get(card) : y;
+      slideTops.set(card, y);
+      const s = slideOf(card.dataset.key);
+      if (y <= 4) {
+        if (s.top) setSlide(card, 'top', false);
+      } else if (y + card.clientHeight >= card.scrollHeight - 4) {
+        if (s.dock) setSlide(card, 'dock', false);
+      } else if (y - was > 4 && Date.now() - slideInputAt < 400) {
+        if (card.querySelector('.dock:focus-within, .agent-panel:not([hidden]), .card-top .menu')) return;
+        if (!s.top) setSlide(card, 'top', true);
+        if (!s.dock) setSlide(card, 'dock', true);
+      }
+    },
+    { capture: true, passive: true }
+  );
 
   listEl.addEventListener('click', async (ev) => {
     const btn = ev.target.closest('[data-act]');
@@ -10714,6 +10953,12 @@
     if (btn.classList.contains('card') && !cardBodyOpens(ev, btn)) return;
     const key = btn.dataset.key;
     const act = btn.dataset.act;
+
+    // A handle at the edge of an open card bringing its top bar or its dock back.
+    if (act === 'slide') {
+      setSlide(btn.closest('.card'), btn.dataset.slide, false);
+      return;
+    }
 
     // The inbox sweep's controls (bc-ip8t0.8), all `sw-` and all handled in `sweepTap`.
     if (act?.startsWith('sw-')) {
@@ -10992,7 +11237,7 @@
      * a `bd show` and is what the plan is read out of (`/api/bead` carries the thread); its
      * archive is one `git log`; and each child's archive is one more. The children are
      * asked for one level only, which is what "per child" means and is the same question
-     * lib/finishedepic.js asks — a whole subtree would be a `git log` per descendant on one
+     * lib/finishedeffort.js asks — a whole subtree would be a `git log` per descendant on one
      * tap, which is the cost `/api/session-archive` is a separate route to avoid paying by
      * accident. `loadBeadArchive` keeps what it fetched, so a second open of the same
      * advocate pays none of it again.
@@ -12265,43 +12510,22 @@
       return;
     }
 
-    // Opens iTerm2 on the Mac with `claude` already reading this bead. Writes
-    // nothing here, so — unlike answering — it deliberately never calls render():
-    // the card stays exactly as it is, half-typed answer and all.
-    if (act === 'discuss') {
-      const q = byKey(key);
-      if (!q) return;
-      const label = btn.innerHTML;
-      btn.disabled = true;
-      btn.textContent = 'Opening a session…';
+    // The ⋮'s terminal (bc-9z15f): the floating >_'s sheet, told which card. It writes
+    // nothing here, so — unlike answering — it never calls render(): the card stays
+    // exactly as it is, half-typed answer and all.
+    if (act === 'ctxterm') {
+      closeMenu();
+      // Inside a drawer's frame ctxterm.js stands down; the page around it has the sheet.
+      let sheet = window.beadcause?.ctxterm;
       try {
-        const res = await api('/api/session', {
-          method: 'POST',
-          body: JSON.stringify({ workspace: q.workspace, id: q.id }),
-        });
-        // `endorsed` is the server saying this bead was being held back from every
-        // agent until this tap (lib/endorse.js). Worth a word: it is a decision you
-        // just made, and nothing else on this card says you made it.
-        // `repo` is the checkout the bead named, where its workspace holds several
-        // (lib/repos.js). It is usually the same word as the directory's basename and
-        // saying it outright is still worth the characters: the basename is where the
-        // window happens to be, the repo is the thing the bead said it was about.
-        toast(
-          `${res.endorsed ? 'Endorsed it — session' : 'Session'} open in ${
-            res.repo?.name || res.dir.split('/').pop()
-          } — go to your Mac`
-        );
-      } catch (err) {
-        toast(err.message, true);
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = label;
-        closeMenu();
-      }
+        sheet = sheet || window.top?.beadcause?.ctxterm;
+      } catch {}
+      if (!sheet?.openKey?.(key)) toast('The terminal sheet is not loaded on this page', 'refused');
       return;
     }
 
     if (act === 'log') {
+      closeMenu();
       if (state.logs.has(key)) {
         state.logs.delete(key);
         state.logText.delete(key);

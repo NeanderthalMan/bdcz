@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   MARKER_RE,
@@ -180,6 +180,53 @@ check('a syntax error with no markers is reported as one', () => {
   assert.equal(found[0].kind, 'syntax');
   assert.match(found[0].error, /SyntaxError/);
   git(['reset', '-q', '--hard', 'HEAD~1']);
+});
+
+check('a renamed file is scanned under its new path, and git prints no fatal line (bc-xl7n.355)', () => {
+  const body = Array.from({ length: 30 }, (_, i) => `line ${i}\n`).join('');
+  write('posted/note.md', body);
+  git(['add', '-A']);
+  git(['commit', '-qm', 'add posted/note.md']);
+  git(['branch', '-f', 'prerename']);
+  fs.mkdirSync(path.join(repo, 'queue'), { recursive: true });
+  git(['mv', 'posted/note.md', 'queue/note.md']);
+  write('queue/note.md', `${body}<<<<<<< HEAD\nx\n>>>>>>> other\n`);
+  git(['add', '-A']);
+  git(['commit', '-qm', 'rename it']);
+  try {
+  // git calls this `{posted => queue}/note.md` under --numstat with rename detection.
+  assert.match(git(['diff', '--numstat', 'prerename...HEAD']), /\{posted => queue\}/, 'premise: git shows rename notation');
+
+  // Run in a child so anything written to inherited stderr is captured.
+  const script =
+    `import { inspectBranch } from ${JSON.stringify(path.join(ROOT, 'lib', 'conflicted.js'))};` +
+    `console.log(JSON.stringify(inspectBranch(${JSON.stringify(repo)}, { base: 'prerename' })));`;
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stderr, '', 'no fatal: line on stderr');
+  const found = JSON.parse(res.stdout);
+  assert.equal(found.length, 1, res.stdout);
+  assert.equal(found[0].file, 'queue/note.md');
+  } finally {
+    git(['reset', '-q', '--hard', 'HEAD~1']);
+  }
+});
+
+check('a conflict marker in a file with a non-ASCII name is reported (bc-xl7n.357)', () => {
+  const name = 'docs/café \\"q\\".md';
+  write(name, 'ok\n<<<<<<< HEAD\nx\n>>>>>>> other\n');
+  git(['add', '-A']);
+  git(['commit', '-qm', 'non-ascii name']);
+  try {
+    // premise: default core.quotePath C-quotes this path in plain --numstat
+    assert.match(git(['diff', '--numstat', 'HEAD~1...HEAD']), /\\303\\251/, 'premise: git quotes the path');
+    const found = inspectBranch(repo, { base: 'HEAD~1' });
+    assert.equal(found.length, 1, JSON.stringify(found));
+    assert.equal(found[0].file, name);
+    assert.equal(found[0].kind, 'conflict');
+  } finally {
+    git(['reset', '-q', '--hard', 'HEAD~1']);
+  }
 });
 
 check('a conflicted .js is reported once, as a conflict rather than as a parse error', () => {

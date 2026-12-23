@@ -22,7 +22,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   BOOT_SLACK_MS,
+  CLOSED_KEEP_MS,
+  CLOSE_OUT_MS,
   REGISTER_POLL_MS,
+  lastOpenSet,
   beadInName,
   loadRegister,
   namesToRestore,
@@ -78,6 +81,58 @@ test('a session gone while the Mac stayed up was closed on purpose — dropped',
   const next = pollRegister(register, [live(2)], { now: t1 + 60_000, boot: BOOT });
   assert.deepEqual(next.dropped, [id(1)]);
   assert.deepEqual(Object.keys(next.register.sessions), [id(2)]);
+});
+
+test('a closed window is remembered in closed, never in sessions — bdcz-resume', () => {
+  const t1 = BOOT + 60_000;
+  const { register } = pollRegister({ sessions: {} }, [live(1), live(2)], { now: t1, boot: BOOT, workspaceOf: () => 'acme' });
+  const next = pollRegister(register, [live(2)], { now: t1 + 60_000, boot: BOOT });
+  assert.deepEqual(Object.keys(next.register.closed), [id(1)]);
+  assert.equal(next.register.closed[id(1)].closedAt, new Date(t1 + 60_000).toISOString());
+  assert.equal(next.register.closed[id(1)].lastSeen, new Date(t1).toISOString(), 'lastSeen is when it was last alive');
+  // Not in sessions, so registerCohort — the reboot pass — never sees it.
+  assert.deepEqual(registerCohort(next.register, t1 + 3_600_000).map((r) => r.sessionId), [id(2)]);
+});
+
+test('a remembered window that comes back live leaves closed, and an old one ages out', () => {
+  const t1 = BOOT + 60_000;
+  const { register } = pollRegister({ sessions: {} }, [live(1), live(2)], { now: t1, boot: BOOT });
+  const shut = pollRegister(register, [], { now: t1 + 60_000, boot: BOOT }).register;
+  assert.equal(Object.keys(shut.closed).length, 2);
+  const back = pollRegister(shut, [live(1)], { now: t1 + 120_000, boot: BOOT }).register;
+  assert.deepEqual(Object.keys(back.closed), [id(2)], 'resumed — no longer closed');
+  const later = pollRegister(back, [live(1)], { now: t1 + 60_000 + CLOSED_KEEP_MS + 1, boot: BOOT }).register;
+  assert.deepEqual(later.closed, {}, 'past CLOSED_KEEP_MS it is forgotten');
+});
+
+test('a row the reboot pass handled is not remembered as a close', () => {
+  const before = BOOT - 60_000;
+  const { register } = pollRegister({ sessions: {} }, [live(1)], { now: before, boot: BOOT - 3_600_000 });
+  const after = pollRegister(register, [], { now: BOOT + 60_000, boot: BOOT, handledBoot: true });
+  assert.deepEqual(after.register.closed, {});
+});
+
+test('lastOpenSet: a workspace’s windows closed out together, not the one closed at lunch', () => {
+  const at = (ms) => new Date(BOOT + ms).toISOString();
+  const row = (n, lastSeen, workspace = 'acme') => ({
+    sessionId: id(n), cwd: `/r/repo${n}`, name: `t${n}`, kind: 'interactive', workspace,
+    firstSeen: at(0), lastSeen: at(lastSeen), closedAt: at(lastSeen + 60_000),
+  });
+  const register = {
+    sessions: {},
+    closed: {
+      [id(1)]: row(1, 8 * 3_600_000), // the close-out, newest
+      [id(2)]: row(2, 8 * 3_600_000 - 10 * 60_000), // ten minutes earlier — same close-out
+      [id(3)]: row(3, 4 * 3_600_000), // closed at lunch
+      [id(4)]: row(4, 9 * 3_600_000, 'other'), // another workspace
+      [id(5)]: { ...row(5, 8 * 3_600_000), workspace: null }, // an older row, resolved by dir
+    },
+  };
+  const got = lastOpenSet(register, 'acme', { workspaceOf: (cwd) => (cwd === '/r/repo5' ? 'acme' : null) });
+  assert.deepEqual(got.map((r) => r.sessionId).sort(), [id(1), id(2), id(5)].sort());
+  assert.equal(got.at(-1).sessionId, id(2), 'newest first');
+  assert.ok(CLOSE_OUT_MS >= 10 * 60_000);
+  assert.deepEqual(lastOpenSet(register, 'nobody'), []);
 });
 
 test('a session last seen before the boot was taken by the machine — kept for the pass', () => {
@@ -221,7 +276,7 @@ test('the register round-trips, and junk on disk reads as empty rather than as r
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-register-'));
   try {
     const file = path.join(dir, 'sessions.json');
-    assert.deepEqual(loadRegister(file), { polledAt: null, sessions: {} }, 'no file yet');
+    assert.deepEqual(loadRegister(file), { polledAt: null, sessions: {}, closed: {} }, 'no file yet');
     const { register } = pollRegister({ sessions: {} }, [live(1)], { now: BOOT, boot: BOOT, workspaceOf: () => 'sorrel' });
     saveRegister(register, file);
     assert.deepEqual(loadRegister(file), register);
@@ -235,7 +290,7 @@ test('the register round-trips, and junk on disk reads as empty rather than as r
     fs.writeFileSync(file, '{"sessions":{"not-an-id":{"cwd":"/x","lastSeen":"2026-01-01T00:00:00Z"},"' + id(1) + '":{"cwd":"/x"}}}');
     assert.deepEqual(loadRegister(file).sessions, {}, 'a bad id and a row with no lastSeen are both no row');
     fs.writeFileSync(file, 'not json');
-    assert.deepEqual(loadRegister(file), { polledAt: null, sessions: {} });
+    assert.deepEqual(loadRegister(file), { polledAt: null, sessions: {}, closed: {} });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

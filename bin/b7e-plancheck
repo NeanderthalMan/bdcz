@@ -264,7 +264,7 @@ async function report(plan, { log = console.log } = {}) {
         .filter((id) => String(index.beads.get(id)?.status || '').toLowerCase() === 'in_progress')
         .map((id) => ({ id }))
     : [];
-  const disp = queue ? dispatchable(plan, { queue, workers, beads: index.beads }) : null;
+  const disp = queue ? dispatchable(plan, { queue, workers, beads: index.beads, edges: index.edges }) : null;
 
   let notes = [];
   try {

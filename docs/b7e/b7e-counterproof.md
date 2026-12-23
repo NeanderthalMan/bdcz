@@ -11,6 +11,7 @@ actually lost an uncommitted fix that way, redone by hand.
 
 ```
 b7e-counterproof <path>... -- <suite>...   revert <path>s to --at, run each <suite>
+b7e-counterproof <path>:<a>-<b> -- <suite>  revert only the changed blocks touching lines a-b of <path>
 b7e-counterproof --at <ref>                what to revert to (default: merge-base with main)
 b7e-counterproof --dir <root>               "this tree" is <root>, not this repo's own root
 b7e-counterproof --timeout <s>              per-run seconds, overriding lib/gate.js's own default
@@ -48,6 +49,12 @@ against `lib/affected.js`'s `candidateSuites` — `npm test`'s own list *union* 
 `scripts/*-check.mjs`" scope the bead names. An unresolved name refuses the whole call
 before anything is mutated, unless `--keep-going` is given, in which case it is dropped
 and the rest of the named suites still run.
+
+`<path>:<a>-<b>` (or `<path>:<a>`) is for a branch that fixes two things in one file. Lines
+are counted in the file as it is now. A changed block is one hunk of `git diff -U0 <at> --
+<path>`, and every block the range touches is reverted whole, never split; the report
+names the blocks it reverted. A range that touches no change refuses and lists the
+changed lines, and so does a range on a new, deleted or binary file.
 
 The tree-wide lock is `lib/gate.js`'s own `acquireLock` — the same one `b7e-gate` takes,
 on purpose: this does everything a gate run does and then mutates tracked files on top,

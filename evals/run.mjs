@@ -12,6 +12,18 @@
  *     npm run evals -- --tag fast --model haiku
  *     npm run evals -- --only protocol/worktreefirst --arm base=origin/main --arm candidate=.
  *     npm run evals -- --only protocol/claimonfile --arm base=HEAD~1 --arm candidate=HEAD --reps 5
+ *     npm run evals -- --harness freehand --tag fast --only quality/duration --model opus
+ *
+ * ## A second harness: `--harness freehand`
+ *
+ * Runs each subject under Microsoft FreeHand (`freehand -p - --json`, Anthropic provider,
+ * `ANTHROPIC_API_KEY`) instead of `claude -p`: the same eval, seeded repo and grader, a
+ * different program driving the model. FreeHand has no allowlist, no permission gate and no
+ * sandbox, and bills per token — evals/freehand.mjs says how a foundation is translated and
+ * what cannot be. Works with `--arm` when every arm's tree has `--harness`. A tree older than
+ * that always runs `claude`, so its reps are reported as errors, not compared. Each FreeHand
+ * rep is capped at $3 (`BEADCAUSE_EVAL_MAX_COST_USD`, 0 for none). Results belong in
+ * docs/model-floor.md (bc-d5xio).
  *
  * ## Two harness versions, one eval: `--arm`
  *
@@ -78,6 +90,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EvalFailure, spent, resetSpend } from './helpers.mjs';
 import { parseArm, abRun } from './arms.mjs';
+import { HARNESSES, HARNESS_ENV } from './freehand.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -140,7 +153,7 @@ const count = (flag, v) => {
 };
 
 export function parseArgs(argv) {
-  const opts = { tags: null, only: null, model: null, list: false, all: false, arms: [], reps: 3, width: 2, out: null, lessonFor: null };
+  const opts = { tags: null, only: null, model: null, list: false, all: false, arms: [], reps: 3, width: 2, out: null, lessonFor: null, harness: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--list') opts.list = true;
@@ -159,8 +172,13 @@ export function parseArgs(argv) {
     else if (a.startsWith('--out=')) opts.out = a.slice(6);
     else if (a === '--lesson-for') opts.lessonFor = String(argv[++i] || '');
     else if (a.startsWith('--lesson-for=')) opts.lessonFor = a.slice(13);
+    else if (a === '--harness') opts.harness = String(argv[++i] || '');
+    else if (a.startsWith('--harness=')) opts.harness = a.slice(10);
     else if (a === '--help' || a === '-h') opts.help = true;
     else throw new Error(`unknown argument ${a}`);
+  }
+  if (opts.harness !== null && !HARNESSES.includes(opts.harness)) {
+    throw new Error(`--harness wants one of ${HARNESSES.join(', ')}, got ${JSON.stringify(opts.harness)}`);
   }
   if (opts.lessonFor !== null && !opts.lessonFor) throw new Error('--lesson-for wants the id of the bead that made the edit');
   if (opts.lessonFor && !opts.arms.length) throw new Error('--lesson-for leaves an --arm report on a bead, and there is no --arm here');
@@ -227,6 +245,11 @@ async function main() {
     return;
   }
 
+  // Through the environment rather than an argument, so the per-rep children evals/arms.mjs
+  // spawns (with process.env) run under the same harness as the parent.
+  if (opts.harness) process.env[HARNESS_ENV] = opts.harness;
+  const harness = process.env[HARNESS_ENV] || 'claude';
+
   const running = select(loaded, opts);
   if (!running.length) {
     console.log(`evals: nothing matched --tag ${opts.tags.join(',')}${opts.only ? ` --only ${opts.only}` : ''}`);
@@ -245,7 +268,7 @@ async function main() {
     }
   }
 
-  console.log(`evals — ${opts.tags.join(', ')}${opts.model ? ` on ${opts.model}` : ''}\n`);
+  console.log(`evals — ${opts.tags.join(', ')}${opts.model ? ` on ${opts.model}` : ''}${harness !== 'claude' ? ` under ${harness}` : ''}\n`);
   resetSpend();
   let failures = 0;
   for (const e of running) {
@@ -265,7 +288,8 @@ async function main() {
   }
 
   const bill = spent();
-  console.log(`\n${running.length} eval${running.length === 1 ? '' : 's'}, ${failures} failed — ${usd(bill)} of model time`);
+  const unpriced = harness === 'freehand' ? ' (as FreeHand reported it — a run it did not price adds $0; see each run\'s usage)' : '';
+  console.log(`\n${running.length} eval${running.length === 1 ? '' : 's'}, ${failures} failed — ${usd(bill)} of model time${unpriced}`);
   process.exit(failures ? 1 : 0);
 }
 

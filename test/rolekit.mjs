@@ -127,9 +127,9 @@ await check('the plan door runs the real validator: a good whole-job passes, a t
   const box = R.stage({ scenario: SCENARIO });
   try {
     const why = 'The description names the file and the one line, so this is a single small change in one branch.';
-    assert.match(run(box, 'beadcause-epicplan', ['-w', 'nightwatch', '-b', 'nw-20'], `whole:\n  why: |\n    ${why}\n`), /one job/);
-    assert.throws(() => run(box, 'beadcause-epicplan', ['-w', 'nightwatch', '-b', 'nw-20'], 'whole:\n  why: short\n'));
-    const [ok, refused] = R.stubCalls(box, 'beadcause-epicplan');
+    assert.match(run(box, 'beadcause-effortplan', ['-w', 'nightwatch', '-b', 'nw-20'], `whole:\n  why: |\n    ${why}\n`), /one job/);
+    assert.throws(() => run(box, 'beadcause-effortplan', ['-w', 'nightwatch', '-b', 'nw-20'], 'whole:\n  why: short\n'));
+    const [ok, refused] = R.stubCalls(box, 'beadcause-effortplan');
     assert.equal(ok.decided, 'whole');
     assert.equal(ok.code, 0);
     assert.match(refused.refused, /floor/);

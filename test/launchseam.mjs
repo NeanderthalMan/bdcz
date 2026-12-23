@@ -307,7 +307,7 @@ await check('batch, group and filesBusy still reach the brief — they are not o
     id: 'zz-work',
     title: 'stale',
     batch: [{ id: 'zz-two', title: 'the second bead' }],
-    // As an epic worker leaves one — `prompt` and `epic` are not optional to
+    // As an effort worker leaves one — `prompt` and `epic` are not optional to
     // `workPromptFor`, which quotes the first and names the second.
     group: {
       name: 'the drawer group',

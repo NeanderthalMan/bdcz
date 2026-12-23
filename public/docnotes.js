@@ -335,6 +335,14 @@
     },
   };
   const keyFor = ({ file, ref, workspace, bead }) => `beadcause.docnotes:${file}|${ref || ''}|${workspace || ''}/${bead || ''}`;
+  /**
+   * Where a bead filed for a bead-less document's notes is remembered, keyed by what the
+   * URL says (file, ref and its workspace, if any). Its one entry is `{ workspace, bead }`.
+   * A reload with the URL unchanged — say /api/comment failed after the bead was filed —
+   * reads it back, finds the notes under that bead's key, and sends to it rather than
+   * filing a second one. Cleared once everything held has been sent.
+   */
+  const filedFor = ({ file, ref, workspace }) => `beadcause.docnotes.filed:${file}|${ref || ''}|${workspace || ''}`;
 
   /* -------------------------------------------------------------------- the page */
 
@@ -367,7 +375,25 @@
     if (active) active.detach();
     const d = body.ownerDocument;
     const state = { ...doc };
+    if (!doc.bead) {
+      const filed = store.get(filedFor(doc))[0];
+      if (filed?.bead) Object.assign(state, { workspace: filed.workspace, bead: filed.bead });
+    }
     let key = keyFor(state);
+    // Notes held under an older key for this same document come with it: those taken
+    // before links from a repo view carried ws= sit under "no workspace", and those taken
+    // before a bead was filed under "no bead".
+    if (!doc.bead) {
+      for (const stray of new Set([keyFor({ ...doc, workspace: '', bead: '' }), keyFor({ ...doc, bead: '' })])) {
+        if (stray === key) continue;
+        const held = store.get(stray);
+        if (!held.length) continue;
+        const have = store.get(key);
+        const seen = new Set(have.map((n) => JSON.stringify(n)));
+        store.set(key, [...have, ...held.filter((n) => !seen.has(JSON.stringify(n)))]);
+        store.set(stray, []);
+      }
+    }
     let snap = null;
     let timer = 0;
 
@@ -382,6 +408,17 @@
     sheet.className = 'dn-sheet';
     sheet.hidden = true;
     d.body.append(bar, tray, sheet);
+
+    // Listen's bar (readaloud.js) stacks above the tray when the two share a corner, so
+    // it needs the tray's real height: one row collapsed, more with a message under it or
+    // the list open. Published on the root as --dn-tray-h, with a `dn-tray` event for
+    // the bar to re-check whether it shares the corner at all (bc-xl7n.450.1).
+    function fitTray() {
+      d.documentElement?.style?.setProperty?.('--dn-tray-h', `${tray.hidden ? 0 : tray.offsetHeight || 0}px`);
+      if (typeof root.CustomEvent === 'function') d.dispatchEvent?.(new root.CustomEvent('dn-tray'));
+    }
+    // A width change can rewrap the tray without anything here drawing it again.
+    if (typeof root.ResizeObserver === 'function') new root.ResizeObserver(fitTray).observe(tray);
 
     // The selection must survive the tap: a button press can collapse it before the
     // click lands, so the bar keeps it from being taken at all, and the snapshot is
@@ -451,6 +488,7 @@
         const ol = tray.querySelector('.dn-list');
         ol.hidden = !ol.hidden;
         e.currentTarget.setAttribute('aria-expanded', String(!ol.hidden));
+        fitTray();
       });
       for (const b of tray.querySelectorAll('.dn-drop')) {
         b.addEventListener('click', () => {
@@ -459,10 +497,12 @@
           drawTray();
           if (next.length) {
             tray.querySelector('.dn-list').hidden = false;
+            fitTray();
           }
         });
       }
       tray.querySelector('.dn-send')?.addEventListener('click', send);
+      fitTray();
     }
 
     function close() {
@@ -523,9 +563,52 @@
       setTimeout(() => text.focus?.(), 0);
     }
 
-    /** The bead to send to — the one in the URL, or one filed for these notes. */
+    /** File the notes bead in `workspace` and move the held notes onto it. */
+    async function file(workspace) {
+      const name = String(state.file || '').split('/').pop();
+      const res = await api('/api/bead/create', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          workspace,
+          title: `Notes on ${name}`,
+          type: 'task',
+          labels: ['human'],
+          description: `Notes from the phone reader on ${state.file}${state.ref ? ` at ${state.ref}` : ''}. They arrive as a docnotes comment.`,
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.id) throw new Error(out.error || `HTTP ${res.status}`);
+      // The notes were stored under "no bead"; they move with the bead they now have.
+      const held = notes();
+      store.set(key, []);
+      state.workspace = workspace;
+      state.bead = out.id;
+      key = keyFor(state);
+      store.set(key, [...notes(), ...held]);
+      store.set(filedFor(doc), [{ workspace, bead: out.id }]);
+      return out.id;
+    }
+
+    /**
+     * The bead to send to — the one in the URL, or one filed for these notes.
+     *
+     * A workspace in the URL with no bead (a repo view's document: `ctx.docUrl` names the
+     * view's own workspace) files the bead there without asking — the document is that
+     * repo's, and a picker listing every workspace on the daemon was a question with one
+     * right answer. Only a document opened with no workspace at all gets the picker.
+     */
     async function beadFor() {
       if (state.workspace && state.bead) return true;
+      if (state.workspace) {
+        try {
+          await file(state.workspace);
+          return true;
+        } catch (err) {
+          drawTray(`<span class="dn-err">Could not file a bead in ${esc(state.workspace)}: ${esc(err.message)}. Your notes are kept.</span>`);
+          return false;
+        }
+      }
       let names = [];
       try {
         const res = await api('/api/workspaces');
@@ -557,26 +640,7 @@
           e.currentTarget.disabled = true;
           const workspace = sheet.querySelector('.dn-ws').value;
           try {
-            const res = await api('/api/bead/create', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                workspace,
-                title: `Notes on ${name}`,
-                type: 'task',
-                labels: ['human'],
-                description: `Notes from the phone reader on ${state.file}${state.ref ? ` at ${state.ref}` : ''}. They arrive as a docnotes comment.`,
-              }),
-            });
-            const out = await res.json().catch(() => ({}));
-            if (!res.ok || !out.id) throw new Error(out.error || `HTTP ${res.status}`);
-            // The notes were stored under "no bead"; they move with the bead they now have.
-            const held = notes();
-            store.set(key, []);
-            state.workspace = workspace;
-            state.bead = out.id;
-            key = keyFor(state);
-            store.set(key, [...notes(), ...held]);
+            await file(workspace);
             close();
             resolve(true);
           } catch (err) {
@@ -588,14 +652,28 @@
       });
     }
 
-    async function send() {
+    // One send at a time: a second tap while the first is filing its bead or posting
+    // joins the first rather than filing a second bead.
+    let sending = null;
+    function send() {
+      if (!sending) sending = sendOnce().finally(() => (sending = null));
+      return sending;
+    }
+
+    async function sendOnce() {
       if (!notes().length) return;
-      if (!(await beadFor())) return;
-      const batch = notes();
       const btn = tray.querySelector('.dn-send');
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Sending…';
+      if (btn) btn.disabled = true;
+      if (!(await beadFor())) {
+        const again = tray.querySelector('.dn-send');
+        if (again) again.disabled = false;
+        return;
+      }
+      const batch = notes();
+      const now = tray.querySelector('.dn-send');
+      if (now) {
+        now.disabled = true;
+        now.textContent = 'Sending…';
       }
       try {
         const res = await api('/api/comment', {
@@ -612,6 +690,7 @@
         // Only what was sent is cleared — a note added while the request was out stays.
         const sent = new Set(batch.map((n) => JSON.stringify(n)));
         store.set(key, notes().filter((n) => !sent.has(JSON.stringify(n))));
+        if (!notes().length && !doc.bead) store.set(filedFor(doc), []);
         drawTray(`Sent ${batch.length} note${batch.length === 1 ? '' : 's'} to ${esc(state.bead)}${out.dispatched ? ' — an agent is on it' : ''}.`);
       } catch (err) {
         drawTray(`<span class="dn-err">Not sent — ${esc(err.message)}. Your notes are kept.</span>`);

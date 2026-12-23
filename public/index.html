@@ -19,6 +19,9 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon-180.png">
+  <script src="/report.js"></script>
+  <!-- The palette (bc-pezzm): in <head> so the chosen theme is on <html> before the first paint, and just after the reporter so a fault in it is still caught. -->
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -455,19 +458,17 @@
          public/presence.js it is looking at; public/montabs.js reads both and owns the
          swap. Mirror's is empty on purpose — you are looking at *another* device there,
          so this one is nowhere. -->
-    <!-- No chips on screen since bc-qzng7.9: this pane is Work's details, and a row of
-         tabs under the pill row was a second navigation. The three are still here, hidden,
-         because public/montabs.js keeps its sections by them — which one is up is the
-         address's `?tab=` now, set by the links on Work (`details ›`, `merge queue ›`,
-         `mirror ›`). What is left on screen is this line's status text. -->
+    <!-- Since bc-vdfan the console is a pill of its own again, and the row shows two
+         chips, Advocates and Mirror. The merge queue's chip stays hidden: the queue is
+         Work's details pane, reached from Work's `Merge queue` door (`?tab=prs`), and up
+         there the chips give way to a `Work › Merge queue` crumb. public/montabs.js keeps
+         its sections by all three and `crumbs` there decides what shows. -->
     <nav class="chip-row mon-tabs" id="mon-tabs" aria-label="Advocate console">
-      <!-- The way back to Work (bc-u2ni7). This pane is only ever reached from Work's
-           health line, and the lit Work pill reads as "you are here", not as back. -->
-      <!-- A breadcrumb since bc-7brj4; the last crumb names the section `?tab=` put up,
-           written by public/montabs.js's `show`. -->
-      <span class="pane-crumbs"><button type="button" class="pane-back" data-back="epics">Work</button><span class="pane-crumb-sep" aria-hidden="true">›</span><span class="pane-crumb-here" id="mon-crumb-here" aria-current="page">Advocates</span></span>
+      <!-- A breadcrumb since bc-7brj4, shown on the merge queue only; the last crumb
+           names the section, written by public/montabs.js's `show`. -->
+      <span class="pane-crumbs" hidden><button type="button" class="pane-back" data-back="epics">Work</button><span class="pane-crumb-sep" aria-hidden="true">›</span><span class="pane-crumb-here" id="mon-crumb-here" aria-current="page">Advocates</span></span>
       <button class="chip" data-tab="advocates" data-pane="mon" data-view="sessions" aria-pressed="true" hidden>Advocates</button>
-      <button class="chip" data-tab="prs" data-pane="prs" data-view="prs" aria-pressed="false" hidden>PRs</button>
+      <button class="chip" data-tab="prs" data-pane="prs" data-view="prs" aria-pressed="false" hidden>Merge queue</button>
       <button class="chip" data-tab="mirror" data-pane="mirror" data-view="" aria-pressed="false" hidden>Mirror<span class="tab-dot" id="mirror-dot" hidden></span></button>
       <!-- Pushed to the far end by one rule in style.css. Neither is a control and neither
            is a chip: the observer mark is which daemon this is, and the tally is the
@@ -607,8 +608,8 @@
        exception, a rejected promise, a failed fetch, any red toast. Ahead of every
        other script, because it can only catch what loads after it — and it is purely
        additive, so a page that fails to load it behaves exactly as it did before. -->
-  <script src="/report.js"></script>
   <script src="/copyid.js" defer></script>
+  <script src="/ctxterm.js" defer></script>
   <!-- The beads that go round the brand dot while this page is fetching. Loaded on
        every page that has a dot to put them on, and driven from report.js's own count of
        what is in flight rather than from anything this view says. See public/orbit.js. -->
@@ -640,6 +641,11 @@
        it. -->
   <script src="/stream.js"></script>
   <script src="/presence.js"></script>
+  <!-- Desktop notifications (bc-s8o5m): what the menu bar icon used to post — workers
+       finishing, deliveries, merges, releases — posted by this window instead, because
+       macOS will not let the ad-hoc signed icon notify and a click on its osascript
+       fallback opened Script Editor. Off until turned on in Settings ▸ Notifications. -->
+  <script src="/desknotify.js"></script>
   <!-- What the URL hash means: a view, a card to open on Home, or nothing (bc-khoe.30.2).
        Before viewbar.js and app.js because both read the answer out of it rather than
        parsing the hash themselves, and a page that loaded them without it would have a
@@ -771,6 +777,12 @@
   <!-- The reader's notes layer, which a repo view reaches as `ctx.notes`. Before the
        host that hands it out. See public/docnotes.js. -->
   <script src="/docnotes.js"></script>
+  <!-- Listen, for a repo view that shows a document (a brief) and offers it with
+       window.beadcause.readaloud.attach. See public/readaloud.js (bc-kb8rq). -->
+  <script src="/readaloud.js"></script>
+  <!-- A view's reading order for the reader, and read marks (`ctx.reading`, bc-j5mub).
+       See public/docseq.js. -->
+  <script src="/docseq.js"></script>
   <script src="/viewhost.js"></script>
   <!-- And the seven pane scripts the tags above no longer carry (bc-iaju1.6). **Last in
        the document, and that is the mechanism rather than tidiness**: everything eager has

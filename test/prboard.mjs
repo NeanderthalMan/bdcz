@@ -585,6 +585,28 @@ check(
 check('  — and main did not move', git(REPO, 'rev-parse', 'main') === wasAt);
 fs.rmSync(path.join(REPO, 'newthing.txt'), { force: true });
 
+// bc-i2fse: the same collision, but with a file byte-identical to the one the incoming
+// commit tracks — delmar's 22 render sidecars. Nothing can be lost, so it heals.
+fs.writeFileSync(path.join(REPO, 'newthing.txt'), 'the version that merged\n');
+const healed = await landParent(WT, 'main');
+check('an untracked file identical to the incoming one does not hold the fast-forward', healed.advanced === true, JSON.stringify(healed));
+check('  — the note says which file it removed, and why', /identical/.test(healed.note) && /newthing\.txt/.test(healed.note), healed.note);
+check('  — and the tracked copy is the same bytes', fs.readFileSync(path.join(REPO, 'newthing.txt'), 'utf8') === 'the version that merged\n');
+
+// And the mixed case: one identical, one not. Nothing is removed, not even the identical one.
+fs.writeFileSync(path.join(other, 'one.txt'), 'one\n');
+fs.writeFileSync(path.join(other, 'two.txt'), 'two\n');
+git(other, 'add', 'one.txt', 'two.txt');
+git(other, 'commit', '--quiet', '-m', 'two more files');
+git(other, 'push', '--quiet', 'origin', 'main');
+fs.writeFileSync(path.join(REPO, 'one.txt'), 'one\n');
+fs.writeFileSync(path.join(REPO, 'two.txt'), 'somebody else’s two\n');
+const mixedCollide = await landParent(WT, 'main');
+check('one differing file holds it, and the identical one beside it is kept too', mixedCollide.advanced === false && fs.existsSync(path.join(REPO, 'one.txt')), JSON.stringify(mixedCollide));
+check('  — the differing file is untouched', fs.readFileSync(path.join(REPO, 'two.txt'), 'utf8') === 'somebody else’s two\n');
+fs.rmSync(path.join(REPO, 'one.txt'), { force: true });
+fs.rmSync(path.join(REPO, 'two.txt'), { force: true });
+
 git(REPO, 'worktree', 'remove', '--force', WT);
 
 /* ------------------------------------------------------------------ the build */

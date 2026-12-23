@@ -222,7 +222,7 @@ await check('bd ready never returns a held bead, and says so on the command line
   const off = call.filter((a, i) => call[i - 1] === '--exclude-label');
   assert.deepEqual(
     off.sort(),
-    ['container', 'human', 'interactive-only', 'promote', 'ship', UNENDORSED],
+    ['container', 'human', 'interactive-only', 'merge-queue', 'promote', 'ship', UNENDORSED],
     `every excluded label is passed to bd, got ${call.join(' ')}`
   );
   assert.ok(call.includes('--limit') && call[call.indexOf('--limit') + 1] === '0', 'and no page limit');

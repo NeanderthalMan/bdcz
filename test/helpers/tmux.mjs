@@ -17,7 +17,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 /** The names only these suites use — the sweep never touches anything else in the dir. */
-export const SCRATCH_SOCKET = /^bct(?:ier|p)?\d+$/;
+export const SCRATCH_SOCKET = /^bct(?:ier|p|x)?\d+$/;
 
 /** Where tmux puts the socket for `-L name`: `$TMUX_TMPDIR` (default /tmp), `tmux-<uid>`. */
 export function socketDir(env = process.env) {

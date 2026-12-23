@@ -1,5 +1,5 @@
 /**
- * The epic worker: an epic is *planned* into groups, and each group gets its own window.
+ * The effort worker: an epic is *planned* into groups, and each group gets its own window.
  *
  * bc-bhp9 handed one window an epic and its ready children and told it to choose its own
  * phases — one session doing N beads, bounded by one context and one two-hour timeout.
@@ -46,7 +46,7 @@ function code(file) {
 
 // Before anything under lib/ is imported: CONFIG_DIR resolves once, at module load, and
 // the daemon's own advocates.json is not this suite's to read or to write.
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-epicplan-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-effortplan-'));
 process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
@@ -125,10 +125,10 @@ async function tick({
       askSuperseded: false,
       flagInMain: false,
       // Same reason: this fake `bd.ready` hands back every epic the case seeds, unfiltered
-      // by label, and this sweep (lib/finishedepic.js) would otherwise call `bd.children`
+      // by label, and this sweep (lib/finishedeffort.js) would otherwise call `bd.children`
       // on every one of them before batchesFor gets its turn — polluting the exact
       // children-call assertions the plan-vs-mechanical-grouping cases make.
-      flagFinishedEpics: false,
+      flagFinishedEfforts: false,
       // The plan gate (bc-ar647.1) is on by default and has its own suite next to
       // test/plandispatch.mjs; this one is about what an endorsed plan does.
       planGate: false,
@@ -151,6 +151,7 @@ async function tick({
     show: async (_ws, id) => ({ id, title: id, status: 'open' }),
     children: async (_ws, id) => {
       calls.children.push(id);
+      if (children[id] instanceof Error) throw children[id];
       return children[id] || [];
     },
     comments: async (_ws, id) => {
@@ -598,21 +599,56 @@ await check('validatePlan and unplanned agree about a grandchild', () => {
 /* --------------------------------------------------------------- the advocate */
 
 /**
- * The inversion bc-jk4m makes, in the smallest queue that shows it: an epic with two ready
- * children used to be handed to one window as a batch. Now it is handed to an **epic
- * worker**, which will plan it into groups and do none of the work itself.
+ * bc-gjuje.3: the Effort Advocate is the only planner. From bc-jk4m until then an unowned
+ * epic with `minBatchBeads` ready children got an effort worker from the repo's advocate — a
+ * second door into planning that the roster never showed. **Changed expectation:** this
+ * case used to assert one planner on x-1 and no worker window. Now nothing plans here and
+ * the subtree is batched the bc-bhp9 way, as `planEpics: false` below does it.
  */
-await check('an unplanned epic with ready children gets a planner, not a batch', async () => {
+await check('an unowned effort with ready children is batched mechanically, with no planner window', async () => {
   const r = await tick({
     ready: [epic('x-1', { priority: 1 }), bead('x-1.1'), bead('x-1.2')],
     children: { 'x-1': [bead('x-1.1', { status: 'open' }), bead('x-1.2', { status: 'open' })] },
   });
-  assert.deepEqual(r.planned.map((p) => p.id), ['x-1'], 'one planner, on the epic');
-  assert.deepEqual(r.planned[0].kids, ['x-1.1', 'x-1.2'], 'briefed on everything ready under it');
-  assert.equal(r.planned[0].revising, false, 'a first plan, not a revision');
-  assert.deepEqual(r.opened, [], 'and no worker window at all — a planner writes no code');
-  assert.match(heldWhy(r.card, 'x-1.1'), /waiting to be grouped into x-1's plan/);
+  assert.deepEqual(r.planned, [], "no planner window — planning is the Effort Advocate's");
+  assert.deepEqual(openedIds(r), ['x-1'], 'a batch head on the effort');
+  assert.deepEqual(r.opened[0].batch, ['x-1.1', 'x-1.2'], 'carrying its ready children');
+  assert.match(heldWhy(r.card, 'x-1.1'), /batched under x-1/);
   assert.deepEqual(r.calls.comments, [], 'an epic with no `planned` label costs no comment read');
+});
+
+/**
+ * And a batch head is an *effort* (lib/effort.js `isEffort`), not a bead typed `epic`. A
+ * `/bdcz` root is a task carrying the `effort` label; before bc-gjuje.3 its ready children
+ * each took a window of their own while the root was held behind them.
+ */
+await check('a non-epic effort root — an `effort`-labelled task — is batched too', async () => {
+  const r = await tick({
+    ready: [bead('t-1', { labels: ['effort'] }), bead('t-1.1'), bead('t-1.2')],
+    children: { 't-1': [bead('t-1.1', { status: 'open' }), bead('t-1.2', { status: 'open' })] },
+  });
+  assert.deepEqual(r.planned, [], 'no planner');
+  assert.deepEqual(openedIds(r), ['t-1'], 'one window, on the effort root');
+  assert.deepEqual(r.opened[0].batch, ['t-1.1', 't-1.2'], 'carrying its children');
+});
+
+/**
+ * The other side of the same rule: a bead with a parent is not an effort, so a nested epic
+ * is never a batch head of its own — its children fold into the effort at the top.
+ */
+await check('a nested epic is not a batch head; the effort at the top carries its subtree', async () => {
+  const r = await tick({
+    ready: [epic('x-1', { priority: 1 }), epic('x-1.1'), bead('x-1.1.1'), bead('x-1.1.2')],
+    parents: [
+      ['x-1.1', 'x-1'],
+      ['x-1.1.1', 'x-1.1'],
+      ['x-1.1.2', 'x-1.1'],
+    ],
+    children: { 'x-1': [epic('x-1.1', { status: 'open' })] },
+  });
+  assert.deepEqual(r.planned, []);
+  assert.deepEqual(openedIds(r), ['x-1'], 'the top is the only head');
+  assert.deepEqual(r.opened[0].batch, ['x-1.1', 'x-1.1.1', 'x-1.1.2']);
 });
 
 /**
@@ -641,6 +677,56 @@ await check('a planned epic dispatches one window per group', async () => {
   assert.match(heldWhy(r.card, 'x-1.2'), /grouped under x-1\.1 in x-1's plan/);
   assert.match(heldWhy(r.card, 'x-1'), /its plan is being worked in groups/);
   assert.deepEqual(r.calls.comments, ['x-1'], 'one comment read, for the one planned epic');
+});
+
+/**
+ * bc-gjuje.11.2. An owned effort is batched until its Effort Advocate's plan is written, so
+ * the plan can land while that batch window is still live. `launch` only leases the epic —
+ * it stays in `bd ready` until the window's own `--claim` — and the batch worker is keyed on
+ * the epic, which no group names, so `dispatchable` saw no live group and opened every
+ * group's lead beside the batch: two windows on one subtree. The live window wins until it
+ * ends; the plan dispatches on the next tick after it, and a planner window on the epic,
+ * which the plan itself opened, does not hold it.
+ */
+await check('a plan that lands under a live batch window waits for it rather than dispatching beside it', async () => {
+  const plan = validatePlan(planSpec([group('router', ['x-1.1', 'x-1.2']), group('switch', ['x-1.3'])]), {
+    epic: 'x-1',
+    children: null,
+  });
+  const shape = {
+    ready: [epic('x-1', { priority: 1, labels: [PLANNED_LABEL] }), bead('x-1.1'), bead('x-1.2'), bead('x-1.3')],
+    comments: { 'x-1': [{ text: formatPlan(plan) }] },
+  };
+  const live = (extra = {}) => [
+    { id: 'x-1', title: 'x-1', at: new Date().toISOString(), attempt: 1, batch: ['x-1.1', 'x-1.2', 'x-1.3'], ...extra },
+  ];
+
+  const r = await tick({ ...shape, workers: live() });
+  assert.deepEqual(r.opened, [], 'no group lead opens inside the batch window');
+  assert.deepEqual(r.planned, [], 'and no planner');
+  // Held behind the live window — `batchesFor` re-forms x-1's batch, which cannot open
+  // because x-1 is busy, so the reason the card gives is the batch's.
+  for (const id of ['x-1.1', 'x-1.2', 'x-1.3']) assert.match(heldWhy(r.card, id), /x-1/, `${id}: ${heldWhy(r.card, id)}`);
+  assert.doesNotMatch(heldWhy(r.card, 'x-1.2'), /grouped under/, 'no group of the plan speaks for it while the batch is live');
+
+  // A window on a bead *above* the planned effort holds it the same way.
+  const above = await tick({
+    ...shape,
+    parents: [['x-1', 'top-1']],
+    rows: [epic('top-1'), epic('x-1', { priority: 1, labels: [PLANNED_LABEL] })],
+    workers: [{ id: 'top-1', title: 'top-1', at: new Date().toISOString(), attempt: 1, batch: ['x-1'] }],
+  });
+  assert.deepEqual(above.opened, [], 'nor under a window on its parent');
+
+  // The control: the same window marked as the plan's own re-entry planner holds nothing.
+  const planner = await tick({ ...shape, workers: live({ planner: true }) });
+  // (x-1.3, alone in its group, is still held by `heldByChildren`'s upward check behind any
+  // live window above it — bc-xl7n.224, unchanged here.)
+  assert.deepEqual(openedIds(planner), ['x-1.1'], "a planner the plan opened does not hold the plan's groups");
+
+  // And once the batch window is gone, the plan dispatches as usual.
+  const after = await tick(shape);
+  assert.deepEqual(openedIds(after), ['x-1.1', 'x-1.3']);
 });
 
 /**
@@ -675,6 +761,30 @@ await check('a group lead alone with open children of its own is held, not dispa
   });
   assert.deepEqual(openedIds(r), [], 'no window on a parent with nothing of its own to do');
   assert.match(heldWhy(r.card, 'x-1.1'), /a parent with 3 open child issues — its group has nothing else ready/);
+});
+
+await check('a lone group lead is held when the tick index is cold (bc-tnd4y.50)', async () => {
+  const { plan, children } = parentGroup();
+  const r = await tick({
+    ready: [epic('x-1', { priority: 1, labels: [PLANNED_LABEL] }), bead('x-1.1')],
+    comments: { 'x-1': [{ text: formatPlan(plan) }] },
+    children,
+    parents: [], // bd.graph(ws, { wait: false }) while its cache is cold
+  });
+  assert.deepEqual(openedIds(r), [], 'an empty index is not an answer of "no children"');
+  assert.match(heldWhy(r.card, 'x-1.1'), /a parent with 3 open child issues — its group has nothing else ready/);
+});
+
+await check('a lone group lead is held when bd children fails (bc-tnd4y.50)', async () => {
+  const { plan, parents } = parentGroup();
+  const r = await tick({
+    ready: [epic('x-1', { priority: 1, labels: [PLANNED_LABEL] }), bead('x-1.1')],
+    comments: { 'x-1': [{ text: formatPlan(plan) }] },
+    children: { 'x-1.1': new Error('bd: database locked') },
+    parents,
+  });
+  assert.deepEqual(openedIds(r), [], 'a failed read is not an answer of "no children"');
+  assert.match(heldWhy(r.card, 'x-1.1'), /could not be read this tick — its group has nothing else ready/);
 });
 
 await check('the same group with a child ready still dispatches the parent as lead (bc-xl7n.224)', async () => {
@@ -853,6 +963,45 @@ await check('a plan with nothing left files a promotion bead, once', async () =>
   assert.match(heldWhy(r.card, 'x-1'), /every bead in its plan is closed/);
 });
 
+/*
+ * bc-gjuje.5. An effort is promoted when its plan's beads have merged, whatever its root is
+ * typed — lib/effort.js `isEffort`, through lib/promote.js `isPromotionRoot`. A `/bdcz` root
+ * is a task carrying the `effort` label, and a P0 root may be a task; either gets an Effort
+ * Advocate, which writes the plan. Before this `plansFor` only walked rows typed epic, so
+ * neither was ever promotable however finished its plan was.
+ */
+for (const [what, root] of [
+  ['a /bdcz task root (the `effort` label)', bead('x-1', { priority: 2, labels: ['effort', PLANNED_LABEL] })],
+  ['a P0 root not typed epic', bead('x-1', { priority: 0, labels: [PLANNED_LABEL] })],
+]) {
+  await check(`${what} whose plan has all closed files a promotion bead (bc-gjuje.5)`, async () => {
+    const plan = validatePlan(planSpec([group('router', ['x-1.1', 'x-1.2'])]), { epic: 'x-1', children: null });
+    const r = await tick({
+      ready: [root],
+      comments: { 'x-1': [{ text: formatPlan(plan) }] },
+      rows: [bead('x-1.1', { status: 'closed' }), bead('x-1.2', { status: 'closed' })],
+    });
+    assert.equal(r.created.length, 1, 'one promotion bead');
+    assert.match(r.created[0].title, /^Promote x-1 —/);
+    assert.equal(r.created[0].type, PROMOTE_TYPE);
+    assert.ok(r.labelled.includes(`x-1:${PROMOTED_LABEL}`), 'and the root is marked, so it is once');
+    assert.deepEqual(r.opened, [], 'no window on a finished effort');
+  });
+}
+
+await check('a planned task that is not an effort is still not promoted', async () => {
+  // Nested under something, so not an effort by the rule — and not typed epic either. The
+  // widening is to efforts, not to anything that happens to carry a plan label.
+  const plan = validatePlan(planSpec([group('router', ['y-1.1'])]), { epic: 'y-1', children: null });
+  const r = await tick({
+    ready: [bead('y-1', { priority: 0, labels: [PLANNED_LABEL] })],
+    comments: { 'y-1': [{ text: formatPlan(plan) }] },
+    rows: [bead('y-1.1', { status: 'closed' })],
+    parents: [['y-1', 'z-0']],
+  });
+  assert.deepEqual(r.created, [], 'nothing filed');
+});
+
 await check('an epic already marked promoted files nothing', async () => {
   const plan = validatePlan(planSpec([group('router', ['x-1.1'])]), { epic: 'x-1', children: null });
   const r = await tick({
@@ -985,7 +1134,10 @@ await check('a `planned` label with no plan behind it changes nothing', async ()
     children: { 'x-1': [bead('x-1.1', { status: 'open' }), bead('x-1.2', { status: 'open' })] },
   });
   assert.deepEqual(r.created, [], 'nothing promoted off a plan that is not there');
-  assert.deepEqual(r.planned.map((p) => p.id), ['x-1'], 'and it is planned like any other unplanned epic');
+  // Changed expectation (bc-gjuje.3): "like any other unplanned epic" used to mean a planner
+  // on x-1. It means a batch now — nothing but the Effort Advocate plans.
+  assert.deepEqual(r.planned, [], 'nothing plans it here');
+  assert.deepEqual(openedIds(r), ['x-1'], 'it is batched like any other unplanned effort');
 });
 
 /**

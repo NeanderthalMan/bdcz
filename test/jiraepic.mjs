@@ -41,6 +41,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (name) => path.join(HERE, '..', 'lib', name);
@@ -673,7 +674,7 @@ await checksAsync('and a parent bd refuses costs the parent, never the epic', as
 
 console.log('\nwired into the poll cycle, and into bd');
 {
-  const server = fs.readFileSync(LIB('server.js'), 'utf8');
+  const server = daemonSource();
   check(
     'the filer is built beside the poller',
     /const jiraEpics = createEpicFiler\(\{ bd \}\)/.test(server),

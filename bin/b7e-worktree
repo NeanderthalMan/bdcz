@@ -22,7 +22,7 @@
  *      none of that logic; it only calls the script that already owns it.
  *   3. reports HEAD next to local `main` and `origin/main`, and says explicitly when
  *      this worktree is behind local `main` — the case that needs
- *      `git reset --hard main` run by hand before editing, which this command
+ *      `git -C <worktree> reset --hard main` run by hand before editing, which this command
  *      deliberately does not do itself: rewriting a worktree's history out from under
  *      whoever is about to start editing it is not a "make it runnable" step.
  *
@@ -161,7 +161,10 @@ if (head && mainSha && head !== mainSha) {
 }
 
 if (behind) {
-  console.error('[b7e-worktree] this worktree is behind local main — git reset --hard main before editing');
+  // `-C <path>`, not a bare reset: scripts/bash-guard.sh denies `git reset` without `-C`,
+  // because a Bash call's cwd returns to the primary directory between calls.
+  const top = gitOrNull(['rev-parse', '--show-toplevel']) || cwd;
+  console.error(`[b7e-worktree] this worktree is behind local main — git -C ${top} reset --hard main before editing`);
 }
 
 process.exit(behind ? 1 : 0);

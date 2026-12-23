@@ -81,6 +81,9 @@ async function tick({
   show = null,
   workers = [],
   parents = null,
+  // Export rows that are not in `bd ready` — a container shelf, which `Bd.ready` never hands
+  // back. Only reaches the advocate with `parents`, which is what turns the export on.
+  rows = [],
   overrides = {},
   psLines = async () => [],
 } = {}) {
@@ -125,11 +128,11 @@ async function tick({
       // is no plan and no planner — so this suite turns planning off and asserts the
       // fallback, exactly as it was written. test/epicplan.mjs owns the branch above it.
       planEpics: false,
-      // Another feature with its own suite (test/finishedepic.mjs), off for the same
+      // Another feature with its own suite (test/finishedeffort.mjs), off for the same
       // reason `children.length`/`calls.children` are asserted exactly: this sweep calls
       // `bd.children` on every epic this fake `bd.ready` hands back, before `batchesFor`
       // ever gets a turn, which would double the count this file is measuring.
-      flagFinishedEpics: false,
+      flagFinishedEfforts: false,
       ...overrides,
     },
   };
@@ -159,7 +162,7 @@ async function tick({
   if (parents) {
     bd.graph = async () => ({
       parents: new Map(Object.entries(parents)),
-      beads: new Map(ready.map((b) => [b.id, b])),
+      beads: new Map([...rows, ...ready].map((b) => [b.id, b])),
       adopts: new Map(),
       edges: new Map(),
     });
@@ -372,6 +375,36 @@ await check('the outermost epic in a nest carries the subtree', async () => {
 });
 
 /**
+ * bc-gjuje.11.1. An epic nested under a *container* — the unsorted backlog (bc-xl7n), the
+ * app-improvements root (bc-w156) — is no effort, because only a top-level bead is one, and
+ * the shelf above it is furniture, not an effort either. bc-gjuje.3 keyed batch heads on
+ * `isEffort` alone, so nothing carried that subtree and each ready child took a window of
+ * its own. A row typed epic that is not furniture is a batch head again, as
+ * `isPromotionRoot` kept it a promotion root for bc-gjuje.5; the shelf itself never is.
+ */
+await check('an epic nested under a container shelf still batches its children', async () => {
+  const shape = {
+    ready: [epic('x-9.1', { priority: 1 }), bead('x-9.1.1'), bead('x-9.1.2')],
+    rows: [epic('x-9', { priority: 0, labels: ['container'] })],
+    parents: { 'x-9.1': 'x-9', 'x-9.1.1': 'x-9.1', 'x-9.1.2': 'x-9.1' },
+    children: { 'x-9.1': [bead('x-9.1.1', { status: 'open' }), bead('x-9.1.2', { status: 'open' })] },
+    overrides: { maxWorkers: 4 },
+  };
+  const { opened, briefed, card } = await tick(shape);
+  assert.deepEqual(opened, ['x-9.1'], 'one window, on the nested epic — not one per child');
+  assert.deepEqual(briefed, [{ id: 'x-9.1', batch: ['x-9.1.1', 'x-9.1.2'] }]);
+  assert.deepEqual(heldIds(card).sort(), ['x-9.1.1', 'x-9.1.2'], 'folded rather than vanished');
+
+  // And a nested *task* with children under the same shelf is not a head: the second way
+  // in is the bd type, nothing wider.
+  const task = await tick({
+    ...shape,
+    ready: [bead('x-9.1', { priority: 1 }), bead('x-9.1.1'), bead('x-9.1.2')],
+  });
+  assert.deepEqual(task.opened.sort(), ['x-9.1.1', 'x-9.1.2'], 'a window each, and the parent held for having them');
+});
+
+/**
  * The mirror of the suppression, and the hole batching opens in it.
  *
  * Before bc-bhp9 a live worker held a *leaf*, so "is a session working something under
@@ -382,7 +415,7 @@ await check('the outermost epic in a nest carries the subtree', async () => {
  * writing the subtree, and up to N more windows opened underneath it. That is bc-3zo9
  * again, caused by the fix for it.
  *
- * `underEpic(bead.id, w.id, parents)` is the whole check — the same predicate, arguments
+ * `underEffort(bead.id, w.id, parents)` is the whole check — the same predicate, arguments
  * swapped.
  */
 await check('a session holding an ancestor holds the beads underneath it', async () => {
@@ -422,7 +455,7 @@ await check('a session holding an ancestor holds the beads underneath it', async
   // The floor underneath it, and the reason the unqualified check is not simply "hold
   // everything": a worker on a bead that is *not* an ancestor of anything in the queue
   // matches nothing, so an ordinary busy advocate is untouched. `x-2` is a sibling, not a
-  // parent, and with no export to walk `underEpic` falls back to prefix matching on the id
+  // parent, and with no export to walk `underEffort` falls back to prefix matching on the id
   // — `x-1.1` does not start with `x-2.`, and it does not start with `x-11.` either, which
   // is the off-by-one a bare `startsWith` without the dot would have.
   const sibling = await tick({
@@ -642,7 +675,7 @@ await check('a non-epic parent whose children have all closed is still work', as
     parents: { 'x-1.1': 'x-1' },
   });
 
-  assert.deepEqual(opened, ['x-1'], 'the hold is a wait, not a life — lib/finishedepic.js is what ends this bead');
+  assert.deepEqual(opened, ['x-1'], 'the hold is a wait, not a life — lib/finishedeffort.js is what ends this bead');
   assert.deepEqual(heldIds(card), []);
   assert.deepEqual(undecidedIds(card), [], 'and check 4 is an epic\'s alone — a childless task is an ordinary bead');
   assert.deepEqual(calls.children, ['x-1']);
@@ -735,7 +768,7 @@ await check('AND SO DO CHILDREN — a split needs no label, because check 3 take
 
 /**
  * Every child, not every *open* child. An epic whose last child closed has been
- * decomposed — the judgement is in the graph — so it is lib/finishedepic.js's business and
+ * decomposed — the judgement is in the graph — so it is lib/finishedeffort.js's business and
  * not this check's. Reading `open.length` here instead would hold a finished epic for
  * ever, since nothing will ever file it a decision it does not need.
  */

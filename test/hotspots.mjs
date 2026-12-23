@@ -30,6 +30,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -287,7 +288,7 @@ requestSweep({ workspace: 'demo', key: 'demo', number: 3, base: 'main' });
 out = await sweepMerged({}, cfg, { hotspots: async () => { throw new Error('boom'); } });
 check('a throwing step is an error on the outcome, not a failed sweep', out[0]?.hotspots?.error === 'boom', JSON.stringify(out[0]));
 
-const server = fs.readFileSync(LIB('server.js'), 'utf8');
+const server = daemonSource();
 check('the daemon injects fileHotspots', /sweepMerged\(app\.bd, cfg, \{ hotspots: fileHotspots \}\)/.test(server));
 
 /* ------------------------------------------------------------------ 6. the command */

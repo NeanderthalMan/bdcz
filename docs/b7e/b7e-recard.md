@@ -54,7 +54,7 @@ and a second run replaces the first one's rather than stacking them; every retir
 recorded with its `--reason` in the archive comment anyway.
 
 **It says out loud when a cut block was a machine sweep's.** `supersedeAsk`,
-`inMainAsk` and `finishedEpicAsk` each raise their card by appending a block *and* a
+`inMainAsk` and `finishedEffortAsk` each raise their card by appending a block *and* a
 marker to `notes`, and that produces two things worth naming, either of which can happen
 alone. A block is **shadowed** when the bead's description already carried one — that
 card was never drawn and nobody ever saw it, so cutting it changes nothing anybody could

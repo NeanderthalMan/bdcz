@@ -1868,6 +1868,9 @@
     // would happily copy it a second time — minting a second successor for one job.
     const gone = Boolean(successorOf(b));
     return `<div class="menu" role="menu">
+      <button class="menu-item" role="menuitem" data-sheet-act="term">
+        <span class="glyph">&gt;_</span> Discuss in a terminal…
+      </button>
       <button class="menu-item" role="menuitem" data-sheet-act="edit"${shut ? ' disabled' : ''}>
         <span class="glyph">✎</span> Edit this bead
       </button>
@@ -2443,6 +2446,19 @@
    * dismissed, and rebuilding the sheet to take a popover off it would throw away what
    * was typed. Nothing here touches `sheet-body` at all.
    */
+  /**
+   * The card ⋮'s terminal, here too (bc-9z15f): public/ctxterm.js's sheet on this bead. In
+   * the drawer's frame that script stands down and the page around the frame has the
+   * sheet, so it is asked there — the same origin, so `window.top` is reachable.
+   */
+  function openTerminalSheet(b) {
+    let sheetApi = window.beadcause?.ctxterm;
+    try {
+      sheetApi = sheetApi || window.top?.beadcause?.ctxterm;
+    } catch {}
+    if (!sheetApi?.openKey?.(`${workspace}/${b.id}`)) alert('The terminal sheet is not loaded on this page.');
+  }
+
   function closeSheetMenu() {
     const btn = $('sheet-menu');
     for (const m of sheet.querySelectorAll('.sheet-head .menu')) m.remove();
@@ -2524,6 +2540,7 @@
     ev.preventDefault();
     const act = btn.dataset.sheetAct;
     closeSheetMenu();
+    if (act === 'term') return openTerminalSheet(sheetBead);
     if (act === 'move') return openMoveCard();
     if (act === 'space') return openSpaceCard();
     if (act !== 'edit') return;

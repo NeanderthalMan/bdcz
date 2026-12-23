@@ -136,6 +136,7 @@ const NEXT = [
   '    label: Leave it open',
   '    hint: Keeps a home for anything else that turns up',
   '    response: "Leave bc-khoe open for now."',
+  '    closes: false',
   '  - id: later',
   '    label: Not yet — ask again when the two sub-epics close',
   '    hint: Sets the card aside until its gate clears',
@@ -425,7 +426,7 @@ check('the spent block is retired, the next question lands in description, one b
     (q.decision.options || []).map((o) => [o.id, o.recommended, o.closes, o.defers]),
     [
       ['close', true, true, false],
-      ['hold', false, true, false],
+      ['hold', false, false, false],
       ['later', false, false, true],
     ]
   );

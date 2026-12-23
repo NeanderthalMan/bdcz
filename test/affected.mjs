@@ -61,6 +61,33 @@ const tree = (name, files) => {
 
 console.log('\nimport resolution\n');
 
+check('a suite reading source through a test/helpers/ module reads every file the helper names (bc-xhswd)', () => {
+  const dir = tree('helper-source', {
+    'lib/a.js': "export const A = 1;\n",
+    'lib/b.js': "export const B = 1;\n",
+    'test/helpers/src.mjs': [
+      "import fs from 'node:fs';",
+      "export const FILES = Object.freeze([",
+      "  'lib/a.js',",
+      "  'lib/b.js',",
+      "]);",
+      "// padding, so the literals sit well outside a read call's 160-character window",
+      `// ${'x'.repeat(200)}`,
+      "export const source = () => FILES.map((f) => fs.readFileSync(f, 'utf8')).join('\\n');",
+    ].join('\n'),
+    'test/x.mjs': "import { source } from './helpers/src.mjs';\nconst text = source();\n",
+    'test/y.mjs': "const nothing = 1;\n",
+  });
+  const { results, suites } = affected.findAffected(dir, ['lib/b.js']);
+  assert.deepEqual(suites, ['test/x.mjs']);
+  assert.deepEqual(results[0].matches[0].reasons, ['reads its source text']);
+});
+
+check('and on this repo, a change to lib/poller.js selects the suites that read it through daemonSource', () => {
+  const { suites } = affected.findAffected(affected.REPO_ROOT, ['lib/poller.js']);
+  for (const s of ['test/sweepcard.mjs', 'test/mergesweep.mjs', 'test/jiraepic.mjs']) assert.ok(suites.includes(s), `${s} is not selected`);
+});
+
 check('a direct static import is an edge', () => {
   const dir = tree('import-static', {
     'lib/a.js': "export const A = 1;\n",
@@ -875,14 +902,14 @@ check('public/spacebar.js: exactly the suites that read its source text, matchin
   // own acceptance case was missing its most obvious suite for as long as this list said
   // four. That is the whole argument for matching on the naming convention.
   //
-  // Three more readers since the bc-qzng7 redesign moved Settings behind the picker
-  // (bc-qzng7.1): test/settingsscreen.mjs and test/spacedetails.mjs read the picker's
-  // source to assert its ⚙ Settings button is the door to the Settings screen, and
-  // test/hashgrammar.mjs reads it as the one door to `config`, the only view with no pill.
+  // Two more readers since the bc-qzng7 redesign: test/settingsscreen.mjs and
+  // test/spacedetails.mjs read the picker's source to assert it carries no Settings door
+  // any more. (test/hashgrammar.mjs read it too, as the one door to `config`, until
+  // bc-sw7x5 moved that door into the mark's menu — it reads public/accountbar.js now.)
   const { results } = affected.findAffected(affected.REPO_ROOT, [rel('public', 'spacebar.js')]);
   const by = (reason) => results[0].matches.filter((m) => m.reasons.includes(reason)).map((m) => m.suite);
   assert.deepEqual(by('reads its source text'), [
-    'test/addspace.mjs', 'test/editfreeze.mjs', 'test/hashgrammar.mjs', 'test/settingsscreen.mjs',
+    'test/addspace.mjs', 'test/editfreeze.mjs', 'test/settingsscreen.mjs',
     'test/spacedetails.mjs', 'test/spacepaths.mjs', 'test/sweepfail.mjs',
   ]);
   assert.deepEqual(by('shares its name'), [rel('test', 'spacebar.mjs')]);

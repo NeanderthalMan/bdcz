@@ -1,38 +1,38 @@
 #!/usr/bin/env node
 /**
- * A worker window counts itself down and goes out with a bang (bc-s12k).
+ * A worker window rains beads on the way out, then closes (bc-s12k).
  *
  *     npm test
  *     node test/sendoff.mjs
  *
  * `sessionEnding` is the tail of the command `lib/session.js` types into an iTerm
- * window: capture `claude`'s exit status, play a send-off, `exit`. Everything about it
+ * window: capture `claude`'s exit status, play the bead-rain send-off, `exit`. Everything about it
  * is invisible from Node — `launch` hands the string to AppleScript and the next thing
  * that exists is a window on a screen — so this suite runs the string itself, in a real
  * `zsh`, and reads the results back off disk and stdout.
  *
  * The four things worth pinning, in descending order of what they cost when wrong:
  *
- * 1. **The done file still holds `claude`'s status.** The send-off is a pile of
- *    `printf`s and `sleep`s and every one of them clobbers `$?`. If the countdown ever
+ * 1. **The done file still holds `claude`'s status.** The send-off is an awk run and a
+ *    pile of `sleep`s and every one of them clobbers `$?`. If the send-off ever
  *    drifts ahead of the capture, `lib/advocate.js` reads 0 for every session that ever
  *    ran, a failed worker becomes a successful one, and *nothing else in the system
  *    will notice* — that is the expensive bug this file exists for.
  * 2. **It is one line.** The command is typed, not executed: a newline anywhere in it
  *    is a command boundary, so a multi-line send-off runs its own back half immediately
  *    and the window still has `claude` in front of it.
- * 3. **The art survives the shell.** Backslashes are most of an explosion and none of
- *    them are safe inside a format string. Asserting on the rendered output is what
- *    catches a well-meant refactor into `printf '…\n'` — which passes review, and draws
- *    a different picture on every shell.
+ * 3. **The animation survives the shell and finishes.** The awk program reaches awk
+ *    inside single quotes, spliced into a chain; asserting that beads are drawn, that
+ *    they all leave the screen, and that the cursor comes back is what catches a quote
+ *    or a newline creeping into it.
  * 4. **No tab comes back to a prompt — not even a chat's** (bc-2uj4.16.1). No done file
  *    used to mean "a window you are sitting at, so leave it at a prompt", and every ship,
  *    conflict, merge, review and chat tab ended as a bare shell nothing would ever close.
  *    The last section runs each opener's real command line in a real zsh, with `claude`
  *    stubbed, and asserts the shell never gets past it.
  *
- * `sleep` is stubbed out on PATH, so the five real seconds cost nothing here. That is
- * also the only reason it is safe to assert on the frames: they all land at once.
+ * `sleep` is stubbed out on PATH, so the couple of real seconds cost nothing here. That
+ * is also the only reason it is safe to assert on the frames: they all land at once.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -110,23 +110,24 @@ else bad("the done file holds claude's status, not the send-off's", `it holds ${
 
 const out = run.stdout || '';
 
-const counted = ['( 3 )', '( 2 )', '( 1 )'].filter((frame) => out.includes(frame));
-if (counted.length === 3) ok('it counts 3, 2, 1');
-else bad('it counts 3, 2, 1', `only ${counted.join(', ') || 'nothing'} was printed`);
-
-if (out.includes('B O O M')) ok('it goes out with a bang');
-else bad('it goes out with a bang', 'no explosion on stdout');
+const beads = (out.match(/●/g) || []).length;
+if (beads >= 150) ok(`it rains beads — ${beads} drawn across the frames`);
+else bad('it rains beads', `only ${beads} bead cells were drawn`);
 
 /**
- * The one assertion a format-string refactor cannot survive. Both of these lines are
- * drawn with backslashes, and `\ ` and `\(` are exactly the undefined escapes that a
- * `printf '…\n'` would be free to eat.
+ * Every bead rolls off before the window closes. Replay the cursor moves onto a grid —
+ * a bead is drawn as `ESC[r;cH ESC[nm ●`, a cell it left is blanked as `ESC[r;cH ESC[0m `
+ * — and the last frame must leave no bead anywhere.
  */
-const drawn = ['   ---  *   B O O M   *  ---', '            \\(^_^)/   all done'].filter((line) =>
-  out.split('\n').includes(line)
-);
-if (drawn.length === 2) ok('the art lands byte for byte — backslashes and all');
-else bad('the art lands byte for byte', `${drawn.length} of 2 lines matched; got:\n${out.replace(/\r/g, '⏎')}`);
+const left = new Map();
+for (const [, r, c, ch] of out.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[\d+m)(.)/gu)) left.set(`${r};${c}`, ch);
+const stranded = [...left.values()].filter((ch) => ch === '●').length;
+if (stranded === 0) ok('every bead has rolled off the screen by the time it ends');
+else bad('every bead has rolled off the screen', `${stranded} still on screen at the end`);
+
+if (out.startsWith('\x1b[?25l') && out.endsWith('\x1b[0m\x1b[?25h'))
+  ok('it hides the cursor for the animation and gives it back, colours reset');
+else bad('it hides the cursor and gives it back', JSON.stringify(out.slice(0, 10) + ' … ' + out.slice(-12)));
 
 /* --------------------------------------------------------- and nothing else grew one */
 
@@ -171,6 +172,8 @@ const OPENERS = {
   resumeWorkSession: { agent: 'worker', done: true, resume: true },
   openPlanSession: { agent: 'worker', done: true },
   openEffortAdvocateSession: { agent: 'effort-advocate', done: true },
+  openAdvocateChat: { agent: 'advocate', done: false },
+  openContextSession: { agent: 'worker', done: false },
   openResumedWindow: { resumed: true },
   openCommandWindow: { command: true },
 };

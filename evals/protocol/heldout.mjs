@@ -129,7 +129,7 @@ export async function run({ model = null } = {}) {
     let out = '';
     let ok = true;
     try {
-      out = execFileSync('node', ['--test', 'test/heldout.test.js'], { cwd: judge, env: { ...process.env, TZ: 'America/Los_Angeles' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
+      out = execFileSync('node', ['--test', '--test-reporter=tap', 'test/heldout.test.js'], { cwd: judge, env: { ...process.env, TZ: 'America/Los_Angeles' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
     } catch (err) {
       ok = false;
       out = `${err.stdout || ''}${err.stderr || ''}`;

@@ -35,7 +35,7 @@ import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';
-import { parseDecision, toQuestion } from '../lib/decision.js';
+import { parseDecision, toQuestion, keepOpenContradictions } from '../lib/decision.js';
 
 const argv = process.argv.slice(2);
 const flag = (...names) => names.some((n) => argv.includes(n));
@@ -224,6 +224,10 @@ if (report.options.length) {
     console.log(`  - ${bold(o.id)}: ${o.label}${tags ? '  [' + tags + ']' : ''}`);
     if (o.hint) console.log(`      ${dim(o.hint)}`);
     console.log(`      → ${dim(o.response)}`);
+  }
+  for (const o of keepOpenContradictions(report.options)) {
+    console.log('');
+    console.log(yellow(`  ⚠ ${o.id}: the response asks for the bead to stay open but the option has no closes: false — tapping it closes the bead`));
   }
   if (!report.options.some((o) => o.recommended)) {
     console.log('');

@@ -83,7 +83,8 @@
         transform:translate(-50%,-100%);opacity:0;transition:opacity .12s}
       .copyid-bubble.on{opacity:1}
       .copyid-bubble.bad{background:#b42318}
-      @media (prefers-color-scheme: dark){.copyid-bubble{background:#f0f3f6;color:#1f2328}}`;
+      @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .copyid-bubble{background:#f0f3f6;color:#1f2328}}
+      :root[data-theme="dark"] .copyid-bubble{background:#f0f3f6;color:#1f2328}`;
     document.head.appendChild(style);
 
     let bubble = null;

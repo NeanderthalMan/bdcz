@@ -53,6 +53,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boundPort } from './helpers/net.mjs';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (f) => path.join(HERE, '..', 'lib', f);
@@ -690,7 +691,7 @@ forget();
  * and silent about it. So the poller's call is asserted where it lives.
  */
 {
-  const server = fs.readFileSync(LIB('server.js'), 'utf8');
+  const server = daemonSource();
   const board = fs.readFileSync(LIB('prboard.js'), 'utf8');
   await check(() => assert.match(server, /lookup:\s*offBoardRows/), 'the daemon actually passes the lookup — otherwise all of the above is dead code');
   await check(() => assert.match(board, /export async function offBoardRows\b/), 'and lib/prboard.js is where it comes from');

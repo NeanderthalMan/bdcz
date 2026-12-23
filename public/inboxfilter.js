@@ -428,10 +428,11 @@
       label: 'Chats',
       note: 'Conversations you have open about what to file next. Tap one to pick it up.',
       test: (q) => Boolean(q.session),
-      // **Drawn on Work, not on Inbox** (bc-qzng7.3). A chat is a conversation you were
-      // having, not something waiting on you, so it is out of Inbox's list and out of its
-      // count; Work draws the chats under the board. Still a slice, so a chat's card can
-      // still be opened full screen by key, and `?kind=session` lands on Work — see `set`.
+      // **Not on Inbox** (bc-qzng7.3). A chat is a conversation you were having, not
+      // something waiting on you, so it is out of Inbox's list and out of its count. It
+      // was drawn under the Work board from then until bc-vdfan made Chats a pill again:
+      // `?kind=session` is this list, the chats alone. The flag keeps its name because
+      // `survey` and `inHome` read it as "not Inbox's".
       work: true,
       // **The empty list, and the reason this bead exists.** A chat is not in the
       // tracker, so it is under no bead and has no status — and `inBead` hides a row
@@ -668,10 +669,8 @@
   function set(ids, { quiet = false } = {}) {
     const next = new Set(
       (ids || [])
-        // Chats is Work since bc-qzng7.3: a stored `session` selection, `?kind=session`
-        // or an old Chats link lands on Work, where the chats are drawn under the board,
-        // rather than on an Inbox narrowed to them with no pill to take it off.
-        .map((id) => (id === 'session' ? 'epics' : id))
+        // Chats was folded into Work by bc-qzng7.3, and `session` was mapped onto `epics`
+        // here; it is a pill of its own again since bc-vdfan, so it is selected as itself.
         .filter((id) => BY_ID.get(id)?.test && state.usable.includes(id))
     );
     const same = next.size === state.on.size && [...next].every((id) => state.on.has(id));

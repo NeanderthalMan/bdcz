@@ -208,6 +208,36 @@ await check('the refusal is a 409 with a named boolean, like its three siblings'
   assert.match(err.message, /raise a P0/i);
 });
 
+await check('A /bdcz TASK ROOT IS DECIDED, AND SO IS WHAT IS UNDER IT — bc-gjuje.2', () => {
+  // What `/bdcz` files: a top-level P2 task carrying the `effort` label. It gets an Effort
+  // Advocate (lib/effortadvocate.js), and an advocate whose effort this gate withholds would
+  // be told "the queue works it as itself" over a door that refuses it and every child.
+  const beads = new Map([
+    ['zz-p0', { id: 'zz-p0', priority: 0, issue_type: 'task', status: 'open', labels: [] }],
+    ['zz-bdcz', { id: 'zz-bdcz', priority: 2, issue_type: 'task', status: 'open', labels: ['effort'] }],
+    ['zz-bdcz.1', { id: 'zz-bdcz.1', priority: 2, issue_type: 'task', status: 'open', labels: [] }],
+    ['zz-crash', { id: 'zz-crash', priority: 2, issue_type: 'task', status: 'open', labels: ['effort', 'app-error'] }],
+    ['zz-plain', { id: 'zz-plain', priority: 2, issue_type: 'task', status: 'open', labels: [] }],
+    ['zz-plain.1', { id: 'zz-plain.1', priority: 2, issue_type: 'task', status: 'open', labels: [] }],
+    ['zz-shut', { id: 'zz-shut', priority: 2, issue_type: 'task', status: 'closed', labels: ['effort'] }],
+  ]);
+  const parents = new Map([
+    ['zz-bdcz.1', 'zz-bdcz'],
+    ['zz-plain.1', 'zz-plain'],
+  ]);
+  const index = { beads, parents };
+  assert.ok(rootsOf(beads).has('zz-bdcz'), 'the effort label is not counted as a decision');
+  assert.equal(hasRootAbove(index, 'zz-bdcz'), true, 'the /bdcz task itself is withheld');
+  assert.equal(hasRootAbove(index, 'zz-bdcz.1'), true, 'a child of the /bdcz task is withheld');
+  // Having children is the third leg of `isEffort`, but it is not anybody deciding: a plain
+  // task with a subtask stays undecided, and so does its subtask.
+  assert.equal(hasRootAbove(index, 'zz-plain'), false);
+  assert.equal(hasRootAbove(index, 'zz-plain.1'), false);
+  // Furniture is never made a root by the label, and a closed effort is no root either.
+  assert.ok(!rootsOf(beads).has('zz-crash'), 'a crash carrying the effort label became a root');
+  assert.ok(!rootsOf(beads).has('zz-shut'), 'a closed effort still counts as a decision');
+});
+
 const graphOf = (index) => ({ graph: async () => index });
 
 await check('assertUnderRoot passes a bead under a P0 and refuses one under nothing', async () => {

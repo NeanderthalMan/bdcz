@@ -23,7 +23,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const BIN = path.join(ROOT, 'bin', 'b7e-commit');
 
-const { commitMessage, commitAll, currentBranch, CO_AUTHORED_BY } = await import(path.join(ROOT, 'lib', 'commit.js'));
+// A suite run from inside a worker window inherits that window's model; none of these
+// cases may depend on it.
+delete process.env.BEADCAUSE_MODEL;
+const { commitMessage, commitAll, currentBranch, coAuthoredBy, modelDisplayName } = await import(path.join(ROOT, 'lib', 'commit.js'));
+const { agentExports } = await import(path.join(ROOT, 'lib', 'foundation.js'));
+/** The trailer with no known model — what every case below without a model expects. */
+const CO_AUTHORED_BY = 'Co-Authored-By: Claude <noreply@anthropic.com>';
 
 let failures = 0;
 let ran = 0;
@@ -92,6 +98,43 @@ check('trailer is not duplicated when the body already has one', () => {
   const msg = commitMessage('bc-xl7n.119', `a subject\n\na body\n\n${CO_AUTHORED_BY}`);
   const count = msg.split('\n').filter((l) => l.startsWith('Co-Authored-By:')).length;
   assert.equal(count, 1);
+});
+
+check('known model: the trailer names it (full id and alias)', () => {
+  assert.equal(coAuthoredBy('claude-opus-5-5'), 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>');
+  assert.equal(coAuthoredBy('claude-sonnet-5'), 'Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>');
+  assert.equal(coAuthoredBy('opus'), 'Co-Authored-By: Claude Opus <noreply@anthropic.com>');
+  assert.equal(coAuthoredBy('sonnet[1m]'), 'Co-Authored-By: Claude Sonnet <noreply@anthropic.com>');
+  const msg = commitMessage('bc-1.2', 'subject\n\nbody', 'claude-opus-5-5');
+  assert.ok(msg.trimEnd().endsWith('Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'));
+});
+
+check('unknown model: no model name, never a wrong one', () => {
+  for (const m of [undefined, null, '', '  ', 'a/b c']) {
+    assert.equal(coAuthoredBy(m), CO_AUTHORED_BY);
+    assert.equal(modelDisplayName(m), '');
+  }
+  assert.ok(!/Sonnet/.test(commitMessage('bc-1.2', 'subject')));
+});
+
+check('the window env var BEADCAUSE_MODEL is the default source', () => {
+  process.env.BEADCAUSE_MODEL = 'claude-opus-5-5';
+  try {
+    assert.ok(commitMessage('bc-1.2', 'subject').includes('Claude Opus 5.5 <noreply'));
+  } finally {
+    delete process.env.BEADCAUSE_MODEL;
+  }
+});
+
+check('existing trailer is left alone even when a model is known', () => {
+  const msg = commitMessage('bc-1.2', 'subject\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', 'claude-sonnet-5');
+  assert.equal(msg.split('\n').filter((l) => l.startsWith('Co-Authored-By:')).length, 1);
+  assert.ok(!msg.includes('Sonnet'));
+});
+
+check('agentExports puts the launch --model in BEADCAUSE_MODEL, and nothing when none', () => {
+  assert.match(agentExports({ id: 'worker', model: 'opus' }), /export BEADCAUSE_MODEL='opus'/);
+  assert.ok(!agentExports({ id: 'worker', model: null }).includes('BEADCAUSE_MODEL'));
 });
 
 check('a differently-worded existing trailer still counts as present', () => {

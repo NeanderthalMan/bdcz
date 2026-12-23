@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+/**
+ * `b7e-ask` — put a card to Adam, filed under the right effort, labelled, first try.
+ *
+ *     b7e-ask -w acme --about ac-abc.118 -t "Accept 1.5 m?" --label needs-approval -f brief.md
+ *
+ * The name agents type for `beadcause-ask` (bin/ask.js); there is one implementation, and
+ * `--about` / `--label` are flags on it, not a second command (dv-gr6.297). See
+ * docs/b7e/b7e-ask.md.
+ *
+ * @grant write: files a question bead (labelled human) into the named workspace's tracker, and optionally parks a bead behind it
+ */
+import '../lib/skillcall.js';
+import './ask.js';

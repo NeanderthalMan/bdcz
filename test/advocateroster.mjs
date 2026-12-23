@@ -151,7 +151,7 @@ check(
 check('the daemon stamps assignment on the roster it hands the console — bc-r2b5.3', () => {
   assert.match(
     daemon,
-    /assigned:\s*isEnrolled\(epic\)/,
+    /assigned:\s*isEnrolled\(effort\)/,
     'rosterFor no longer says which of its entries are actually enrolled — every card would read as advocated'
   );
 });
@@ -227,13 +227,19 @@ check('per workspace, like every other cap here', () => {
 
 check('planners and coders are rationed against different numbers', () => {
   assert.match(daemon, /const free = a\.limit - codersOf\(a\)\.length/, 'the session limit still counts planners');
-  assert.match(daemon, /const epicFree = \(a\.epicLimit \?\? DEFAULTS\.maxEffortAdvocates\) - plannersOf\(a\)\.length/);
-  assert.match(daemon, /const planSlots = Math\.max\(0, Math\.min\(epicFree, readyPlans\.length\)\)/);
-  // The one that matters: epicFree must not be bounded by globalFree either.
-  assert.ok(
-    !/Math\.min\([^)]*epicFree[^)]*globalFree/.test(daemon),
-    'the global session cap is binding EffortAdvocates through the back door'
-  );
+  assert.match(daemon, /const effortFree = \(a\.effortLimit \?\? DEFAULTS\.maxEffortAdvocates\) - plannersOf\(a\)\.length/);
+  // Since bc-w3lpq the rationing itself is the scheduler's (lib/schedule.js); the daemon
+  // hands it the three budgets, and the planning one goes in on its own.
+  assert.match(daemon, /budget: \{ plan: effortFree, work: free, global: globalFree \}/);
+  const schedule = read('lib/schedule.js');
+  assert.match(schedule, /const planSlots = Math\.max\(0, Math\.min\(budget\.plan, readyPlans\.length\)\)/);
+  // The one that matters: the planning budget must not be bounded by the global one either.
+  for (const src of [daemon, schedule]) {
+    assert.ok(
+      !/Math\.min\([^)]*(effortFree|budget\.plan)[^)]*(globalFree|budget\.global)/.test(src),
+      'the global session cap is binding EffortAdvocates through the back door'
+    );
+  }
 });
 
 check('the global session count is coders only', () => {
@@ -246,7 +252,8 @@ check('the global session count is coders only', () => {
 
 check('the roster is rebuilt from the graph every tick, and never persisted', () => {
   assert.match(daemon, /a\.effortAdvocates = await rosterFor\(a\)/, 'nothing recomputes the roster on a tick');
-  assert.match(daemon, /assignedAdvocates\(beads\)/, 'rosterFor does not read the graph');
+  // With the parent edges since bc-gjuje.4: a nested owned epic is its parent's, not a row.
+  assert.match(daemon, /assignedAdvocates\(beads, await tickParents\(a\)\)/, 'rosterFor does not read the graph');
   assert.ok(
     !/effortAdvocates: Array\.isArray\(prev\.effortAdvocates\)/.test(daemon),
     'the roster survives a restart — an epic closed while the daemon was down would come back assigned'
@@ -264,7 +271,7 @@ check('the sweep’s per-epic record is readable from a request path — bc-r2b5
   assert.match(daemon, /return rec \? \{ at: rec\.at \|\| null, hold: rec\.hold \|\| null \} : null;/);
   // And the hold reason is written where that read finds it, rather than only logged: the
   // sweep is the only thing that can see three of the five reasons.
-  assert.match(daemon, /keep\[epic\.id\] = \{ \.\.\.\(prev \|\| record\), hold: \{ why, at: iso\(\) \} \};/, 'the hold is not recorded');
+  assert.match(daemon, /keep\[effort\.id\] = \{ \.\.\.\(prev \|\| record\), hold: \{ why, at: iso\(\) \} \};/, 'the hold is not recorded');
 });
 
 /* ------------------------------------------------------------------- the page */
@@ -293,7 +300,7 @@ check('and each one is a top-level card, not a fold inside the repo advocate', (
   // Paused and "Open the epic" both reachable from the head, which is the part of a shut
   // card you can see — a card that has to be opened to be paused is a fold with a border.
   const head = fn.slice(fn.indexOf('const controls ='), fn.indexOf('const plan ='));
-  assert.match(head, /data-epic="\$\{e\.paused \? 'epicResume' : 'epicPause'\}/, 'the pause is not in the head');
+  assert.match(head, /data-epic="\$\{e\.paused \? 'effortResume' : 'effortPause'\}/, 'the pause is not in the head');
   assert.match(head, /Open the effort/, 'nor the way into the epic');
 });
 

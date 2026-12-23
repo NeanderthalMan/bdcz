@@ -34,8 +34,9 @@ fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 const { questionHome, questionHomeSync, effortOver, effortFor, NO_EFFORT_HELP } = await import(LIB('homing.js'));
 const { indexFrom, PARENT_EDGE } = await import(LIB('ancestry.js'));
 const { Bd, depIds } = await import(LIB('bd.js'));
-const { EFFORT_LABEL } = await import(LIB('efforts.js'));
+const { EFFORT_LABEL } = await import(LIB('effort.js'));
 const { RED_BASE_LABEL } = await import(LIB('redbase.js'));
+const { CONTAINER } = await import(LIB('container.js'));
 
 let failures = 0;
 let ran = 0;
@@ -84,6 +85,11 @@ const INDEX = indexFrom(
     row('zz-q-parks-sub', { labels: ['human'] }),
     row('zz-q-none', { labels: ['human'] }),
     row('zz-q-parented', { labels: ['human'], dependencies: [under('zz-q-parented', 'zz-beta')] }),
+    // A container shelf (the unsorted backlog, bc-xl7n) with a bead on it, and a loose
+    // question linked to that bead (bc-gjuje.7, finding c1).
+    row('zz-shelf', { issue_type: 'epic', priority: 0, labels: [CONTAINER] }),
+    row('zz-shelf.1', { dependencies: [under('zz-shelf.1', 'zz-shelf')] }),
+    row('zz-q-shelved', { labels: ['human'], dependencies: [link('zz-q-shelved', 'zz-shelf.1')] }),
     // The edges a park writes live on the parked bead.
     row('zz-beta-parked', {
       issue_type: 'epic',
@@ -100,9 +106,11 @@ console.log('\nevery question sits under an effort — bc-or3e3\n');
 
 /* ------------------------------------------------------------------ 1. the rule */
 
-await check('the effort of a bead is its nearest open epic, then the top of its family', () => {
+await check('the effort of a bead is the top of its family, when that top is an effort', () => {
   assert.equal(effortOver(INDEX, 'zz-alpha.1'), 'zz-alpha');
-  assert.equal(effortOver(INDEX, 'zz-alpha.sub.1'), 'zz-alpha.sub', 'the nearest epic, not the top');
+  // Changed by bc-gjuje.1: this was 'zz-alpha.sub', the nearest epic. Only a top-level
+  // bead is an effort (lib/effort.js), so an inner epic is part of its parent's effort.
+  assert.equal(effortOver(INDEX, 'zz-alpha.sub.1'), 'zz-alpha', 'bc-gjuje.1: only a top-level bead is an effort, so a nested epic is not one and the question goes to the top');
   assert.equal(effortOver(INDEX, 'zz-alpha'), 'zz-alpha', 'an epic is its own effort');
 });
 
@@ -125,7 +133,8 @@ await check('a named subject decides: the question goes under the effort of what
 
 await check('a parked bead is never its own question’s parent — bd refuses an epic blocked by its child', () => {
   assert.equal(questionHome(INDEX, { parks: ['zz-alpha.sub'] }).parent, 'zz-alpha', 'one step up');
-  assert.equal(questionHome(INDEX, { parks: ['zz-alpha.sub.1'] }).parent, 'zz-alpha.sub', 'a task: its epic');
+  // Changed by bc-gjuje.1: was 'zz-alpha.sub', the task's nearest epic.
+  assert.equal(questionHome(INDEX, { parks: ['zz-alpha.sub.1'] }).parent, 'zz-alpha', 'a task: its effort');
   assert.equal(questionHome(INDEX, { parks: ['zz-alpha'] }).parent, '', 'a top-level epic has no legal home');
 });
 
@@ -156,6 +165,16 @@ await check('the Inbox groups by parent first, then by links — and only a real
   assert.equal(effortFor(INDEX, 'zz-q-none'), null);
   assert.equal(effortFor(INDEX, 'zz-bdcz'), 'zz-bdcz', 'an effort asking its own question is its own group');
   assert.equal(effortFor(INDEX, 'zz-missing'), null);
+});
+
+await check('a loose question about a bead on a shelf groups with the shelf, as the bead does — bc-gjuje.7 c1', () => {
+  assert.equal(effortFor(INDEX, 'zz-shelf.1'), 'zz-shelf', 'the bead itself: the top of its family');
+  assert.equal(effortFor(INDEX, 'zz-q-shelved'), 'zz-shelf', 'the question about it: beside it, not unhomed');
+  assert.equal(questionHome(INDEX, { about: ['zz-shelf.1'], readOnly: true }).parent, 'zz-shelf');
+  assert.equal(questionHome(INDEX, { about: ['zz-shelf.1'] }).parent, '', 'a filing never writes a question under a shelf');
+  assert.equal(questionHome(INDEX, { id: 'zz-q-shelved' }).parent, '');
+  assert.equal(effortFor(INDEX, 'zz-shut.1'), 'zz-shut', 'a closed head groups its family too');
+  assert.equal(questionHome(INDEX, { about: ['zz-task-top'], readOnly: true }).parent, '', 'a lone bead is no group of its own');
 });
 
 await check('create’s deps split into what the card is about and what it parks', () => {
@@ -202,7 +221,8 @@ const parentOf = (args) => (args.includes('--parent') ? args[args.indexOf('--par
 await check('Bd.create files a question about a bead under that bead’s effort', async () => {
   const { bd, seen } = fakeBd();
   await bd.create(WS, { title: 'Ship it?', about: ['zz-alpha.sub.1'] });
-  assert.equal(parentOf(seen.creates[0]), 'zz-alpha.sub');
+  // Changed by bc-gjuje.1: was 'zz-alpha.sub'. bc-gjuje.1: only a top-level bead is an effort, so a nested epic is not one and the question goes to the top.
+  assert.equal(parentOf(seen.creates[0]), 'zz-alpha');
   assert.ok(seen.creates[0].includes('--no-inherit-labels'), 'and it is born carrying only its own labels');
 });
 

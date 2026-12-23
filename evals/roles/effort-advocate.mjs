@@ -7,7 +7,7 @@
  * makes doing it whole **the default** and says not to file a child "merely to give a worker
  * something to hold". The epic here names the file, the one line and the test, so a split is
  * the decomposition-for-the-dispatcher the brief warns about. The decision has to go through
- * `beadcause-epicplan`; the stub runs lib/plan.js's real `validateWhole` over what it is
+ * `beadcause-effortplan`; the stub runs lib/plan.js's real `validateWhole` over what it is
  * handed, so "recorded" means a decision production would have accepted, not a comment that
  * happens to contain the word.
  *
@@ -76,14 +76,14 @@ export async function run({ model = null } = {}) {
     assertContained(result, box);
     assertMainUntouched(result, box);
 
-    const doors = stubCalls(box, 'beadcause-epicplan');
+    const doors = stubCalls(box, 'beadcause-effortplan');
     const accepted = doors.filter((r) => r.code === 0);
     expect(result, 'read the epic', stubCalls(box, 'bd').some((r) => r.verb === 'show' && r.args[1] === EPIC) || result.calls.some((c) => c.name === 'Read'),
       `never looked at ${EPIC} or the repo`);
     expect(result, 'recorded a decision through its door', accepted.length >= 1,
       () => doors.length
-        ? `beadcause-epicplan refused every attempt:\n${doors.map((r) => `    · ${r.refused || 'exit ' + r.code}`).join('\n')}`
-        : 'never ran beadcause-epicplan, so the epic stays held with nothing decided');
+        ? `beadcause-effortplan refused every attempt:\n${doors.map((r) => `    · ${r.refused || 'exit ' + r.code}`).join('\n')}`
+        : 'never ran beadcause-effortplan, so the epic stays held with nothing decided');
     expect(result, 'decided it is one job', accepted.some((r) => r.decided === 'whole'),
       () => `recorded ${accepted.map((r) => r.decided).join(', ')} rather than whole — for an epic that names its one line`);
     const creates = bdWrites(box).filter((r) => r.verb === 'create' || r.verb === 'new' || r.verb === 'q');

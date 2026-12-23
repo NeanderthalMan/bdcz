@@ -561,7 +561,9 @@ await check('and a URL that is not a URL is not a warning', () => {
  */
 function cli(flag, baseUrl) {
   const dir = fs.mkdtempSync(path.join(tmp, 'cli-'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ baseUrl, token: 'tok' }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ baseUrl }));
+  // The token beside the config, never in it (bc-edydr) — inline, the first load would move it.
+  fs.writeFileSync(path.join(dir, 'api-token.key'), 'tok\n', { mode: 0o600 });
   let run;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     run = spawnSync(process.execPath, [path.join(HERE, '..', 'bin', 'beadcause.js'), flag], {

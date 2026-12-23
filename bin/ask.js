@@ -51,7 +51,7 @@ import { NO_EFFORT_HELP, questionHomeSync } from '../lib/homing.js';
 import { addresseeLabel, meHandles } from '../lib/addressee.js';
 import { bylineFor } from '../lib/byline.js';
 import { cfgForWorkspace } from '../lib/accounts.js';
-import { askTemplate, decisionTail } from '../lib/decision.js';
+import { askTemplate, decisionTail, parseDecision, keepOpenContradictions } from '../lib/decision.js';
 
 const flag = (...names) => names.some((n) => process.argv.includes(n));
 
@@ -63,6 +63,11 @@ function arg(...names) {
   return undefined;
 }
 
+if (flag('--help', '-h')) {
+  console.log('usage: beadcause-ask -w <workspace> -t <title> [-f brief.md] [-p 1] [-b <blocked-issue-id>] [--about <bead>] [--label <l>]... [--parent <effort>] [--for <who|everyone>] [--no-options]');
+  process.exit(0);
+}
+
 const cfg = loadConfig();
 const wsName = arg('--workspace', '-w');
 const title = arg('--title', '-t');
@@ -72,6 +77,13 @@ const blocks = arg('--blocks', '-b');
 // The effort this question is for — bc-or3e3. Left off, it is worked out from `--blocks`;
 // with neither, the command refuses before anything is filed (see below).
 const parentArg = arg('--parent', '--effort');
+// `--about <bead>` — dv-gr6.297. The bead this card is a question *about*, for a proposal or
+// research run that finishes by asking and parks nothing, so `--blocks` has nothing to say.
+// Homed exactly as `beadcause-file --from` homes a bead: the effort above `<bead>`.
+const about = arg('--about');
+// `--label` may repeat (`--label needs-approval --label author-decision`); each goes on the
+// card beside `human`, which is always there.
+const extraLabels = process.argv.flatMap((a, i, all) => (a === '--label' && all[i + 1] ? [all[i + 1]] : []));
 
 /**
  * Who this question is for — and why the default is *this machine's person*.
@@ -100,7 +112,7 @@ const forLabel = addresseeLabel(addressee);
 const ws = findWorkspace(cfg, wsName);
 if (!ws || !title) {
   console.error(
-    'usage: beadcause-ask -w <workspace> -t <title> [-f brief.md] [-p 1] [-b <blocked-issue-id>] [--parent <effort>] [--for <who|everyone>] [--no-options]'
+    'usage: beadcause-ask -w <workspace> -t <title> [-f brief.md] [-p 1] [-b <blocked-issue-id>] [--about <bead>] [--label <l>]... [--parent <effort>] [--for <who|everyone>] [--no-options]'
   );
   console.error(`workspaces: ${clientWorkspaces(cfg).map((w) => w.name).join(', ')}`);
   process.exit(1);
@@ -130,6 +142,16 @@ if (!flag('--no-options', '--free-text')) {
     console.error('');
     console.error('If this is a fact rather than a choice — a password, a number nobody wrote down —');
     console.error('there is nothing to offer and inventing options would be worse: pass --no-options.');
+    process.exit(1);
+  }
+  // An option whose response says "keep it open" but which would close it on a tap is
+  // refused here for the same reason: it is free now and a wrongly closed bead later
+  // (bc-xl7n.307). Only reachable once the block is known to parse.
+  const parsed = parseDecision(body).decision;
+  const bad = keepOpenContradictions(parsed?.options);
+  if (bad.length) {
+    console.error(`beadcause-ask: nothing was asked — option ${bad.map((o) => `\`${o.id}\``).join(', ')} says the bead stays open but would close it.`);
+    console.error('Add `closes: false` to that option (or `defers: true` for "not yet") and run it again.');
     process.exit(1);
   }
 }
@@ -169,6 +191,13 @@ if (blocks && !target) {
 }
 const type = questionType(target?.issue_type);
 
+// `--about` must name a bead that exists, for the reason `--blocks` must: a typo caught now
+// costs a retry, and caught after the create it is a card about nothing.
+if (about && !beadRow(bd, about)) {
+  console.error(`beadcause-ask: no bead ${about} in ${ws.name} — nothing was asked. Check the id and run it again.`);
+  process.exit(1);
+}
+
 /**
  * Under which effort — bc-or3e3, and a refusal for the same reason the decision block is
  * one: it is free here and costs a lost question anywhere later. The Inbox groups a
@@ -183,6 +212,12 @@ const type = questionType(target?.issue_type);
  */
 let parent = String(parentArg || '').trim();
 if (!parent && blocks) parent = questionHomeSync(bd, { parks: [blocks] }).parent;
+let homedBy = parent ? 'named with --parent' : '';
+if (!parent && about) {
+  const home = questionHomeSync(bd, { about: [about] });
+  parent = home.parent;
+  homedBy = home.why;
+}
 if (!parent && !blocks) {
   console.error(`beadcause-ask: nothing was asked. ${NO_EFFORT_HELP}`);
   process.exit(1);
@@ -195,6 +230,7 @@ const out = bd([
   '--priority', String(priority),
   ...(parent ? ['--parent', parent, '--no-inherit-labels'] : []),
   '--label', 'human',
+  ...extraLabels.flatMap((l) => ['--label', l]),
   ...(forLabel ? ['--label', forLabel] : []),
   '--description', body,
   '--json',
@@ -212,4 +248,4 @@ if (blocks) {
   if (note) console.error(`beadcause-ask: ${note}`);
 }
 
-console.log(id);
+console.log(about && parent ? `${id} under ${parent}${homedBy ? `, from ${about}` : ''}` : id);

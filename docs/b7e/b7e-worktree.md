@@ -22,7 +22,7 @@ mentioned again) — and leaves an already-real directory alone with the same ad
 the equivalent borrow for the seven `public/vendor` bundles (bc-oqu7: links, never copies;
 bc-slxm, bc-0i27.25: a real directory holding seven links, never one symlinked directory
 itself). And it **reports `HEAD` beside local `main` and `origin/main`**, naming the case
-explicitly when this worktree is behind local `main` — the one `git reset --hard main` has
+explicitly when this worktree is behind local `main` — the one `git -C <worktree> reset --hard main` has
 to fix by hand, which this command deliberately never runs itself: rewriting a worktree's
 history out from under whoever is about to start editing it is a bigger claim than "make it
 runnable".

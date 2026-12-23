@@ -42,6 +42,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -55,7 +56,7 @@ fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 const { orphanCensus, describeOrphan, describeCensus, createOrphanWatch } = await import(LIB('orphancensus.js'));
 const { indexFrom, PARENT_EDGE } = await import(LIB('ancestry.js'));
 const { NO_ROOT_ABOVE } = await import(LIB('underroot.js'));
-const { MERGE_LABEL } = await import(LIB('mergebead.js'));
+const { MERGE_LABEL, STRANDED_LABEL } = await import(LIB('mergebead.js'));
 const { DELIVERY_LABEL } = await import(LIB('delivery.js'));
 const { supersedeLabel } = await import(LIB('superseded.js'));
 
@@ -176,10 +177,17 @@ await check('THE MERGE #NNN GENRE IS UNROOTED BUT NEVER ORDINARY', () => {
   assert.equal(c.mergeGenre, 2);
 });
 
+await check('a stranded card (pr-stranded, bc-xl7n.321.3) is merge genre too, not an ordinary orphan', () => {
+  const idx = indexFrom([row('zz-root', { priority: 0 }), row('zz-stranded', { labels: ['human', STRANDED_LABEL] })].join('\n'));
+  const c = orphanCensus(idx);
+  assert.equal(c.ordinary.includes('zz-stranded'), false);
+  assert.equal(c.mergeGenre, 1);
+});
+
 await check('A SUPERSEDED BEAD IS UNROOTED BUT NEVER ORDINARY', () => {
   // A bead carrying `superseded-by:<id>` has been looked at and decided against, so it is
   // exactly not a bead "nothing has decided above". `strandingsIn` (lib/rootclose.js) and
-  // `worthSaying` (lib/epicdone.js) both already drop it; this file used to count it.
+  // `worthSaying` (lib/effortdone.js) both already drop it; this file used to count it.
   // The label is spelled by lib/superseded.js's own helper, so a change to it lands here.
   const c = orphanCensus(supersededIdx());
   assert.deepEqual(c.ordinary, ['zz-orphan']);
@@ -482,7 +490,7 @@ await check('a workspace it could not read leaves its last shape alone, so the n
 console.log('\nthe sweep is called, and reports its own failure like every sweep beside it\n');
 
 {
-  const server = read('lib/server.js');
+  const server = daemonSource();
   await check('the poll cycle calls the sweep', () => assert.match(server, /await sweepOrphanCensus\(\);/));
   await check('and reports its own failure, like every other sweep in the cycle', () =>
     assert.match(server, /sweepFailed\('the orphan-census sweep'/)

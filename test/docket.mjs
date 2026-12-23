@@ -465,6 +465,20 @@ check('the index is roots with children, newest activity first', () => {
   assert.equal(rows[0].counts.total, 4);
 });
 
+check('the index leaves out a closed lone P0, and keeps every other finished effort (bc-gjuje.8)', () => {
+  const rec = chronicleFrom(
+    [
+    { id: 'r-1', title: 'A closed lone P0', status: 'closed', issue_type: 'task', priority: 0, closed_at: '2026-12-01T00:00:00Z' },
+    { id: 'r-2', title: 'An open lone P0', status: 'open', issue_type: 'task', priority: 0 },
+    { id: 'r-3', title: 'A closed epic', status: 'closed', issue_type: 'epic', priority: 2, closed_at: '2026-12-01T00:00:00Z' },
+    { id: 'r-4', title: 'A closed P0 with a child', status: 'closed', issue_type: 'task', priority: 0, closed_at: '2026-12-01T00:00:00Z' },
+    { id: 'r-4.1', title: 'Its child', status: 'closed', issue_type: 'task', priority: 2, closed_at: '2026-12-01T00:00:00Z', dependencies: [{ issue_id: 'r-4.1', depends_on_id: 'r-4', type: 'parent-child' }] },
+    { id: 'r-5', title: 'A closed /bdcz root', status: 'closed', issue_type: 'task', priority: 0, labels: ['effort'], closed_at: '2026-12-01T00:00:00Z' },
+  ].map((r) => JSON.stringify(r)).join('\n')
+  );
+  assert.deepEqual(epicsFrom(rec).map((r) => r.id).sort(), ['r-2', 'r-3', 'r-4', 'r-5']);
+});
+
 /* ------------------------------------------------------------- the page reads */
 
 check('public/docket.js writes nothing', () => {

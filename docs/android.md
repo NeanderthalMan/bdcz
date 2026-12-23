@@ -470,7 +470,7 @@ a different *kind* of arrival.
 
 **Three of those emitters live in the poller, where `bus` is not a name.** `createApp` is
 one long closure holding `bus`, `bd`, `advocates` and `syncer` as locals; `startPoller` is
-a separate top-level function beside it that gets the same objects as `app.bus`, `app.bd`
+a separate top-level function (in `lib/poller.js` since bc-xhswd) that gets the same objects as `app.bus`, `app.bd`
 and so on. So a line copied down from one to the other parses, boots, and throws
 `bus is not defined` on the first deploy the daemon settles — which is bc-gdub, filed by
 the daemon against itself, and it cost every settled deploy its card on the phone while
@@ -501,7 +501,7 @@ destructured `const { unit } = requireUnit(...)` where `requireUnit` returns `{ 
 
 `epicDoneEvent` sat in `lib/news.js` for a day with nothing calling it, and the gap was
 deliberate: the *shape* of the card is a decision about layout, and the *moment* an epic
-finishes is a judgement. bc-ka5y.15.2 is the judgement, and it is `lib/epicdone.js`.
+finishes is a judgement. bc-ka5y.15.2 is the judgement, and it is `lib/effortdone.js`.
 
 **There is no call site to hook, so the trigger is a diff.** Nothing in this app closes an
 epic on its own. `lib/bd.js` refuses an epic close on a merge reason — *a pull request is
@@ -545,7 +545,7 @@ token caller — an agent, `bin/deliver.js`, an ntfy action button, the poller i
 null and always has, so `actor` already means, exactly, *a person tapped this here*. The
 record is taken in **`Bd.run`**, the single funnel every `bd close` this daemon spawns goes
 through, rather than at the handlers that close things: a fifth path added next month gets
-the suppression without knowing `lib/epicdone.js` exists, and the failure mode of forgetting
+the suppression without knowing `lib/effortdone.js` exists, and the failure mode of forgetting
 a registration would be a chime for an epic you closed while watching the screen.
 
 The ledger is **not** drained by the sweep that reads it, and that is the ordering trap.
@@ -569,7 +569,7 @@ and counting only children would tell you an epic of eleven adopted beads finish
 nothing under it. Closed only — an epic can be closed over a `deferred` child, and calling
 a deferred bead finished would be the count inventing a fact.
 
-`test/epicdone.mjs` covers it, including a real `Bd` against a stub `bd` binary, so the
+`test/effortdone.mjs` covers it, including a real `Bd` against a stub `bd` binary, so the
 suppression is proved through the funnel rather than by reading a line of `lib/bd.js`.
 
 ### How many beads has this tracker filed under nothing? — counted, at last
@@ -615,7 +615,7 @@ decided *against*.** A bead carrying `superseded-by:<id>` has been looked at and
 duplicate of work living somewhere else, so counting it among the beads *nothing* has
 decided above inflates the very number this file exists to keep honest, and spends a
 `[census]` line naming resolved work. Both siblings in the family already drop it —
-`strandingsIn` (`lib/rootclose.js`) and `createEpicWatch`'s
+`strandingsIn` (`lib/rootclose.js`) and `createEffortWatch`'s
 `worthSaying` — and it is the same label read, from `lib/superseded.js`, that they read.
 Still counted into `unrooted`, like the merge genre: having no root above it is a true
 thing to say about it. **Which is why `mergeGenre` is counted rather than inferred** —
@@ -629,7 +629,7 @@ bead that stays unrooted for a week would otherwise be the same line every cycle
 long as the daemon runs, which teaches nobody to read it. What that buys is exactly what
 the bead asks for — a rise is still noticeable, because every bead that newly becomes an
 ordinary orphan produces one `[census]` line the moment it does, whether the workspace
-already had none or already had fifty. Unlike `lib/epicdone.js`'s watcher, there is no
+already had none or already had fifty. Unlike `lib/effortdone.js`'s watcher, there is no
 quiet first pass: a restart is not a milestone that would chime falsely, and the whole
 point of this file is that the count was otherwise invisible, so naming every ordinary
 orphan already on the tracker the first time the daemon looks is the feature working, not
@@ -1751,7 +1751,9 @@ cases and the inert tap, the working copy must pass all of them.
 ## Discussing a question on the Mac
 
 Some questions can't be answered with two taps — you want to argue with someone
-first. **Discuss in a Claude session on the Mac** opens an iTerm2 window with
+first. **Discuss in a terminal…**, in any card's ⋮ (bc-9z15f), opens the terminal sheet on that bead:
+this phone, the desktop, or any other machine connected to beadcause (a Mac whose
+watcher polls this daemon shows the tmux window as a tab of its watch). `POST /api/session`, below, still opens a window with
 `claude` already reading that bead, from the phone, over the tailnet.
 
 **Where the session starts** decides everything else, so there are two modes.

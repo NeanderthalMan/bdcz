@@ -210,6 +210,32 @@ await check('a bead somebody else claimed holds its twin too', async () => {
   assert.match(whyFor(card, 'x-2'), /x-1 is the same job, and is already in progress/, `got: ${whyFor(card, 'x-2')}`);
 });
 
+/** bc-xl7n.444: one template title, different commands — different jobs. */
+await check('skill-miss titles naming different commands are not twins', async () => {
+  const { opened } = await tick({
+    ready: [bead('x-2', 'b7e-apply keeps being done by hand — fix how workers find it')],
+    inProgress: [{ id: 'x-1', title: 'b7e-watch keeps being done by hand — fix how workers find it', status: 'in_progress' }],
+  });
+  assert.deepEqual(opened, ['x-2']);
+});
+
+await check('an in_progress bead labelled human holds nothing as a twin', async () => {
+  const { opened } = await tick({
+    ready: [bead('x-2', TITLE)],
+    inProgress: [{ id: 'x-1', title: TITLE, status: 'in_progress', labels: ['human'] }],
+  });
+  assert.deepEqual(opened, ['x-2']);
+});
+
+await check('the same skill-miss title is still a twin', async () => {
+  const t = 'b7e-watch keeps being done by hand — fix how workers find it';
+  const { opened } = await tick({
+    ready: [bead('x-2', t)],
+    inProgress: [{ id: 'x-1', title: t, status: 'in_progress' }],
+  });
+  assert.deepEqual(opened, []);
+});
+
 /**
  * What a looser comparison would have cost. These two are opposite beads sharing six of
  * seven words — the pair `DUPE_THRESHOLD` was chosen off, in lib/dupe.js — and merging

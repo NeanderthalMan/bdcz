@@ -429,12 +429,13 @@ check('the pill ids and the view ids are the same words', () => {
   // the Inbox pill as `kinds: ['question', 'pr']` and drawn as its Kind filter.
   const claimed = [...src.matchAll(/(?:views|kinds): \[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/'([a-z.]+)'/g)].map((x) => x[1]));
   // And one view has no pill on purpose: `config` is the Settings screen since
-  // bc-qzng7.1, reached from the ⚙ button beside the space name (public/spacebar.js,
-  // since bc-qzng7.13; the picker's first row before that) rather than from the row. Named here so a *second* pill-less view
+  // bc-qzng7.1, reached from the Settings row in the bdcz mark's menu (public/accountbar.js,
+  // since bc-sw7x5; a ⚙ beside the space name from bc-qzng7.13, the picker's first row
+  // before that) rather than from the row. Named here so a *second* pill-less view
   // still fails this check — it is the exception, not a loosening.
-  const NO_PILL = { config: 'public/spacebar.js' };
+  const NO_PILL = { config: 'public/accountbar.js' };
   for (const [view, door] of Object.entries(NO_PILL)) {
-    assert.ok(read(door).includes('id="space-settings"'), `${view} has no pill and ${door} no longer opens it`);
+    assert.ok(read(door).includes("btn.id = 'open-settings'"), `${view} has no pill and ${door} no longer opens it`);
   }
   for (const v of route.VIEWS.filter((one) => !NO_PILL[one.id])) {
     assert.ok(pills.includes(v.id) || claimed.includes(v.id), `the view ${v.id} has no pill of that name`);

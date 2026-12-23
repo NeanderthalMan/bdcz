@@ -40,6 +40,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (name) => path.join(HERE, '..', 'lib', name);
@@ -583,7 +584,7 @@ await check('bin/router.js arms them too — after the port is held, and never a
 });
 
 await check('every swallowed failure in the poll cycle reports', () => {
-  const src = fs.readFileSync(LIB('server.js'), 'utf8');
+  const src = daemonSource();
   const named = [...src.matchAll(/sweepFailed\('([^']+)'/g)].map((m) => m[1]);
   // The self-clocked sweeps report through `kickDetachedSweeps` with the `label` of their
   // entry in lib/detachedsweeps.js rather than a literal here — bc-xl7n.268.
@@ -638,11 +639,14 @@ await check('every swallowed failure in the poll cycle reports', () => {
       // answer rather than throwing, so what reaches this catch is the sweep's own
       // bookkeeping — the same bar `sweepAdopts` beside it is held to.
       'the duplicate sweep',
-      // lib/epicdone.js. `createEpicWatch().sweep` lands a tracker it could not read in
+      // lib/effortdone.js. `createEffortWatch().sweep` lands a tracker it could not read in
       // its outcome and leaves that workspace's snapshot alone, so what reaches this
       // catch is the watcher's own bookkeeping — and getting it wrong is quiet twice
       // over, because the symptom is a milestone that never chimes.
       'the epic-done sweep',
+      // lib/bgstop.js — bc-4ictp. Each `claude stop` failure is logged and carried in its
+      // answer, so what reaches this catch is a synchronous throw from the sweep itself.
+      'the idle background-session stop',
       // lib/incidentsweep.js — bc-ip8t0.18. `sweep` never rejects; this catch is its dispatch failing.
       'the incident follow-up sweep',
       // lib/storesync.js — bc-ip8t0.35. `sweep` catches its own pass; this is its dispatch failing.

@@ -23,7 +23,9 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { removeTreeSync } from './helpers/tmp.mjs';
-import { summarize, tooLong, SPILL_LINES } from '../lib/context.js';
+import { summarize, tooLong, SPILL_LINES, landedLine } from '../lib/context.js';
+import { workPromptFor, remoteSshFor, remoteBeadsDirFor } from '../lib/session.js';
+import { attemptDigest, gatherAttempts } from '../lib/attemptdigest.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -172,7 +174,22 @@ const configDir = path.join(tmp, 'config');
 fs.mkdirSync(configDir, { recursive: true });
 fs.writeFileSync(
   path.join(configDir, 'config.json'),
-  JSON.stringify({ bdBin: FAKE_BD, actor: 'beadcause-test', workspaces: [{ name: 'ctx-ws', dir: WS_DIR }], sessionDirs: { 'ctx-ws': REPO } }, null, 2)
+  JSON.stringify({ bdBin: FAKE_BD, actor: 'beadcause-test', workspaces: [{ name: 'ctx-ws', dir: WS_DIR }], sessionDirs: { 'ctx-ws': REPO }, remoteWorkspaces: { 'far-ws': { url: 'http://far.example:4318', ssh: 'studio' } } }, null, 2)
+);
+
+// Two outcomes the advocate recorded for the bead (bc-jdmuj): `b7e-context` prints the
+// same digest of them that a retry's brief carries.
+fs.mkdirSync(path.join(configDir, 'attempts', 'ctx-ws'), { recursive: true });
+fs.writeFileSync(
+  path.join(configDir, 'attempts', 'ctx-ws', 'cx-epic.1.json'),
+  JSON.stringify({
+    bead: 'cx-epic.1',
+    workspace: 'ctx-ws',
+    outcomes: [
+      { reason: 'timed-out', ending: 'timeout', why: 'still open after 2h', detail: '', lastWords: 'Stopped halfway.', at: '2026-01-01T00:00:00Z', model: 'sonnet', effort: null, attempt: 1 },
+      { reason: 'refused', ending: 'unfinished', why: '', detail: 'Permission denied', lastWords: '', at: '2026-01-01T04:00:00Z', model: 'opus', effort: 'high', attempt: 2 },
+    ],
+  })
 );
 
 const OUT = path.join(tmp, 'spill');
@@ -228,6 +245,7 @@ check('the report exits 0 and carries every section, in order', () => {
   assert.equal(report.status, 0, report.stderr);
   const order = [
     'has NO CLAUDE.md',
+    'b7e-counterproof --dir <worktree> <fixed-path>... -- <suite>...',
     '## Bead',
     '## Thread',
     '## Depends on',
@@ -236,6 +254,7 @@ check('the report exits 0 and carries every section, in order', () => {
     '## Plan group',
     '## Files it expects to touch',
     '## Earlier work and main',
+    '## Earlier attempts',
     '## Debriefs',
     '## Notes about this repo',
   ];
@@ -245,6 +264,19 @@ check('the report exits 0 and carries every section, in order', () => {
     assert.ok(i > at, `"${s}" missing or out of order`);
     at = i;
   }
+});
+
+check('b7e-counterproof is named on the first screen, where a session cutting the report with head still sees it (bc-tnd4y.36)', () => {
+  const head = report.stdout.split('\n').slice(0, 5).join('\n');
+  assert.match(head, /`b7e-counterproof --dir <worktree> <fixed-path>\.\.\. -- <suite>\.\.\.`/, head);
+  // Bare, a worktree session runs the main checkout's copy, which reverts against main and
+  // runs main's suites — a false "did not flip" (bc-pbu7q c4, as AFFECTED_LINE for b7e-affected).
+  assert.doesNotMatch(report.stdout, /`b7e-counterproof <fixed-path>/, head);
+});
+
+check('the first-screen counterproof line names the line-range form, for one fix among two in a file (bc-tnd4y.47)', () => {
+  const head = report.stdout.split('\n').slice(0, 5).join('\n');
+  assert.match(head, /`<path>:<a>-<b>` reverts only the changes on those lines/, head);
 });
 
 check('the bead bare-argument form gives the same report', () => {
@@ -300,6 +332,28 @@ check('earlier work finds the commit naming the bead, and says pull requests cou
   assert.match(section, /[Pp]ull requests could not be checked/);
 });
 
+const gathered = await gatherAttempts({ workspace: 'ctx-ws', bead: 'cx-epic.1', dir: REPO, configDir });
+const wholeDigest = attemptDigest(gathered);
+// What the retry's brief is handed (bc-xl7n.395.3): the last attempt is told by
+// `outcomeBrief`, so its digest cuts that one to a line. session.js reads its config at
+// import, hence the env first.
+process.env.BEADCAUSE_CONFIG_DIR = configDir;
+const { retryDigest } = await import('../lib/session.js');
+const { readOutcomes } = await import('../lib/attemptoutcome.js');
+const retryText = retryDigest(gathered, readOutcomes('ctx-ws', 'cx-epic.1', { dir: configDir }).at(-1));
+check('earlier attempts: every attempt whole, oldest first — what a retry is told and more', () => {
+  const section = report.stdout.split('## Earlier attempts\n')[1].split('\n## ')[0];
+  assert.equal(section.trim(), wholeDigest.trim());
+  // Every attempt the retry's digest names is here under the same heading; the last one,
+  // a line there, is a whole block here because nothing above it tells it.
+  const heads = retryText.match(/\*\*Attempt \d+\*\*[^\n]*?ended `[^`]+`(?: · verdict `[^`]+`)?/g) || [];
+  assert.equal(heads.length, gathered.length, retryText);
+  for (const h of heads) assert.ok(section.includes(h), `missing from b7e-context: ${h}`);
+  assert.match(retryText, /Every attempt before the last/);
+  assert.ok(section.indexOf('**Attempt 1** — sonnet · ended `timed-out`') < section.indexOf('**Attempt 2** — opus, effort high · ended `refused`'));
+  assert.match(section, /gate: no gate run/);
+});
+
 check('the debriefs and notes sections are present and honest when empty', () => {
   assert.match(report.stdout, /own earlier run left this note/);
   assert.match(report.stdout, /## Notes about this repo\n.*noted nothing/);
@@ -325,6 +379,70 @@ check('summarize: a prose block is not a table, and tooLong follows SPILL_LINES'
   assert.equal(tooLong('x\n'.repeat(SPILL_LINES - 1)), false);
   assert.equal(tooLong('x\n'.repeat(SPILL_LINES + 1)), true);
   assert.equal(tooLong('y'.repeat(20000)), true);
+});
+
+check('landedLine: bc-xl7n.405 — the b7e-landed verdict is printed, and silence is empty', () => {
+  const commits = [{ sha: 'abcdef0123456789', subject: 'bc-x.2: fix it' }];
+  assert.match(landedLine({ ok: true, verdict: 'landed', base: 'origin/main', commits }), /ALREADY ON origin\/main — abcdef01 bc-x.2: fix it/);
+  assert.match(landedLine({ ok: true, verdict: 'superseded', supersededBy: 'bc-y', supersededLanded: true, base: 'origin/main', commits }), /superseded by bc-y, which is on origin\/main/);
+  assert.equal(landedLine({ ok: true, verdict: 'no-evidence', quick: true, id: 'bc-x.1', base: 'origin/main', family: [] }), '');
+  const family = [{ sha: 'abcdef0123456789', subject: 'bc-x.7.2: fix it', ids: ['bc-x.7.2'] }];
+  assert.match(landedLine({ ok: true, verdict: 'no-evidence', quick: true, id: 'bc-x.7.1', base: 'origin/main', family }), /no commit on origin\/main names bc-x.7.1, but a sibling's did — abcdef01 bc-x.7.2: fix it/);
+  // One dot deep the family is the whole epic, so a sibling there says nothing.
+  assert.equal(landedLine({ ok: true, verdict: 'no-evidence', quick: true, id: 'bc-x.1', base: 'origin/main', family }), '');
+  const un = { ok: true, verdict: 'unlanded', id: 'bc-x.1', base: 'origin/main', branch: 'worktree-x-1', ahead: 2 };
+  assert.match(landedLine({ ...un, github: { open: { number: 729 } } }), /branch worktree-x-1 has unlanded work, 2 commits ahead; #729 is open for it/);
+  assert.match(landedLine({ ...un, github: { merged: { number: 700 } } }), /GitHub says branch worktree-x-1 merged as #700/);
+  assert.doesNotMatch(landedLine({ ...un, github: { merged: { number: 700 } } }), /not on origin/);
+  assert.equal(landedLine({ error: 'boom' }), '');
+  assert.equal(landedLine(null), '');
+});
+
+check('a remote workspace says how to run it, over its ssh alias (bc-ip8t0.86)', () => {
+  const r = run(['-w', 'far-ws', '-b', 'fw-1']);
+  assert.equal(r.status, 4);
+  assert.match(r.stderr, /"far-ws" is a remote workspace served from studio/);
+  assert.match(r.stderr, /ssh studio "bash -lc 'b7e-context -w far-ws -b fw-1'"/);
+});
+
+check('the work brief names the ssh route only for a remote workspace (bc-ip8t0.86)', () => {
+  const bead = { id: 'fw-1', title: 'x' };
+  const remote = workPromptFor('far-ws', bead, 1, null, 'me', { remoteSsh: 'studio' });
+  assert.match(remote, /remote workspace\.\*\* far-ws's tracker lives on `studio`/);
+  assert.match(remote, /ssh studio "bash -lc 'b7e-context -w far-ws -b <bead>'"/);
+  assert.doesNotMatch(remote, /zsh -lc/);
+  assert.doesNotMatch(workPromptFor('far-ws', bead, 1, null, 'me'), /remote workspace\.\*\*/);
+  // The Start block's own commands are the ones a session runs first, so they carry the route too.
+  assert.match(remote, /^    ssh studio "bash -lc 'b7e-context -w far-ws -b fw-1'"$/m);
+  // Review c5: an ssh login shell starts in $HOME, where bd finds a stray ~/.beads, so the
+  // bd lines name the workspace's tracker.
+  assert.match(remote, /^    ssh studio "bash -lc 'BEADS_DIR=~\/beads\/far-ws\/\.beads bd update fw-1 --claim'"$/m);
+  assert.match(remote, /ssh studio "bash -lc 'BEADS_DIR=~\/beads\/far-ws\/\.beads bd show <bead>'"/);
+  const named = workPromptFor('far-ws', bead, 1, null, 'me', { remoteSsh: 'studio', remoteBeadsDir: '~/trackers/far/.beads' });
+  assert.match(named, /^    ssh studio "bash -lc 'BEADS_DIR=~\/trackers\/far\/\.beads bd update fw-1 --claim'"$/m);
+  assert.match(remote, /--agent=\$BEADCAUSE_AGENT --bead=\$BEADCAUSE_BEAD/);
+  // Review c6: the two that read the repo they run in are told to cd into it first.
+  assert.match(remote, /`b7e-sessions` and `beadcause-memory` also read the repo[\s\S]*`cd <far-ws's checkout there> &&`/);
+  const local = workPromptFor('far-ws', bead, 1, null, 'me');
+  assert.match(local, /^    b7e-context -w far-ws -b fw-1$/m);
+  assert.match(local, /^    bd update fw-1 --claim$/m);
+});
+
+check('remoteSshFor: the alias only for a remote workspace this machine does not serve (bc-ip8t0.86)', () => {
+  const remoteWorkspaces = { 'far-ws': { url: 'http://far.example:4318', ssh: 'studio' }, 'bare-ws': { url: 'http://far.example:4318' } };
+  assert.equal(remoteSshFor({ workspaces: [{ name: 'ctx-ws' }], remoteWorkspaces }, 'far-ws'), 'studio');
+  assert.equal(remoteSshFor({ workspaces: [{ name: 'far-ws' }], remoteWorkspaces }, 'far-ws'), null);
+  assert.equal(remoteSshFor({ workspaces: [], remoteWorkspaces }, 'bare-ws'), null);
+  assert.equal(remoteSshFor({ workspaces: [{ name: 'ctx-ws' }], remoteWorkspaces }, 'ctx-ws'), null);
+});
+
+check('remoteBeadsDirFor: the entry\'s dir, spelled under ~ for the serving host (bc-ip8t0.86 c5)', () => {
+  const home = os.homedir();
+  const cfgWith = (dir) => ({ workspaces: [], workspaceRoots: ['/nowhere'], remoteWorkspaces: { 'far-ws': { url: 'http://far.example:4318', ssh: 'studio', ...(dir ? { dir } : {}) } } });
+  assert.equal(remoteBeadsDirFor(cfgWith('~/beads/far-ws'), 'far-ws'), '~/beads/far-ws/.beads');
+  assert.equal(remoteBeadsDirFor(cfgWith(path.join(home, 'x', '.beads')), 'far-ws'), '~/x/.beads');
+  assert.equal(remoteBeadsDirFor(cfgWith('/srv/t/.beads'), 'far-ws'), '/srv/t/.beads');
+  assert.equal(remoteBeadsDirFor(cfgWith("/srv/it's here"), 'far-ws'), '~/beads/far-ws/.beads');
 });
 
 console.log(failures ? `\n${failures} failed\n` : '\nall passed\n');

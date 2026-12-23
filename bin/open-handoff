@@ -109,6 +109,8 @@ DAEMON_BODY=""; DAEMON_CODE=""; DAEMON_RC=0
 # such rule, `bd` walks up from <dir> to the nearest .beads. The graph it names is then
 # matched against `.workspaces[].dir` in the config. No match leaves WS empty: the daemon
 # path is skipped with the reason, and the fallback opens the window anyway. -w overrides.
+#
+# Echoes `<name>\t<.beads dir>`, so the prefix check below can read that graph's prefix.
 workspace_for() {
   command -v jq >/dev/null && [ -r "$CFG" ] || return 0
   local sh bd where want
@@ -118,26 +120,96 @@ workspace_for() {
   where="$(printf '%s' "$where" | jq -r '.path // empty' 2>/dev/null || true)"
   [ -n "$where" ] || return 0
   want="$(cd "$where" 2>/dev/null && pwd -P || echo "$where")"
-  # Then the remote ones (bc-d2ope), each at its `dir` or, like lib/remotews.js
-  # `findWorkspace`, at `<root>/<name>/.beads` for each workspaceRoot and ~/beads.
-  { jq -r '.workspaces[]? | "\(.name)\t\(.dir)"' "$CFG" 2>/dev/null
-    jq -r --arg home "$HOME" '
-      ((.workspaceRoots // []) + [$home + "/beads"]) as $roots
-      | (.remoteWorkspaces // {}) | to_entries[]
-      | .key as $n
-      | if (.value.dir // "") != "" then [.value.dir] else [$roots[] | . + "/" + $n] end
-      | .[] | "\($n)\t\(sub("^~"; $home) | if endswith("/.beads") then . else . + "/.beads" end)"
-    ' "$CFG" 2>/dev/null
-  } | { found=""; while IFS=$'\t' read -r name dir; do
+  workspace_list | { found=""; while IFS=$'\t' read -r name dir; do
     # No `break`: closing the pipe early SIGPIPEs the jq still writing, and under
     # pipefail that is exit 141 out of the whole script. Read to the end; first match wins.
     [ -z "$found" ] && [ -n "$dir" ] || continue
     if [ "$dir" = "$where" ] || [ "$(cd "$dir" 2>/dev/null && pwd -P || true)" = "$want" ]; then
-      echo "$name"; found=1
+      printf '%s\t%s\n' "$name" "$dir"; found=1
     fi
   done; }
 }
-[ -n "$WS" ] || WS="$(workspace_for)"
+
+# Every workspace the config names, one `<name>\t<.beads dir>` a line: the local ones at
+# their `dir`, then the remote ones (bc-d2ope), each at its `dir` or, like lib/remotews.js
+# `findWorkspace`, at `<root>/<name>/.beads` for each workspaceRoot and ~/beads.
+#
+# Never fails (bc-7xgdr review): a config jq cannot read, or a remoteWorkspaces value of the
+# wrong shape, lists nothing rather than taking the script down under set -e/pipefail.
+workspace_list() {
+  jq -r '.workspaces[]? | "\(.name)\t\(.dir)"' "$CFG" 2>/dev/null || true
+  jq -r --arg home "$HOME" '
+    ((.workspaceRoots // []) + [$home + "/beads"]) as $roots
+    | (.remoteWorkspaces // {}) | to_entries[]
+    | .key as $n
+    | if (.value.dir // "") != "" then [.value.dir] else [$roots[] | . + "/" + $n] end
+    | .[] | "\($n)\t\(sub("^~"; $home) | if endswith("/.beads") then . else . + "/.beads" end)"
+  ' "$CFG" 2>/dev/null || true
+}
+
+# The id prefix a graph writes (`mp` for melody-app), read off disk with no `bd`
+# call: metadata.json's `dolt_database`, else the one database directory under
+# embeddeddolt/. Empty when neither says — a remote workspace with no local copy, a graph
+# laid out some other way — and empty means "unknown", never "different".
+prefix_of() {
+  local d="$1" p="" subs=""
+  [ -n "$d" ] && [ -d "$d" ] || return 0
+  p="$(jq -r '.dolt_database // empty' "$d/metadata.json" 2>/dev/null || true)"
+  if [ -z "$p" ] && [ -d "$d/embeddeddolt" ]; then
+    subs="$(cd "$d/embeddeddolt" && for s in */; do [ -d "$s" ] && printf '%s\n' "${s%/}"; done)"
+    [ "$(printf '%s' "$subs" | grep -c .)" = 1 ] && p="$subs"
+  fi
+  case "$p" in *[!A-Za-z0-9]*) p="" ;; esac
+  printf '%s\n' "$p"
+}
+
+# The first configured workspace whose graph writes this handoff's id prefix.
+workspace_by_prefix() {
+  command -v jq >/dev/null && [ -r "$CFG" ] || return 0
+  local want="${ID%%-*}"
+  [ -n "$want" ] && [ "$want" != "$ID" ] || return 0
+  workspace_list | { found=""; while IFS=$'\t' read -r name dir; do
+    [ -z "$found" ] && [ -n "$dir" ] || continue
+    if [ "$(prefix_of "$dir")" = "$want" ]; then echo "$name"; found=1; fi
+  done; }
+}
+
+# Whether the graph at <.beads dir> actually has $ID, asked of bd itself. A database name is
+# not an issue prefix (one real graph is database `sm`, ids `sl-`) and a graph can hold
+# moved or imported ids, so a prefix mismatch alone never moves a handoff out of the graph
+# that has it (#662 review c2). Any failure to answer means "not shown to be there".
+graph_holds_id() {
+  local d="$1" sh bd got
+  [ -n "$d" ] || return 1
+  sh="$(command -v zsh || command -v bash)"
+  bd="$(jq -r '.bdBin // "bd"' "$CFG" 2>/dev/null || echo bd)"
+  got="$(cd "$DIR" 2>/dev/null && BEADS_DIR="$d" "$sh" -c "$(printf '%q' "$bd") show $(printf '%q' "$ID") --json" 2>/dev/null || true)"
+  got="$(printf '%s' "$got" | jq -r '.[0].id // empty' 2>/dev/null || true)"
+  [ "$got" = "$ID" ]
+}
+
+# bc-7xgdr: the graph <dir> resolves is not always the one the handoff is in. A session in a
+# repo with no .beads of its own (daw-mcp) resolves to whatever graph bd walks up to
+# (beadcause's), while its handoff was filed in another (mp-1e3, in melody-app). So
+# when nothing resolved, or the resolved graph's prefix is known and is not the id's, the
+# workspace whose graph writes the id's prefix wins — and that is said out loud. A graph
+# whose prefix cannot be read, or that bd shows has the id anyway, is trusted as before.
+# -w still decides when given.
+if [ -z "$WS" ]; then
+  RESOLVED="$(workspace_for || true)"
+  WS="${RESOLVED%%$'\t'*}"
+  RES_DIR=""; [ "$RESOLVED" = "$WS" ] || RES_DIR="${RESOLVED#*$'\t'}"
+  ID_PREFIX="${ID%%-*}"
+  RES_PREFIX="$(prefix_of "$RES_DIR")"
+  if [ -z "$WS" ] || { [ -n "$RES_PREFIX" ] && [ "$RES_PREFIX" != "$ID_PREFIX" ] && ! graph_holds_id "$RES_DIR"; }; then
+    BY_PREFIX="$(workspace_by_prefix || true)"
+    if [ -n "$BY_PREFIX" ] && [ "$BY_PREFIX" != "$WS" ]; then
+      if [ -n "$WS" ]; then RES_SAID="the '$WS' graph"; else RES_SAID="no configured graph"; fi
+      echo "open-handoff: $DIR resolves $RES_SAID, which does not have $ID — using '$BY_PREFIX', whose graph is named ${ID_PREFIX}" >&2
+      WS="$BY_PREFIX"
+    fi
+  fi
+fi
 
 # ---------------------------------------------------------------- path 1: daemon
 #
@@ -163,8 +235,20 @@ daemon_base() {
     echo "http://127.0.0.1:$(jq -r '.port // 4318' "$CFG" 2>/dev/null || echo 4318)"
   fi
 }
+# Tokens are in `.key` files since bc-edydr (lib/apitoken.js): a remote entry names its
+# own in `tokenFile` (relative to the config directory), this install's is api-token.key.
+# An inline token from an older config is still honoured first.
 daemon_token() {
-  jq -r --arg w "$WS" '(.remoteWorkspaces[$w].token // .token) // empty' "$CFG" 2>/dev/null || true
+  local dir tok file
+  dir=$(dirname "$CFG")
+  tok=$(jq -r --arg w "$WS" '.remoteWorkspaces[$w].token // empty' "$CFG" 2>/dev/null || true)
+  if [ -z "$tok" ] && is_remote; then
+    file=$(jq -r --arg w "$WS" '.remoteWorkspaces[$w].tokenFile // empty' "$CFG" 2>/dev/null || true)
+    case "$file" in "") ;; /*) tok=$(head -n 1 "$file" 2>/dev/null | tr -d '[:space:]') ;; *) tok=$(head -n 1 "$dir/$file" 2>/dev/null | tr -d '[:space:]') ;; esac
+  fi
+  [ -n "$tok" ] || tok=$(jq -r '.token // empty' "$CFG" 2>/dev/null || true)
+  [ -n "$tok" ] || tok=$(head -n 1 "$dir/api-token.key" 2>/dev/null | tr -d '[:space:]')
+  printf '%s\n' "$tok"
 }
 
 # Does this handoff need *this* Mac (`host:mac` / `host:macos`, lib/hostbound.js)? Asked

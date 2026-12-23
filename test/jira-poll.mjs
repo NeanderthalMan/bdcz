@@ -36,6 +36,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (name) => path.join(HERE, '..', 'lib', name);
@@ -467,7 +468,7 @@ console.log('\na site that refuses to search by address');
 
 console.log('\nwired into the poll cycle');
 {
-  const src = fs.readFileSync(LIB('server.js'), 'utf8');
+  const src = daemonSource();
   check('the poller exists in the daemon', /createJiraPoller\(\{ bd \}\)/.test(src));
   check('on a clock of its own, not on pollSeconds', /jiraEveryMs\(cfg\)/.test(src));
   check('and its failure is reported like every other sweep', /sweepFailed\('the JIRA poll'/.test(src));

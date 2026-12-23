@@ -138,7 +138,7 @@ vm.runInContext(
     lift(APP, 'const esc = ('),
     lift(APP, 'const shutCardAct = ('),
     lift(APP, 'const openingCardClass = ('),
-    lift(APP, 'function cardTopHtml(q)'),
+    lift(APP, 'function cardTopHtml(q, meta'),
     lift(APP, 'function agentCardHtml(q)'),
     lift(APP, 'function cardHtml(q)'),
     lift(APP, 'function paintOpening()'),
@@ -394,6 +394,28 @@ check('expand() clears the mark before it opens the card', () => {
   assert.notEqual(clear, -1, 'expand() no longer clears the mark at all');
   assert.notEqual(open, -1, 'expand() no longer opens the card');
   assert.ok(clear < open, 'the mark is cleared after the card is opened, which draws it on');
+});
+
+check('a fetch a later tap overtook never opens its card — bc-qu3rb', () => {
+  // Tap A, its fetch is slow, tap B: B opens, then A's fetch lands. Before this guard
+  // A's landing ran openOnly(A) and the card you had already left came up over the one
+  // you tapped. The guard sits between the fetch and the open, and only opening taps
+  // advance the counter, so a refresh in the air cannot cancel a tap.
+  assert.match(EXPAND, /const seq = opening \? \+\+openingSeq : openingSeq;/);
+  const guard = EXPAND.indexOf('seq !== openingSeq');
+  const fetch = EXPAND.indexOf('await fetchDetail(');
+  const open = EXPAND.indexOf('openOnly(key)');
+  assert.ok(fetch !== -1 && guard !== -1 && open !== -1, 'expand() lost its fetch, its guard or its open');
+  assert.ok(fetch < guard && guard < open, 'the overtaken check is not between the fetch and the open');
+  assert.match(EXPAND, /opening \? seq !== openingSeq : !state\.open\.has\(key\)/, 'a refresh of a card since closed would reopen it');
+});
+
+check('and a tap during its card’s prefetch shares that fetch — bc-qu3rb', () => {
+  // Sliced rather than lift()ed: the opener's own `{ fresh = false }` is the first brace.
+  const at = APP.indexOf('function fetchDetail(key, q,');
+  assert.notEqual(at, -1, 'public/app.js no longer declares fetchDetail()');
+  const fd = APP.slice(at, APP.indexOf('\n  }', at));
+  assert.match(fd, /if \(!fresh && detailFetches\.has\(key\)\) return detailFetches\.get\(key\);/);
 });
 
 check('and only when the mark is its own', () => {

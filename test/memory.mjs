@@ -119,7 +119,7 @@ fs.writeFileSync(path.join(store, 'coverage.json'), '{"commit":"abc","files":[]}
 fs.writeFileSync(path.join(store, 'sessions.json'), '{"polledAt":"2026-10-11T00:00:00.000Z","sessions":{}}');
 fs.mkdirSync(path.join(store, 'logs'), { recursive: true });
 fs.writeFileSync(path.join(store, 'logs', 'run.log'), 'noise');
-fs.writeFileSync(path.join(store, 'config.json'), JSON.stringify({ token: 'abc' }, null, 2) + '\n');
+fs.writeFileSync(path.join(store, 'config.json'), JSON.stringify({ port: 4318 }, null, 2) + '\n');
 
 const first = await commit('config');
 check('a first snapshot lands', typeof first === 'string' && first.length === 40, String(first));
@@ -160,14 +160,14 @@ git('add', '-f', 'android-keystore.jks');
 await rejects('a staged signing key aborts the commit', () => commit('oops'), /refusing to commit/i);
 check('and it is unstaged again, so the next commit cannot pick it up', git('diff', '--cached', '--name-only') === '');
 
-fs.writeFileSync(path.join(store, 'config.json'), JSON.stringify({ token: 'def' }, null, 2) + '\n');
+fs.writeFileSync(path.join(store, 'config.json'), JSON.stringify({ port: 4319 }, null, 2) + '\n');
 snapshot('config', { delayMs: 0 });
 await flush();
 const log = await history();
 check('the history shows both versions', log.length === 2, JSON.stringify(log.map((c) => c.subject)));
 check(
   'and the previous config is recoverable from it',
-  JSON.parse(git('show', `${log[1].commit}:config.json`)).token === 'abc'
+  JSON.parse(git('show', `${log[1].commit}:config.json`)).port === 4318
 );
 
 /* ------------------------------------------- and the state writes use it */
@@ -180,7 +180,7 @@ check(
 console.log('\nthe state writes take a snapshot');
 
 const cfg = await import('../lib/config.js');
-cfg.saveConfig({ token: 'first', workspaces: [] });
+cfg.saveConfig({ port: 5001, workspaces: [] });
 cfg.saveState({ notified: ['bc-1'] });
 await flush();
 
@@ -193,12 +193,21 @@ check(
   wired[0].subject
 );
 
-cfg.saveConfig({ token: 'second', workspaces: [] });
+cfg.saveConfig({ port: 5002, workspaces: [] });
 await flush();
 check('a later write is a new commit', (await history())[0].commit !== wired[0].commit);
 check(
-  'and the previous token is recoverable',
-  JSON.parse(git('show', `${wired[0].commit}:config.json`)).token === 'first'
+  'and the previous config is recoverable',
+  JSON.parse(git('show', `${wired[0].commit}:config.json`)).port === 5001
+);
+// What used to be the value recovered above, and is now the one thing a config write
+// must never carry (bc-edydr): the token goes to api-token.key, not into the history.
+cfg.saveConfig({ port: 5003, token: 'a-token-that-must-stay-out', workspaces: [] });
+await flush();
+check(
+  'a token handed to saveConfig lands in api-token.key, not in the history',
+  !git('show', 'HEAD:config.json').includes('a-token-that-must-stay-out') &&
+    fs.readFileSync(path.join(store, 'api-token.key'), 'utf8').trim() === 'a-token-that-must-stay-out'
 );
 
 /* ------------------------------------------------------------- remembering */

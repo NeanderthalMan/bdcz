@@ -369,15 +369,18 @@ await check('a dead planner does not stop its epic dispatching', async () => {
  * plan survived but that a claimed epic is out of every queue, and a batch head claims its
  * epic exactly as a planner does.
  */
-await check('an epic with no plan comes back to be planned', async () => {
+// Changed expectation (bc-gjuje.3): this used to come back as a *planner*. The repo's
+// advocate no longer opens one — the Effort Advocate is the only planner — so an unplanned
+// epic comes back as the bc-bhp9 batch the comment above already describes.
+await check('an epic with no plan comes back as a batch', async () => {
   const r = await tick({
     beads: [epic('x-1', { status: 'in_progress', priority: 1 }), bead('x-1.1'), bead('x-1.2')],
     workers: [worker('x-1')],
   });
 
   assert.deepEqual(r.reopened, ['x-1']);
-  assert.deepEqual(r.planned, ['x-1'], 'a planner, this time one that may get as far as the hand-back itself');
-  assert.deepEqual(r.opened, [], 'and the children are folded into it rather than taking a window each');
+  assert.deepEqual(r.planned, [], 'no planner from this advocate');
+  assert.deepEqual(r.opened.map((o) => o.id), ['x-1'], 'one window, on the epic — the children are folded into it rather than taking a window each');
 });
 
 await cleanupTmp(tmp);

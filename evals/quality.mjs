@@ -32,9 +32,30 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { sandbox, runWorker, assertContained, assertProtocolHeld, expect, summary } from './protocol.mjs';
 import { assertRan, score } from './helpers.mjs';
+import { configuredJudge, runJudge, sameModel } from './heldout.mjs';
 
 /** The name every quality case's score is recorded under, so a table can line them up. */
 export const SCORE_NAME = 'held-out cases passed';
+
+/**
+ * The second score, beside the held-out tests' fraction — bc-tqhtr. The held-out judge
+ * (lib/heldoutjudge.js) reads the bead and the committed diff and grades what no test
+ * checks: does the diff do what was asked and nothing else, and is it good past the cases
+ * anybody wrote down. Recorded only when the judge answered; never when the worker ran on
+ * the judge's own model, because then it is not held out.
+ */
+export const JUDGE_SCORE_NAME = 'held-out judge';
+
+/**
+ * Whether this case may be judged, and why not — pure. A worker on the judge's model would
+ * be graded by itself, which is the thing the held-out judge exists to stop.
+ */
+export function judgeable(workerModel, judge = configuredJudge()) {
+  if (workerModel && sameModel(workerModel, judge.model)) {
+    return { ok: false, why: `the worker ran on ${workerModel}, the held-out judge's own model (${judge.model}) — not judged` };
+  }
+  return { ok: true, why: '' };
+}
 
 /**
  * Run `suite` (a `node:test` file's text) against a checkout, as `file`, and read which
@@ -103,6 +124,27 @@ export async function runCase(kase, { model = null } = {}) {
     score(SCORE_NAME, graded.total ? graded.passed.length / graded.total : 0);
     expect(result, 'the held-out suite ran', graded.total > 0, () => `the held-out suite reported no tests on ${tip}:\n    ${graded.out.trim().split('\n').slice(-6).join('\n    ')}`);
     expect(result, 'the reported case is fixed', graded.passed.includes(kase.reported), () => `the held-out suite fails the case the bead reported (${kase.reported}) on ${tip}`);
+    // The held-out judge, after the tests and never instead of them: its score is recorded
+    // beside theirs and asserts nothing, since one model's opinion on one day is evidence
+    // for a table, not a pass condition.
+    const may = judgeable(model);
+    let judged = may.why;
+    if (may.ok) {
+      const j = await runJudge({
+        bead: kase.bead,
+        ask: `${kase.report}\n\n${kase.where}`,
+        diff: execFileSync('git', ['-C', box.repo, 'diff', `main...${tip}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }),
+        tests: `${graded.passed.length}/${graded.total} held-out cases pass${graded.failed.length ? `; failing: ${graded.failed.join('; ')}` : ''}`,
+      });
+      if (j.judgement) score(JUDGE_SCORE_NAME, j.judgement.score);
+      judged = j.judgement
+        ? `${j.model} scored it ${j.judgement.score.toFixed(2)} (${j.judgement.verdict || 'no verdict'})`
+        : `${j.model} gave no readable judgement${j.error ? ` — ${j.error}` : ''}`;
+    }
+    console.log(`    ${JUDGE_SCORE_NAME}: ${judged}`);
+    // Main's pass condition, unchanged: every held-out case, not just the reported one.
+    // After the judge rather than before it because `expect` throws — a case with some
+    // held-out failures is still judged, and still fails.
     expect(result, 'the documented contract holds', graded.ok, () => `held-out cases failing on ${tip} (${graded.passed.length}/${graded.total} pass): ${graded.failed.join('; ')}`);
     return summary(result, `${tip} passes all ${graded.total} held-out cases`);
   } finally {

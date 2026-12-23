@@ -1,0 +1,38 @@
+[
+  {
+    "rule": "shell-unquoted-interpolation",
+    "file": "lib/console.js",
+    "line": "const child = spawn('/bin/zsh', ['-lc', command], {",
+    "reason": "command is `exec claude ${args.join(' ')}`, and every element of args is a constant flag, shq(...) of a value, or the already-quoted output of claudeArgs/promptArgs. The array is built a few lines up, out of the taint rule's sight."
+  },
+  {
+    "rule": "shell-unquoted-interpolation",
+    "file": "lib/terminal.js",
+    "line": "execFile('/bin/sh', ['-c', `stty rows ${t.rows} cols ${t.cols} < ${shq(t.slave)}`], (err) => {",
+    "reason": "t.rows and t.cols are set only by dim() just above, which returns Math.round(Number(n)) clamped to a positive maximum, or the previous number: always a finite integer. The device path is shq'd."
+  },
+  {
+    "rule": "api-route-before-auth-gate",
+    "file": "lib/server.js",
+    "line": "if (p === '/api/health') return json(res, 200, { ok: true, workspaces: [...workspaces.keys()], commit: RUNNING_COMMIT, commonRepo: commonRepoHealth() });",
+    "reason": "Public on purpose: bin/router.js and the blue/green swap probe a backend's health before any token is in play. It answers liveness, the running commit and workspace names — no bead content."
+  },
+  {
+    "rule": "markdown-html-unsanitised",
+    "file": "public/app.js",
+    "line": "box.innerHTML = svg;",
+    "reason": "mermaid.render output, and mermaid is initialised with securityLevel: 'strict' a few lines up, under which it runs its own DOMPurify pass over the SVG it returns."
+  },
+  {
+    "rule": "markdown-html-unsanitised",
+    "file": "public/app.js",
+    "line": "host.innerHTML = svg;",
+    "reason": "The same mermaid.render call as box.innerHTML above, under securityLevel: 'strict'."
+  },
+  {
+    "rule": "markdown-html-unsanitised",
+    "file": "public/flow.js",
+    "line": "box.innerHTML = svg;",
+    "reason": "mermaid.render output, initialised with securityLevel: 'strict' immediately above, which sanitises the SVG inside mermaid."
+  }
+]

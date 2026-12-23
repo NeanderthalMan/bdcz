@@ -74,6 +74,8 @@ class MainActivity : AppCompatActivity() {
     private var lastRepair = 0L
     /** The microphone behind the answer box's mic button. See Dictation. */
     private lateinit var dictation: Dictation
+    /** Undoes [SpeechBridge.install]. See ReadAloudService. */
+    private var unhookSpeech: () -> Unit = {}
 
     private val pairing = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Prefs.isLive(this)) startUp() else finish()
@@ -187,6 +189,8 @@ class MainActivity : AppCompatActivity() {
         // Named so it can't be confused with `window.beadcause`, which is the page's
         // own export in the other direction.
         binding.webView.addJavascriptInterface(Bridge(), "BeadcauseNative")
+        // Listen, for a repo view's document — a brief (bc-kb8rq). See ReadAloudService.
+        unhookSpeech = SpeechBridge.install(this@MainActivity, binding.webView)
         binding.webView.webViewClient = Client()
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
     }
@@ -217,10 +221,21 @@ class MainActivity : AppCompatActivity() {
                 // Whose session then sits in Chrome, not here, so it asked again next
                 // time. So go back to where the page was headed, with the token on.
                 // Once per [REPAIR_WINDOW_MS]: a token the server no longer takes lands
-                // here again straight away, and then the login page is the right answer.
+                // here again straight away (public/app.js drops a 401'd token and asks for
+                // a credential), and that case is the branch after this one.
                 isOurs && url.path == "/login" && System.currentTimeMillis() - lastRepair > REPAIR_WINDOW_MS -> {
                     lastRepair = System.currentTimeMillis()
                     load(null, url.getQueryParameter("next")?.substringBefore('?'))
+                    true
+                }
+                // Back inside the window, with the token on: the server refused it. Never
+                // the login page. A Google sign-in started here only ever signs Chrome in,
+                // so the QR screen is the one way this app gets a working credential again.
+                isOurs && url.path == "/login" -> {
+                    pairing.launch(
+                        Intent(this@MainActivity, PairActivity::class.java)
+                            .putExtra(PairActivity.EXTRA_REFUSED, true)
+                    )
                     true
                 }
                 isOurs -> false
@@ -536,6 +551,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        unhookSpeech()
         dictation.destroy()
         // The updater outlives this activity — a download runs on its own scope, and an
         // install deliberately survives the process — so what is dropped here is only the

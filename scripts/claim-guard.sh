@@ -47,6 +47,10 @@ command -v jq >/dev/null 2>&1 || exit 0
 conf=$(jq -r '.token // empty, (.port // 4318)' "$CONFIG" 2>/dev/null) || exit 0
 TOKEN=${conf%%$'\n'*}
 PORT=${conf##*$'\n'}
+# A token-less config is the normal case since bc-edydr: the token is in api-token.key.
+# With none inline, jq printed only the port, so TOKEN came out equal to it.
+[ "$TOKEN" = "$conf" ] && TOKEN=""
+[ -n "$TOKEN" ] || TOKEN=$(head -n 1 "$CONFIG_DIR/api-token.key" 2>/dev/null | tr -d '[:space:]')
 [ -n "$TOKEN" ] || exit 0
 BASE="http://127.0.0.1:$PORT"
 

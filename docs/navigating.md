@@ -88,8 +88,24 @@
 >   `window.beadcause.beads` for public/app.js and public/history.js. The Beads pill
 >   still lands on the side you last chose.
 >
+> bc-vdfan (from Adam's edits on the beadcause Site Map) has landed. It undoes part of
+> phase 3:
+>
+> - **The bar is Inbox, Chats, Work, ＋, Advocates, Beads, Find.**
+> - **Chats is a pill again.** It is Home narrowed to `?kind=session`: the chats alone,
+>   newest first, and ＋ there starts one. Chats are still out of Inbox's list and count.
+>   They are no longer drawn under the Work board, and the 💬 Chat action (bc-fbok8) is gone.
+> - **Advocates is a pill again.** `#advocates` and every old address of the console
+>   (`/monitor`, `/sessions`, `/work.html` …) light it. Its Advocates / Mirror chips show
+>   again, so the console has its own way to Mirror.
+> - **The merge queue is Work's.** `#advocates?tab=prs` lights Work, not Advocates. The
+>   chips give way to a `Work › Merge queue` crumb, and on that tab the Advocates pill is a
+>   button that goes back to the roster (`data-montab`). Work's doors are All efforts ·
+>   Merge queue · Releases. Efforts, Releases and the queue are Work's details panes.
+> - "Start an effort" did not move. It was always Work's: it is the panel ＋ opens on Work.
+>
 > The rest of this section describes the row as it was before bc-qzng7 and is kept as
-> the record of why each piece was built. The bar today is: Inbox, Work, ＋, Beads, Find.
+> the record of why each piece was built.
 > The ⋯ menu appears only when a repo declares a view of its own. Settings is reached
 > from the ⚙ beside the space name.
 
@@ -1641,10 +1657,35 @@ window.beadcause.view.define({
 | `esc(s)`, `md(text)` | escape, and sanitised markdown through the app's own two libraries |
 | `asset(rel)`, `note(text, kind)` | another declared file; one line above the board |
 | `query`, `setQuery(q, {push})`, `onQuery(fn)` | the view's own slice of the address |
+| `docUrl(p, {ref, bead, seq})` | the reader's address for a file; `seq` names a reading order |
+| `reading.sequence(id, seq)`, `reading.last(id)`, `reading.marks()`, `reading.mark(file, {blob, ref, read})` | a reading order for the reader, the document last opened in it, and read marks |
 
 `build` is called once, when the first payload has landed **or failed to** — never before.
 A view whose `build` had to cope with `data === null` would make every view author write
 the same empty state, and the chrome already draws the waiting and the failure.
+
+### A view's documents, read straight through
+
+A view that lists many documents can hand the reader their order (bc-j5mub):
+
+```js
+ctx.reading.sequence('book-3', {
+  title: 'Book 3', ref: 'origin/main', marks: true,
+  items: rows.map((r) => ({ p: r.path, label: r.label, title: r.title })),
+});
+const url = ctx.docUrl(row.path, { ref: 'origin/main', seq: 'book-3' });
+```
+
+The reader then draws previous and next under the document and carries the sequence on.
+It also returns to where you stopped in each file. The order is kept in localStorage, so
+write it again whenever the list changes: the reader steps through whatever was last
+drawn, filters included.
+
+With `marks: true` the reader offers **Mark read, next**. A mark is `{ blob, ref, at }` and
+is kept on the daemon (`/api/docread`, `lib/docread.js`), so every device sees it.
+`ctx.reading.marks()` answers them by absolute path. Compare a mark's `blob` with the
+file's current one to tell a document read from one rewritten since. `public/docseq.js`
+has the rest.
 
 ### A view's own state is in the URL
 

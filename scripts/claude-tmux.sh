@@ -6,6 +6,7 @@
 #   bash scripts/claude-tmux.sh install              add the `claude` function to ~/.bashrc, ~/.zshrc
 #   bash scripts/claude-tmux.sh remove               take it out again
 #   bash scripts/claude-tmux.sh session-for <dir>    the tmux session a directory's claude goes in
+#   bash scripts/claude-tmux.sh resume <term-id>     reattach a terminal whose connection dropped
 #
 # Why: on a box with no screen (neo-studio), a session somebody started by typing
 # `claude` in a plain ssh shell is invisible. It has no tmux window, so the menu bar icon's
@@ -27,6 +28,12 @@
 #     (mcp, config, update, doctor, install, …);
 #   - no tmux on PATH, or BEADCAUSE_NO_CLAUDE_TMUX is set.
 #
+# Resuming after a dropped connection: a client that sets LC_BC_TERM (any id for its own
+# terminal tab; sshd passes LC_* through) has the window it is on recorded in
+# $STATE_DIR/<id> as `<session> <window>`, kept current as it moves between windows. When
+# the connection dies the client prints `ssh -t <host> 'bash …/claude-tmux.sh resume <id>'`,
+# which opens a fresh grouped view on that same window.
+#
 # The repo is the main checkout's directory name — a worktree under
 # <repo>/.claude/worktrees/<x> belongs to <repo> — and outside any git repo it is `claude`.
 #
@@ -34,6 +41,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF="$ROOT/scripts/claude-tmux.sh"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/beadcause/claude-tmux/terms"
 BEGIN_MARK="# >>> beadcause claude-tmux >>>"
 END_MARK="# <<< beadcause claude-tmux <<<"
 
@@ -107,6 +115,59 @@ derive_beads_dir() {
   return 0
 }
 
+# This terminal's id from LC_BC_TERM, reduced to a safe file name; empty when unset.
+term_id() {
+  local t="${1-${LC_BC_TERM:-}}"
+  t="$(printf '%s' "$t" | tr -c 'A-Za-z0-9_-' '_' | cut -c1-64)"
+  printf '%s' "$t"
+}
+
+shq() { printf '%q' "$1"; }
+
+# Attach through a grouped viewer of $sess that is destroyed on detach, on window $win.
+# With a terminal id, record `<sess> <win>` for it and keep that current on window changes.
+attach_view() {
+  local sess="$1" win="$2" term="$3" view="view-$$"
+  local -a T=(tmux) track=()
+  local f
+  while IFS= read -r f; do [ -n "$f" ] && T+=("$f"); done < <(tmux_flags)
+  if [ -n "$term" ]; then
+    local sf="$STATE_DIR/$term"
+    mkdir -p "$STATE_DIR" && printf '%s %s\n' "$sess" "$win" > "$sf"
+    track=(\; set-hook session-window-changed "run-shell -b \"echo $sess #{window_id} > $(shq "$sf")\"")
+  fi
+  if [ -n "${BEADCAUSE_CLAUDE_TMUX_NO_ATTACH:-}" ]; then   # tests: say where it went, do not attach
+    printf '%s %s\n' "$sess" "$win"
+    return 0
+  fi
+  # ${track[@]+…}: macOS /bin/bash 3.2 calls an empty array unbound under set -u.
+  exec "${T[@]}" new-session -t "=$sess" -s "$view" \; set-option destroy-unattached on ${track[@]+"${track[@]}"} \; select-window -t "$view:$win"
+}
+
+resume() {
+  local term sf sess win
+  term="$(term_id "${1:-}")"
+  if [ -z "$term" ]; then echo "usage: claude-tmux.sh resume <term-id>" >&2; return 2; fi
+  sf="$STATE_DIR/$term"
+  if [ ! -f "$sf" ] || ! read -r sess win < "$sf" || [ -z "$sess" ]; then
+    echo "claude-tmux: no tmux window recorded for terminal $term" >&2
+    return 1
+  fi
+  local -a T=(tmux)
+  local f
+  while IFS= read -r f; do [ -n "$f" ] && T+=("$f"); done < <(tmux_flags)
+  if ! "${T[@]}" has-session -t "=$sess" 2>/dev/null; then
+    echo "claude-tmux: tmux session $sess is gone; nothing to resume" >&2
+    rm -f "$sf"
+    return 1
+  fi
+  if ! "${T[@]}" list-windows -t "=$sess" -F '#{window_id}' 2>/dev/null | grep -xF -- "$win" >/dev/null; then
+    echo "claude-tmux: window $win has closed; opening $sess instead" >&2
+    win="$("${T[@]}" display-message -p -t "=$sess" '#{window_id}' 2>/dev/null)"
+  fi
+  attach_view "$sess" "$win" "$term"
+}
+
 run() {
   derive_beads_dir
   local real
@@ -150,12 +211,7 @@ run() {
     exec "$real" "$@"
   fi
 
-  local view="view-$$"
-  if [ -n "${BEADCAUSE_CLAUDE_TMUX_NO_ATTACH:-}" ]; then   # tests: say where it went, do not attach
-    printf '%s %s\n' "$sess" "$win"
-    return 0
-  fi
-  exec "${T[@]}" new-session -t "=$sess" -s "$view" \; set-option destroy-unattached on \; select-window -t "$view:$win"
+  attach_view "$sess" "$win" "$(term_id)"
 }
 
 rc_files() {
@@ -201,5 +257,6 @@ case "${1:-}" in
   install) install_rc ;;
   remove) remove_rc ;;
   session-for) session_for "${2:-$PWD}" ;;
-  *) sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  resume) resume "${2:-}" ;;
+  *) sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

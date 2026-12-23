@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # prompt-clock.sh — hand every turn the current time, and the session's name, unasked.
 #
-# A UserPromptSubmit hook. Wire it in ~/.claude/settings.json next to the others:
+# A UserPromptSubmit hook. The installer wires it (lib/claudehooks.js); by hand it is:
 #
 #   "UserPromptSubmit": [{ "hooks": [{ "type": "command",
 #     "command": "bash ~/projects/beadcause/scripts/prompt-clock.sh" }] }]

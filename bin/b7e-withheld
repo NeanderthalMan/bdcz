@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+/**
+ * `b7e-withheld` — what the advocate says about a workspace right now, and why it is not
+ * opening a window on a given bead.
+ *
+ *     b7e-withheld -w acme
+ *     b7e-withheld -w acme -b dv-x12
+ *     b7e-withheld -w acme --json
+ *
+ * bc-ip8t0.89: on 2026-12-21 `bd ready` listed 212 beads for one workspace while its advocate
+ * said "nothing ready" and had launched nothing for 39 hours. `bd ready` cannot see the
+ * advocate's own rules (not under an epic, no acceptance, waiting on children, …), so a
+ * session using it to check that a bead is queued got the wrong answer. The daemon now
+ * writes each advocate's tick note, queue and per-bead hold reason to `withheld.json` in
+ * its config directory (lib/withheld.js); this reads that file and prints it.
+ *
+ * Exit codes: `0` printed. `2` refused — bad usage. `4` the daemon has written nothing
+ * for that workspace (no such advocate, or a daemon that has not ticked since this
+ * landed).
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import { beadVerdict, HOLD_REASONS, OTHER_HOLDS, readSummaries, summaryAge } from '../lib/withheld.js';
+
+const USAGE = `usage: b7e-withheld -w <workspace> [-b <bead>] [--json]
+
+The advocate's current summary line for a workspace, how many beads each of its rules
+is holding back and what clears each, and, with -b, why that bead is or is not queued.
+Read from the daemon's withheld.json, never from bd ready, which cannot see these rules.
+
+  -w, --workspace <name>   which advocate (required)
+  -b, --bead <id>          the bead to explain
+  --json                   machine-readable
+  -h, --help               this text`;
+
+function fail(msg, code) {
+  console.error(`b7e-withheld: ${msg}`);
+  process.exit(code);
+}
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const value = (...names) => {
+  for (const f of names) {
+    const inline = argv.find((a) => a.startsWith(`${f}=`));
+    if (inline) return inline.slice(f.length + 1);
+    const at = argv.indexOf(f);
+    if (at > -1) return argv[at + 1];
+  }
+  return undefined;
+};
+
+const JSON_MODE = argv.includes('--json');
+const ws = value('-w', '--workspace');
+const bead = value('-b', '--bead');
+if (!ws) fail(`-w/--workspace is required\n${USAGE}`, 2);
+if (argv.includes('-b') || argv.includes('--bead')) if (!bead || bead.startsWith('-')) fail('-b wants a bead id', 2);
+
+const all = readSummaries();
+const s = all[ws];
+if (!s) {
+  const known = Object.keys(all).sort();
+  fail(
+    `the daemon has written no summary for "${ws}"${known.length ? ` (it has: ${known.join(', ')})` : ' (it has written none yet)'}`,
+    4
+  );
+}
+
+// The daemon rewrites the file every few minutes even when nothing changed
+// (SUMMARY_HEARTBEAT_MS), so an old `at` means it stopped ticking — bc-ip8t0.90.1.
+const { ageMin, stale } = summaryAge(s);
+const verdict = bead ? beadVerdict(s, bead) : null;
+
+if (JSON_MODE) {
+  console.log(JSON.stringify({ ...s, ageMinutes: ageMin, stale, bead: bead ? { id: bead, ...verdict } : undefined }, null, 2));
+  process.exit(0);
+}
+
+const reasons = [...HOLD_REASONS, ...OTHER_HOLDS];
+const lines = [`${ws}: ${s.note || '(no note)'}`];
+const flags = [s.paused && 'paused', s.quiet && 'quiet hours'].filter(Boolean);
+// These stay in the queue but no window opens on them, so the queue count alone overstates it.
+const givenUpN = Object.keys(s.givenUp || {}).length;
+lines.push(
+  `  queue ${(s.queue || []).length}${givenUpN ? ` · ${givenUpN} given up at the attempt cap` : ''} · last launch ${s.lastLaunchAt || 'never'}${flags.length ? ` · ${flags.join(', ')}` : ''}` +
+    ` · as of ${ageMin === null ? 'unknown' : `${ageMin} min ago`}`
+);
+if (stale) lines.push(`  (stale: the daemon has not rewritten this in ${ageMin} min; is it running?)`);
+for (const [key, n] of Object.entries(s.counts || {})) {
+  const r = reasons.find((x) => x.key === key);
+  lines.push(`  ${String(n).padStart(4)} ${r ? `${r.says} — ${r.fix}` : key}`);
+}
+if (verdict) {
+  lines.push('', `${bead}: ${verdict.state} — ${verdict.says}`);
+  if (verdict.fix) lines.push(`  fix: ${verdict.fix}`);
+  if (verdict.why) lines.push(`  the advocate says: ${verdict.why}`);
+}
+console.log(lines.join('\n'));
+process.exit(0);

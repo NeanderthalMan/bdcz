@@ -127,6 +127,8 @@ function room({ plans = [PLAN], answered = [], armed = [], beads = [HELD], reaso
       lift(APP, 'const planAnswerKey = ('),
       lift(APP, 'const planRows = ('),
       lift(APP, 'function planSummaryLine(p)'),
+      lift(APP, 'function menuHtml(key)'),
+      lift(APP, 'function kebabHtml(key'),
       lift(APP, 'function planCardHtml(q)'),
       lift(APP, 'const heldHere = ('),
       lift(APP, 'const heldRows = ('),

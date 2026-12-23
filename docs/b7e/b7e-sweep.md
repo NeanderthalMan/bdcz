@@ -26,7 +26,7 @@ It prints one line per unpaid registration — the file, the line to add it besi
 missing, and the suite that goes red without it:
 
 ```
-test/wsshape.mjs:193  sweepLapsed is in neither WANT_OBJECT nor WANT_NAME — add it beside 'sweepWholeEpics' … (called at lib/advocate.js:7537 in lapseBacklog)  [red: test/wsshape.mjs]
+test/wsshape.mjs:193  sweepLapsed is in neither WANT_OBJECT nor WANT_NAME — add it beside 'sweepWholeEfforts' … (called at lib/advocate.js:7537 in lapseBacklog)  [red: test/wsshape.mjs]
 lib/advocate.js:1365  persist() drops lastLapseAt — record() restores it … so the interval clock resets on every restart  [silent: no suite fails]
 docs/config.md:158  no row names `advocates.lapseSweepMinutes` — read at lib/advocate.js:…  [red: test/configtable.mjs, when the key has a default]
 ```

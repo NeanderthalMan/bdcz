@@ -405,15 +405,17 @@ check('the shell carries the settings card, and it is a pane of its own', () => 
 });
 
 check('the gear reaches it, or the card is a page with nothing pointing at it', () => {
-  // Since bc-qzng7.13 the way in is the ⚙ button beside the space name, not a row of the
-  // picker (bc-qzng7.1) and not a pill: it opens the shell's config pane, or loads
-  // /settings off the shell. A door without the alias serves nothing and an alias without
-  // the door is unreachable, so both — and the picker lists spaces only, so no row.
+  // Since bc-sw7x5 the way in is the Settings row in the bdcz mark's menu — not the ⚙
+  // beside the space name (bc-qzng7.13), not a row of the picker (bc-qzng7.1), not a pill:
+  // it opens the shell's config pane, or loads /settings off the shell. A door without the
+  // alias serves nothing and an alias without the door is unreachable, so both — and the
+  // picker lists spaces only, so no row.
   const picker = read('public/spacebar.js');
-  assert.match(picker, /<button[^>]*id="space-settings"[^>]*>⚙<\/button>/, 'no ⚙ Settings button beside the space picker');
-  assert.match(picker, /'#space-settings'\)\.addEventListener\('click', openSettings\)/, 'the ⚙ button opens nothing');
+  const mark = read('public/accountbar.js');
+  assert.ok(mark.includes("btn.id = 'open-settings'"), 'no Settings row in the mark’s menu');
+  assert.ok(mark.includes("btn.addEventListener('click', openSettings)"), 'the Settings row opens nothing');
   assert.ok(!picker.includes("'⚙ Settings'") && !picker.includes('go:settings'), 'the space picker still carries a Settings row');
-  assert.match(picker, /panes\.go\('config'\)[\s\S]{0,80}?location\.href = '\/settings'/, 'the Settings door goes nowhere');
+  assert.match(mark, /panes\.go\('config'\)[\s\S]{0,80}?location\.href = '\/settings'/, 'the Settings door goes nowhere');
   assert.match(read('lib/server.js'), /urlPath === '\/config' \|\| urlPath === '\/settings'/, '/config and /settings are not served');
 });
 

@@ -36,6 +36,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ( cd "$ROOT" && node scripts/claude-skills.mjs --uninstall ) || \
   echo " warn could not remove the Claude Code skill links — carrying on." >&2
 
+# The session scripts install.sh linked into ~/.claude (bc-tnd4y.2) — only its own links;
+# a hand-made copy it moved aside stays in ~/.config/beadcause/replaced-scripts.
+( cd "$ROOT" && node scripts/claude-scripts.mjs --uninstall ) || \
+  echo " warn could not remove the session-script links — carrying on." >&2
+
+# The rules import install.sh added to the global CLAUDE.md (bc-tnd4y.3) — only its two
+# marked lines; the rest of the file is yours and stays.
+( cd "$ROOT" && node scripts/claude-md.mjs --uninstall ) || \
+  echo " warn could not remove the beadcause rules import from CLAUDE.md — carrying on." >&2
+
 # The command shims install.sh wrote into ~/.local/bin, and its PATH block (bc-rqxn7) —
 # only those still marked as beadcause's.
 ( cd "$ROOT" && node scripts/bin-shims.mjs --uninstall ) || \

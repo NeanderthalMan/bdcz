@@ -46,6 +46,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { advocateSource } from './helpers/advocatesource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (name) => path.join(HERE, '..', 'lib', name);
@@ -518,7 +519,7 @@ await check('the log line names what was closed and what is still waiting', asyn
 // for real would boot a daemon, so the wiring is asserted against the source the way the
 // persist whitelist below is. It is a weaker check than a call and it catches the thing
 // that actually goes wrong: a sweep written, tested and never switched on.
-const ADVOCATE_SRC = fs.readFileSync(LIB('advocate.js'), 'utf8');
+const ADVOCATE_SRC = advocateSource();
 
 await check('the advocate defaults carry the sweep, its two switches and its cap', () => {
   for (const key of ['lapseBacklog: true', 'lapseSuperseded: true', 'lapseDays: LAPSE_DAYS', 'supersedeLapseDays: SUPERSEDE_DAYS', 'lapseMaxPerSweep: MAX_PER_SWEEP'])

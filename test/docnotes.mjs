@@ -19,6 +19,11 @@
  * 4. **`section` and `line`** are the nearest heading above and the 1-based source line.
  * 5. **The block parses as YAML** into exactly the epic's shape, whatever the prose holds
  *    — quotes, colons, newlines, a leading dash.
+ * 6. **Held notes are found again** (bc-xl7n.421.1): notes kept under the key from before
+ *    links carried ws= come back on a ws= link, and notes re-keyed onto a freshly filed
+ *    bead come back on a reload of the same bead-less URL, which sends to that bead
+ *    rather than filing a second one.
+ * 7. **A double tap on Send files one bead** (bc-xl7n.421.2).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -163,6 +168,186 @@ section('the docnotes block');
   const noref = format({ file: '/x.md', ref: '', blob: '', notes: [notes[1]] });
   check('ref and blob are omitted when there are none', !/^ref:/m.test(noref) && !/^blob:/m.test(noref));
   check('the lead line counts the notes', /^3 notes on CHAPTER 25\.md at worktree-agent-aa1/.test(body) && /^1 note on x\.md/.test(noref), body.split('\n')[0]);
+}
+
+/* --------------------------------------------- attach(), on a page made of stubs */
+
+// Just enough DOM for attach(): elements whose innerHTML is a string, and a
+// querySelector that hands back one stub button per class the markup holds.
+function fakePage() {
+  const make = () => {
+    const el = {
+      hidden: false,
+      disabled: false,
+      textContent: '',
+      style: {},
+      dataset: {},
+      _html: '',
+      _found: new Map(),
+      _on: {},
+      addEventListener(type, fn) {
+        (el._on[type] ||= []).push(fn);
+      },
+      setAttribute() {},
+      remove() {},
+      click() {
+        for (const fn of el._on.click || []) fn({ currentTarget: el, target: el, preventDefault() {} });
+      },
+      querySelector(sel) {
+        const cls = sel.replace(/^\./, '');
+        if (!new RegExp(`class="[^"]*\\b${cls}\\b`).test(el._html)) return null;
+        if (!el._found.has(cls)) el._found.set(cls, make());
+        return el._found.get(cls);
+      },
+      querySelectorAll: () => [],
+    };
+    Object.defineProperty(el, 'innerHTML', {
+      get: () => el._html,
+      set: (v) => {
+        el._html = v;
+        el._found = new Map();
+      },
+    });
+    return el;
+  };
+  const d = { createElement: make, addEventListener() {}, removeEventListener() {}, getSelection: () => null };
+  d.body = { ...make(), append() {} };
+  const body = { ownerDocument: d, contains: () => false };
+  return { d, body };
+}
+
+function freshNotes() {
+  const items = new Map();
+  const localStorage = {
+    getItem: (k) => (items.has(k) ? items.get(k) : null),
+    setItem: (k, v) => items.set(k, String(v)),
+    removeItem: (k) => items.delete(k),
+  };
+  const c = vm.createContext({ JSON, String, Number, Math, Map, Set, Array, Object, RegExp, Promise, setTimeout, clearTimeout, localStorage });
+  vm.runInContext(fs.readFileSync(path.join(HERE, '..', 'public', 'docnotes.js'), 'utf8'), c, { filename: 'docnotes.js' });
+  return { dn: c.beadcause.docnotes, items };
+}
+
+// A fake daemon: counts bead creates, and fails /api/comment while `fail` is set.
+function fakeApi({ fail = false, slow = 0 } = {}) {
+  const calls = { create: 0, comments: [] };
+  const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  const api = async (url, init = {}) => {
+    if (slow) await new Promise((r) => setTimeout(r, slow));
+    if (url === '/api/bead/create') {
+      calls.create++;
+      return reply(200, { id: `${JSON.parse(init.body).workspace}-n${calls.create}` });
+    }
+    if (url === '/api/comment') {
+      const b = JSON.parse(init.body);
+      calls.comments.push(b);
+      return api.fail ? reply(500, { error: 'boom' }) : reply(200, {});
+    }
+    return reply(404, {});
+  };
+  api.fail = fail;
+  api.calls = calls;
+  return api;
+}
+
+const NOTE = { kind: 'comment', line: 5, quote: 'The sky lit wrong', before: '', after: '', note: 'hm' };
+const DOC = { source: SOURCE, file: '/Users/a/delmar/MANUSCRIPT.md', ref: '' };
+const countIn = (html) => (/(\d+) notes?</.exec(html) || [])[1];
+
+function mount(dn, doc, api) {
+  const page = fakePage();
+  const made = [];
+  const orig = page.d.createElement;
+  page.d.createElement = () => {
+    const el = orig();
+    made.push(el);
+    return el;
+  };
+  const handle = dn.attach(page.body, doc, { api });
+  return { handle, tray: made[1] };
+}
+
+section('held notes are found again');
+{
+  // (a) notes taken before #710, under "no workspace", opened now from a repo view's ws= link
+  const { dn, items } = freshNotes();
+  const legacy = dn.keyFor({ ...DOC, workspace: '', bead: '' });
+  items.set(legacy, JSON.stringify([NOTE]));
+  const { handle, tray } = mount(dn, { ...DOC, workspace: 'delmar' }, fakeApi());
+  check('a ws= link shows the notes held under the old key', countIn(tray.innerHTML) === '1', tray.innerHTML);
+  check('and they now live under the ws= key', items.has(dn.keyFor({ ...DOC, workspace: 'delmar' })) && !items.has(legacy));
+  handle.detach();
+}
+{
+  // (b) a bead is filed, the comment fails, the page is reloaded on the same URL
+  const { dn, items } = freshNotes();
+  items.set(dn.keyFor({ ...DOC, workspace: 'delmar' }), JSON.stringify([NOTE]));
+  const api = fakeApi({ fail: true });
+  const first = mount(dn, { ...DOC, workspace: 'delmar' }, api);
+  await first.tray.querySelector('.dn-send').click();
+  await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < 5 && !/Not sent/.test(first.tray.innerHTML); i++) await new Promise((r) => setTimeout(r, 5));
+  check('the failed send says the notes are kept', /Not sent/.test(first.tray.innerHTML) && api.calls.create === 1, first.tray.innerHTML);
+  first.handle.detach();
+
+  api.fail = false;
+  const again = mount(dn, { ...DOC, workspace: 'delmar' }, api);
+  check('a reload of the same bead-less URL still shows them', countIn(again.tray.innerHTML) === '1', again.tray.innerHTML);
+  again.tray.querySelector('.dn-send').click();
+  for (let i = 0; i < 20 && !/Sent 1 note/.test(again.tray.innerHTML); i++) await new Promise((r) => setTimeout(r, 5));
+  check('and Send posts to the bead already filed, not a second one', api.calls.create === 1 && api.calls.comments.at(-1)?.id === 'delmar-n1', JSON.stringify(api.calls));
+  check('nothing is left held once it is sent', ![...items.keys()].some((k) => k.startsWith('beadcause.docnotes')), JSON.stringify([...items.keys()]));
+  again.handle.detach();
+
+  // with everything sent, the next batch on this document starts from no bead again
+  items.set(dn.keyFor({ ...DOC, workspace: 'delmar' }), JSON.stringify([NOTE]));
+  const later = mount(dn, { ...DOC, workspace: 'delmar' }, api);
+  later.tray.querySelector('.dn-send').click();
+  for (let i = 0; i < 20 && !/Sent 1 note/.test(later.tray.innerHTML); i++) await new Promise((r) => setTimeout(r, 5));
+  check('a later batch, after all was sent, files its own bead', api.calls.create === 2, JSON.stringify(api.calls));
+  later.handle.detach();
+}
+
+section('a double tap on Send');
+{
+  const { dn, items } = freshNotes();
+  items.set(dn.keyFor({ ...DOC, workspace: 'delmar' }), JSON.stringify([NOTE]));
+  const api = fakeApi({ slow: 10 });
+  const { handle, tray } = mount(dn, { ...DOC, workspace: 'delmar' }, api);
+  const btn = tray.querySelector('.dn-send');
+  btn.click();
+  check('Send is disabled before the bead is filed', btn.disabled === true);
+  btn.click();
+  for (let i = 0; i < 40 && !/Sent 1 note/.test(tray.innerHTML); i++) await new Promise((r) => setTimeout(r, 5));
+  check('two taps file one bead and post once', api.calls.create === 1 && api.calls.comments.length === 1, JSON.stringify(api.calls));
+  handle.detach();
+}
+
+section("the tray's height, for Listen's bar (bc-xl7n.450.1)");
+{
+  // Listen stacks above the tray, so it needs the tray's real height: a failed send's
+  // message row makes it taller than the one row it is collapsed.
+  const { dn, items } = freshNotes();
+  items.set(dn.keyFor({ ...DOC, workspace: 'delmar' }), JSON.stringify([NOTE]));
+  const page = fakePage();
+  const props = {};
+  page.d.documentElement = { style: { setProperty: (k, v) => (props[k] = v) } };
+  const made = [];
+  const orig = page.d.createElement;
+  page.d.createElement = () => {
+    const el = orig();
+    made.push(el);
+    return el;
+  };
+  const api = fakeApi({ fail: true });
+  const handle = dn.attach(page.body, { ...DOC, workspace: 'delmar' }, { api });
+  const tray = made[1];
+  check('a drawn tray publishes its height', props['--dn-tray-h'] === '0px', JSON.stringify(props));
+  tray.offsetHeight = 93;
+  await tray.querySelector('.dn-send').click();
+  for (let i = 0; i < 20 && !/Not sent/.test(tray.innerHTML); i++) await new Promise((r) => setTimeout(r, 5));
+  check('a failed send publishes the taller tray', props['--dn-tray-h'] === '93px', JSON.stringify(props));
+  handle.detach();
 }
 
 if (failures) {

@@ -292,7 +292,8 @@ const STATE = `(() => {
     text: b.textContent.trim(),
     armed: b.classList.contains('confirm'),
     inRow: !!(row && row.contains(b)),
-    rowButtons: row ? row.querySelectorAll('button').length : -1,
+    // The answer pair; the mic and the ⋯ share the row now, as icons at its end.
+    rowButtons: row ? row.querySelectorAll('.primary, .secondary').length : -1,
     width: Math.round(b.getBoundingClientRect().width),
     danger: cs.color,
   };

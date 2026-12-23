@@ -56,6 +56,7 @@ import path from 'node:path';
 import { loadConfig, CONFIG_DIR, CONFIG_PATH } from '../lib/config.js';
 import { PHASES } from '../lib/activity.js';
 import { isQuiet, quietUntil } from '../lib/spaces.js';
+import { canNotify } from '../lib/notifybackend.js';
 // Terminal columns rather than code units — see lib/width.js for why the phase icons
 // have to be measured against a table, and why that table lives over there.
 import { dw, cut } from '../lib/width.js';
@@ -474,8 +475,10 @@ function spaceRows(now) {
     // "push on" used to be printed for every space that wasn't quiet, without ever
     // asking whether push was configured — so a setup with ntfy off (the default,
     // and what this Mac runs) claimed a bell that could never ring. Not quiet only
-    // means beadcause *would* push; whether anything leaves the machine is ntfy.
-    const pushable = Boolean(cfg.ntfy?.enabled && cfg.ntfy?.topic);
+    // means beadcause *would* push; whether anything leaves the machine is the space's
+    // notification backend (bc-oibj1) — `notifyBackend: "none"` on the space, or
+    // `notify.backend: "none"` for the install, never pushes even with ntfy configured.
+    const pushable = spacePushes(cfg, local);
 
     const right = seg();
     if (muted) right.add('🔇 muted', C.yellow);
@@ -487,6 +490,24 @@ function spaceRows(now) {
 
     return row(left, right);
   });
+}
+
+/**
+ * Whether a push about this space would leave the machine at all.
+ *
+ * Asked of one of the space's workspaces, because that is how lib/notifybackend.js picks
+ * a backend (the space's `notifyBackend`, else `notify.backend`, else ntfy). A space this
+ * console has no local copy of, or one with no workspaces, gets the install-wide answer.
+ * A backend name this build lacks is reported as no push rather than crashing the frame:
+ * nothing would be sent for it either.
+ */
+function spacePushes(config, space) {
+  const workspace = space?.workspaces?.find((w) => typeof w === 'string' && w) || null;
+  try {
+    return Boolean(canNotify(config, workspace));
+  } catch {
+    return false;
+  }
 }
 
 /**

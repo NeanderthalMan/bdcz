@@ -12,7 +12,7 @@
  * bc-bdjbs. Adam, 2026-11-07: "i wonder if the advocate is being visited too often? can i
  * get some metrics on how many tokens are used by each session … i'd like aggregate metrics
  * as well as on a per-effort basis". The kind is read off the brief's first line — Epic
- * Advocate, epic worker, worker, conflict resolution, MergeAdvocate, ReviewAdvocate, review
+ * Advocate, effort worker, worker, conflict resolution, MergeAdvocate, ReviewAdvocate, review
  * answer, filing gate, session audit, handoff — and everything else is `manual`. Subagent
  * transcripts are added to their parent. See lib/tokenspend.js for why a weighted figure
  * (cache read ×0.1, cache write ×1.25, output ×5) sits beside the raw count.
@@ -28,7 +28,7 @@
 import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { projectsRoots } from '../lib/transcript.js';
-import { scanTranscripts, summarize, render, fmt, weightedOf, rawOf, KIND_NAMES } from '../lib/tokenspend.js';
+import { scanTranscripts, summarize, render, fmt, weightedOf, rawOf, KIND_NAMES, canonicalKind } from '../lib/tokenspend.js';
 
 const argv = process.argv.slice(2);
 const HELP = [
@@ -62,7 +62,7 @@ for (let i = 0; i < argv.length; i++) {
     process.exit(0);
   } else if (a === '--since') since = val();
   else if (a === '--top') top = Number(val());
-  else if (a === '--kind') kind = val();
+  else if (a === '--kind') kind = canonicalKind(val());
   else if (a === '--json') json = true;
   else if (a === '--sessions') sessions = true;
   else refuse(`unknown argument ${a}`);

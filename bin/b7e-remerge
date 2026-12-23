@@ -29,6 +29,7 @@ import { mainCheckout } from '../lib/gitref.js';
 import * as pr from '../lib/pr.js';
 import { prBranch, describePrBranch } from '../lib/prbranch.js';
 import { cardPlan, deliverCommand, mergeTarget } from '../lib/remerge.js';
+import { seedAttributes } from '../lib/seedattrs.js';
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -116,6 +117,8 @@ if (has('--merge')) {
   else if (!result.merge.ran || !result.merge.clean) refused = 'the dry-run merge is not clean';
   else {
     try {
+      // The base's merge attributes, not the branch's stale copy (bc-wxdro, lib/seedattrs.js).
+      seedAttributes(worktree, result.merge.base);
       execFileSync('git', ['-C', worktree, 'merge', '--no-edit', result.merge.base], { encoding: 'utf8', stdio: 'pipe' });
       merged = execFileSync('git', ['-C', worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     } catch (err) {

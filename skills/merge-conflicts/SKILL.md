@@ -19,4 +19,15 @@ description: Merge, rebase or downmerge trouble — list every conflict hunk wit
 A clean merge with a green suite can still hide a rename the other side made: grep for what
 it renamed before calling it done.
 
+**Before downmerging main into a branch, give the branch main's `.gitattributes`.** Git
+uses the merging tree's copy, so a stale one applies `union` to files main took off that
+list and quietly keeps what main deleted (bc-wxdro). When the branch never edited the file:
+
+```sh
+git diff --quiet origin/main...HEAD -- .gitattributes && git checkout origin/main -- .gitattributes
+git diff --cached --quiet -- .gitattributes || git commit -m "seed .gitattributes from origin/main before the downmerge (bc-wxdro)" -- .gitattributes
+```
+
+`b7e-remerge --merge` does this for you (lib/seedattrs.js).
+
 For anything not in this table: `b7e-which "<your question in plain words>"`.

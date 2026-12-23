@@ -834,17 +834,17 @@ await check('Settings, Advocates and Releases have no pill at all', () => {
   // have no panes still draw this row and still need the link.
   // History is not in the list since bc-yjekg.3: it is the Beads pill's ledger side,
   // and the checks on that pill are below.
-  // Advocates and Releases went the same way with bc-qzng7.3: both panes are Work's
-  // details now, reached from the health line and the Shipping stage on Work.
-  for (const id of ['advocates', 'releases', 'efforts']) assert.equal(pill(nav, id), undefined, `the ${id} pill is back on the row`);
+  // Releases went the same way with bc-qzng7.3: Work's details pane, reached from the
+  // Shipping stage on Work. (Advocates went with it, and came back with bc-vdfan.)
+  for (const id of ['releases', 'efforts']) assert.equal(pill(nav, id), undefined, `the ${id} pill is back on the row`);
 });
 
 await check('on a details pane Work is lit, and is still the way back to the board', () => {
-  // bc-qzng7.3. The advocate console and Releases are Work's details: the row says you are
-  // in Work, and the lit pill — normally a dead <span> — stays a button, because it is how
-  // you get back to the board from there.
+  // bc-qzng7.3. Releases and Efforts are Work's details: the row says you are in Work,
+  // and the lit pill — normally a dead <span> — stays a button, because it is how you get
+  // back to the board from there.
   const { nav, panes } = row(whenBuilt());
-  for (const id of ['advocates', 'releases', 'efforts']) {
+  for (const id of ['releases', 'efforts']) {
     panes().go(id);
     const p = pill(nav, 'epics');
     assert.equal(p.current, true, `Work is not lit on ${id}`);
@@ -852,6 +852,23 @@ await check('on a details pane Work is lit, and is still the way back to the boa
     assert.equal(p.pane, 'epics');
     assert.equal(p.kind, 'epics');
   }
+});
+
+await check('the console’s merge queue lights Work, and Advocates swaps back to the roster (bc-vdfan)', () => {
+  const { nav, ctx, panes } = row(whenBuilt());
+  let tab = 'prs';
+  const shown = [];
+  ctx.window.beadcause.monTabs = { active: () => tab, show: (t) => shown.push(t) };
+  panes().go('advocates');
+  const work = pill(nav, 'epics');
+  assert.equal(work.current, true, 'Work is not lit over the merge queue');
+  assert.equal(work.tag, 'button', 'Work on the merge queue is no way back to the board');
+  const adv = /<button[^>]*data-pill="advocates"[^>]*>/.exec(nav.innerHTML)?.[0] || '';
+  assert.ok(adv.includes('data-montab="advocates"'), 'Advocates on the merge queue does not swap to the roster');
+  tab = 'advocates';
+  panes().go('epics');
+  panes().go('advocates');
+  assert.equal(pills(nav).find((p) => p.current).id, 'advocates', 'the roster does not light Advocates');
 });
 
 await check('and no pill anywhere on the shell is an <a> to a view it can show', () => {
@@ -873,7 +890,7 @@ await check('the lit pill follows the pane, not the address', () => {
   assert.equal(pills(nav).find((p) => p.current).id, 'beads');
   assert.equal(pill(nav, 'beads').tag, 'span', 'the pill you are on is still a control');
   panes().go('advocates');
-  assert.equal(pills(nav).find((p) => p.current).id, 'epics', 'the console does not light Work');
+  assert.equal(pills(nav).find((p) => p.current).id, 'advocates', 'the console does not light Advocates (bc-vdfan)');
   panes().go('epics');
   assert.equal(pills(nav).find((p) => p.current).id, 'home');
 });
@@ -938,13 +955,14 @@ console.log('\nthe ⋯ pill — operations and repo tools, off the row');
 
 const moreBtn = (nav) => /<button type="button" class="viewpill viewpill-more"[^>]*>/.exec(nav.innerHTML)?.[0] ?? null;
 
-await check('the row is Inbox, Work and Beads, and no ⋯ while nothing is tucked', () => {
+await check('the row is Inbox, Chats, Work, Advocates and Beads, and no ⋯ while nothing is tucked', () => {
   // Questions and PRs left the row with bc-qzng7.2 — they are Inbox's Kind filter. Chats,
-  // Advocates and Releases left with bc-qzng7.3 — they are Work. Config left the ⋯ menu
-  // with bc-qzng7.1. So the ⋯ appears only when a repo declares a view of its own.
+  // Advocates and Releases left with bc-qzng7.3, and Chats and Advocates came back with
+  // bc-vdfan, in the order Adam picked. Config left the ⋯ menu with bc-qzng7.1. So the
+  // ⋯ appears only when a repo declares a view of its own.
   const { nav } = row(whenBuilt());
   const onRow = pills(nav).filter((p) => !p.menu).map((p) => p.id);
-  assert.deepEqual(onRow, ['home', 'epics', 'beads']);
+  assert.deepEqual(onRow, ['home', 'session', 'epics', 'advocates', 'beads']);
   assert.equal(moreBtn(nav), null, 'a ⋯ with nothing behind it');
   assert.deepEqual(pills(nav).filter((p) => p.menu).map((p) => p.id), []);
 });
@@ -1162,8 +1180,8 @@ await check('and on a page that is a view, that view’s pill is current', () =>
   const b = boot([], { pathname: '/work.html' });
   b.run('viewbar.js');
   const nav = b.body.querySelector('.viewbar');
-  // Work since bc-qzng7.3: the console is Work's details.
-  assert.equal(pills(nav).find((p) => p.current).id, 'epics');
+  // The advocate console, a pill of its own again since bc-vdfan.
+  assert.equal(pills(nav).find((p) => p.current).id, 'advocates');
 });
 
 await check('on Home as a whole document, there are no kind pills and Work is a button', () => {
@@ -1171,7 +1189,8 @@ await check('on Home as a whole document, there are no kind pills and Work is a 
   b.run('viewbar.js');
   const nav = b.body.querySelector('.viewbar');
   assert.equal(pill(nav, 'pr'), undefined, 'PRs came back as a pill');
-  assert.equal(pill(nav, 'advocates'), undefined, 'Advocates came back as a pill');
+  assert.equal(pill(nav, 'advocates').tag, 'a', 'Advocates is not a link to its pane (bc-vdfan)');
+  assert.equal(pill(nav, 'session').tag, 'button', 'Chats is not a narrowing of Home (bc-vdfan)');
   assert.equal(pill(nav, 'epics').tag, 'button');
   assert.equal(pill(nav, 'epics').kind, 'epics');
   assert.equal(pills(nav).find((p) => p.current).id, 'home');

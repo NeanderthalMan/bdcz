@@ -268,17 +268,19 @@ check('--json prints one parseable object grouped by suite', () => {
 
 console.log("\nthe bead's own founding example, still true on this repo today\n");
 
-check('b7e-reads lib/advocate.js heldByWorker names test/surveybrief.mjs, line 47 and line 153, IDENTIFIER-FAMILY', () => {
+check('b7e-reads lib/advocate.js heldByWorker names test/surveybrief.mjs, line 48 and line 154, IDENTIFIER-FAMILY', () => {
   const suites = reads.readsOf(ROOT, 'lib/advocate.js', { name: 'heldByWorker' });
   const suite = suites.find((s) => s.file === 'surveybrief.mjs');
+  // surveybrief reads it through test/helpers/advocatesource.mjs since bc-xhswd, which
+  // b7e-reads counts as a read of every file the helper names.
   assert.ok(suite, 'test/surveybrief.mjs should be found reading lib/advocate.js as text');
   assert.ok(
-    suite.reads.some((r) => r.line === 47),
-    'the readFileSync at line 47 should be reported',
+    suite.reads.some((r) => r.line === 48),
+    'the advocateSource() read at line 48 should be reported',
   );
   const f = suite.findings.find((x) => x.raw === '/heldBy\\w+/g');
   assert.ok(f, 'the /heldBy\\w+/g scan should be found');
-  assert.equal(f.line, 153);
+  assert.equal(f.line, 154);
   assert.equal(f.shape, 'IDENTIFIER-FAMILY');
 });
 

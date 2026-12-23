@@ -200,13 +200,36 @@ await check('un-assigning takes both carriers off, and either one left keeps it 
   assert.deepEqual(advocatedRoots(subtree({ p0: { labels: [OWNER], notes: '' } })), [], 'and neither is the un-assign');
 });
 
+await check('ONLY A TOP-LEVEL EFFORT IS RE-ENTERED — bc-gjuje.2 and bc-gjuje.4', () => {
+  // A task root with children, enrolled, is an effort and is re-entered (bc-gjuje.2).
+  assert.deepEqual(
+    advocatedRoots(subtree({ p0: { priority: 2, issue_type: 'task' } })).map((r) => r.epic.id),
+    ['x-1'],
+    'a top-level task with children is an effort'
+  );
+  // A nested owned epic carrying both enrolment records — the label and the sentence — is
+  // its parent's to plan, and the sweep opens nothing on it (bc-gjuje.4). Its parent still is.
+  const inner = assigned('x-1.1', { notes: waiting('its own plan') });
+  const both = index(
+    [p0('x-1'), inner, bead('x-1.1.1'), bead('x-1.2')],
+    { 'x-1.1': 'x-1', 'x-1.1.1': 'x-1.1', 'x-1.2': 'x-1' }
+  );
+  assert.deepEqual(advocatedRoots(both).map((r) => r.epic.id), ['x-1'], 'the nested epic was re-entered');
+  // And what it carries is left inert, not erased: lift it to the top and it resumes.
+  const lifted = index([inner, bead('x-1.1.1')], { 'x-1.1.1': 'x-1.1' });
+  assert.deepEqual(advocatedRoots(lifted).map((r) => r.epic.id), ['x-1.1'], 'lifted back to the top, it is not enrolled');
+});
+
 await check('the four `wantsAdvocate` refusals hold on this door too', () => {
   // The same gate the launch refuses on, so this can never queue a bead the launch would
   // then throw about — see `advocateRefusal` in lib/session.js.
+  // Not an effort: a P1 task with nothing under it and no `effort` label. (Since bc-gjuje.2
+  // the same task *with* children is an effort — lib/effort.js — and is enrolled; pinned in
+  // the next check rather than here.)
   assert.deepEqual(
-    advocatedRoots(subtree({ p0: { priority: 1, issue_type: 'task' } })),
+    advocatedRoots(index([p0('x-1', { priority: 1, issue_type: 'task' })])),
     [],
-    'neither an epic nor a P0'
+    'not an effort'
   );
   // And the half bc-htoy changed, pinned in the same breath: dropping only the priority
   // leaves an enrolled P1 epic, which is now a first-class root rather than a refusal.
@@ -402,6 +425,12 @@ await check('a delivered child is not a stall — its pull request is waiting on
   const queued = () =>
     subtree({ 'x-1.2': { status: 'in_progress' } }, [['x-1.2', 'm-1']], [card('m-1', ['merge-queue'])]);
   assert.equal(twoSweeps(queued, { delivered: waitingOnMerge(queued()) }).reason, null);
+
+  // And a stranded card (bc-xl7n.321.3): the PR merged into a dead base, the card is
+  // `human` + `pr-stranded`, and the work bead behind it is waiting on Adam, not stalled.
+  const stranded = () =>
+    subtree({ 'x-1.2': { status: 'in_progress' } }, [['x-1.2', 'm-1']], [card('m-1', ['human', 'pr-stranded'])]);
+  assert.equal(twoSweeps(stranded, { delivered: waitingOnMerge(stranded()) }).reason, null);
 
   // And when the merge lands that bead closes, so the clock restarts — a window that died
   // after its delivery was answered is a stall like any other.
@@ -1227,7 +1256,7 @@ await check('the sweep is below the three lines that stop the tick', async () =>
 await check('the default for the injectable is the real door', async () => {
   const src = fs.readFileSync(LIB('advocate.js'), 'utf8');
   assert.match(src, /openAdvocate = openEffortAdvocateSession/, 'the sweep is wired to a stub in production');
-  assert.match(src, /rememberAdvocateOpened\(`\$\{a\.name\}\/\$\{epic\.id\}`\)/, 'the card will offer a second window');
+  assert.match(src, /rememberAdvocateOpened\(`\$\{a\.name\}\/\$\{effort\.id\}`\)/, 'the card will offer a second window');
 });
 
 /* --------------------------------------- bc-ip8t0.33: held for undeclared files */

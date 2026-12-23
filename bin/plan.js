@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * File an epic's plan — what an epic worker decided, written where the next tick reads it.
+ * File an epic's plan — what an effort worker decided, written where the next tick reads it.
  *
  *   beadcause-plan -w beadcause -b bc-jk4m < plan.yaml
  *   beadcause-plan -w beadcause -b bc-jk4m -f plan.yaml
  *
- * The other end of lib/plan.js. An epic worker (the brief is `planPromptFor` in
+ * The other end of lib/plan.js. An effort worker (the brief is `planPromptFor` in
  * lib/session.js) reads an epic and everything under it, decides which beads should exist,
  * groups them, writes a prompt for each group, and runs this. From the next tick on the
  * advocate dispatches one child-worker per group instead of doing the epic itself.
@@ -311,7 +311,7 @@ try {
  * plan because a checkout moved would be worse than the silence it replaces.
  *
  * The rows come from `bd show <id>…` rather than from `children`, which is the one place the
- * epic worker's plan for this bead was out of date with the code: `Bd.children` narrows every
+ * effort worker's plan for this bead was out of date with the code: `Bd.children` narrows every
  * row to id/title/status/type/priority, and a bead's file surface lives in its **description**
  * — so the guess would have been made from titles alone and would almost never have fired.
  * One extra spawn, once, in a CLI a human is watching. It takes a list of ids, so it is one

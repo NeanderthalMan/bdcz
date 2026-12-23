@@ -37,10 +37,14 @@ fi
 # Read with node rather than jq: node is already a hard dependency and jq is not, and
 # a login-time script that fails for want of a formatter is a bad trade.
 read -r URL TOKEN < <("$NODE" -e '
-  const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  const fs = require("fs"), path = require("path");
+  const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  // The token is in api-token.key beside the config since bc-edydr (lib/apitoken.js).
+  let tok = c.token || "";
+  try { tok = tok || fs.readFileSync(path.join(path.dirname(process.argv[1]), "api-token.key"), "utf8").trim(); } catch {}
   // 127.0.0.1 rather than the Tailscale address in baseUrl: this window is on the
   // Mac serving it, and the loopback address works before the network is up.
-  process.stdout.write(`http://127.0.0.1:${c.port || 4318}/monitor ${c.token || ""}\n`);
+  process.stdout.write(`http://127.0.0.1:${c.port || 4318}/monitor ${tok}\n`);
 ' "$CONFIG")
 
 TARGET="$URL"

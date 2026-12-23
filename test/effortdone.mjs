@@ -3,7 +3,7 @@
  * **An epic completing chimes the phone, and never at your own tap** — bc-ka5y.15.2.
  *
  *     npm test
- *     node test/epicdone.mjs
+ *     node test/effortdone.mjs
  *
  * `epicDoneEvent` landed in lib/news.js with nothing calling it, because the *moment* an
  * epic finishes is a judgement rather than a webhook: nothing in this app closes an epic
@@ -33,6 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -57,7 +58,7 @@ const bad = (name, detail) => {
 };
 const check = (name, cond, detail = '') => (cond ? ok(name) : bad(name, detail));
 
-const { createEpicWatch, closedUnder, closedByHand, rememberHandClose, forgetHandCloses } = await import(LIB('epicdone.js'));
+const { createEffortWatch, closedUnder, closedByHand, rememberHandClose, forgetHandCloses } = await import(LIB('effortdone.js'));
 const { indexFrom } = await import(LIB('ancestry.js'));
 
 const WS = { name: 'demo', dir: path.join(tmp, 'demo') };
@@ -102,7 +103,7 @@ console.log('\nthe event is a transition, and the first look at a workspace is n
   forgetHandCloses();
   const open = graphOf([epicRow('zz-1'), taskRow('zz-1.1', 'zz-1')]);
   const shut = graphOf([epicRow('zz-1', { status: 'closed' }), taskRow('zz-1.1', 'zz-1', { status: 'closed' })]);
-  const watch = createEpicWatch({ bd: fakeBd([open, shut]) });
+  const watch = createEffortWatch({ bd: fakeBd([open, shut]) });
 
   const first = await watch.sweep([WS]);
   check('the first pass over a workspace says nothing', first.done.length === 0, JSON.stringify(first.done));
@@ -123,7 +124,7 @@ console.log('\nthe event is a transition, and the first look at a workspace is n
 {
   forgetHandCloses();
   const shut = graphOf([epicRow('zz-2', { status: 'closed' })]);
-  const watch = createEpicWatch({ bd: fakeBd([shut, shut]) });
+  const watch = createEffortWatch({ bd: fakeBd([shut, shut]) });
   await watch.sweep([WS]);
   const again = await watch.sweep([WS]);
   check('an epic that was already closed when the daemon came up never chimes', again.done.length === 0, JSON.stringify(again.done));
@@ -133,10 +134,43 @@ console.log('\nthe event is a transition, and the first look at a workspace is n
   forgetHandCloses();
   const open = graphOf([taskRow('zz-3', null), epicRow('zz-4')]);
   const shut = graphOf([taskRow('zz-3', null, { status: 'closed' }), epicRow('zz-4')]);
-  const watch = createEpicWatch({ bd: fakeBd([open, shut]) });
+  const watch = createEffortWatch({ bd: fakeBd([open, shut]) });
   await watch.sweep([WS]);
   const out = await watch.sweep([WS]);
   check('a task closing is not an epic completing', out.done.length === 0, JSON.stringify(out.done));
+}
+
+/*
+ * bc-gjuje.5. An effort finishing is the milestone, whatever its root is typed — the rule is
+ * lib/effort.js `isEffort`. A `/bdcz` root is a task carrying the `effort` label; a P0 task
+ * at the top is an effort too. A P0 task *under* something is not (only a top-level bead is
+ * an effort), and an epic under a container shelf still chimes, because the type stays a
+ * way in for the nested epics `isEffort` does not count.
+ */
+{
+  forgetHandCloses();
+  const rows = (closed) => {
+    const st = closed ? { status: 'closed' } : {};
+    return graphOf([
+      taskRow('zz-bdcz', null, { labels: ['effort'], ...st }),
+      taskRow('zz-bdcz.1', 'zz-bdcz', { status: 'closed' }),
+      taskRow('zz-p0', null, { priority: 0, ...st }),
+      taskRow('zz-p0.1', 'zz-p0', { status: 'closed' }),
+      epicRow('zz-host'),
+      taskRow('zz-host.1', 'zz-host', { priority: 0, ...st }),
+      taskRow('zz-shelf', null, { labels: ['container'] }),
+      epicRow('zz-shelf.1', { ...st, dependencies: [{ issue_id: 'zz-shelf.1', depends_on_id: 'zz-shelf', type: 'parent-child' }] }),
+    ]);
+  };
+  const watch = createEffortWatch({ bd: fakeBd([rows(false), rows(true)]) });
+  await watch.sweep([WS]);
+  const out = await watch.sweep([WS]);
+  const ids = out.done.map((d) => d.id).sort();
+  check('a /bdcz task root (the `effort` label) closing is an effort finishing', ids.includes('zz-bdcz'), JSON.stringify(ids));
+  check('and so is a P0 root that is not typed epic', ids.includes('zz-p0'), JSON.stringify(ids));
+  check('a P0 task nested under an epic is not an effort, and stays silent', !ids.includes('zz-host.1'), JSON.stringify(ids));
+  check('an epic under a container shelf still chimes — the type is kept as a way in', ids.includes('zz-shelf.1'), JSON.stringify(ids));
+  check('and the effort root carries its count like an epic does', out.done.find((d) => d.id === 'zz-bdcz')?.closed === 1, JSON.stringify(out.done));
 }
 
 /* ------------------------------------------------------------ 2. your own tap */
@@ -147,7 +181,7 @@ console.log('\nan epic you closed yourself, from the app in your hand, stays sil
   forgetHandCloses();
   const open = graphOf([epicRow('zz-5')]);
   const shut = graphOf([epicRow('zz-5', { status: 'closed' })]);
-  const watch = createEpicWatch({ bd: fakeBd([open, shut]) });
+  const watch = createEffortWatch({ bd: fakeBd([open, shut]) });
   await watch.sweep([WS]);
   rememberHandClose(WS, 'zz-5');
   const out = await watch.sweep([WS]);
@@ -158,7 +192,7 @@ console.log('\nan epic you closed yourself, from the app in your hand, stays sil
   forgetHandCloses();
   const open = graphOf([epicRow('zz-6')]);
   const shut = graphOf([epicRow('zz-6', { status: 'closed' })]);
-  const watch = createEpicWatch({ bd: fakeBd([open, shut]) });
+  const watch = createEffortWatch({ bd: fakeBd([open, shut]) });
   await watch.sweep([WS]);
   // The same close, six hours and a minute ago: a tap you have long forgotten is not the
   // close this sweep is looking at, and holding the suppression for ever would silence a
@@ -213,7 +247,7 @@ for (const [what, labels] of [
   forgetHandCloses();
   const open = graphOf([epicRow('zz-9', { labels })]);
   const shut = graphOf([epicRow('zz-9', { status: 'closed', labels })]);
-  const watch = createEpicWatch({ bd: fakeBd([open, shut]) });
+  const watch = createEffortWatch({ bd: fakeBd([open, shut]) });
   await watch.sweep([WS]);
   const out = await watch.sweep([WS]);
   check(`${what} epic closing says nothing`, out.done.length === 0, JSON.stringify(out.done));
@@ -230,7 +264,7 @@ console.log('\na tracker that would not read leaves what we last knew alone\n');
   // `bd.graph` answers this rather than throwing when the export failed — an empty index
   // carrying `.error`. Treating it as fact would report the epic as gone.
   const blind = { parents: new Map(), beads: new Map(), adopts: new Map(), edges: new Map(), error: 'bd export timed out' };
-  const watch = createEpicWatch({ bd: fakeBd([open, blind, shut]) });
+  const watch = createEffortWatch({ bd: fakeBd([open, blind, shut]) });
 
   await watch.sweep([WS]);
   const dark = await watch.sweep([WS]);
@@ -244,7 +278,7 @@ console.log('\na tracker that would not read leaves what we last knew alone\n');
 
 {
   forgetHandCloses();
-  const watch = createEpicWatch({ bd: fakeBd([new Error('bd: no beads database found')]) });
+  const watch = createEffortWatch({ bd: fakeBd([new Error('bd: no beads database found')]) });
   const out = await watch.sweep([WS]);
   check('a `bd` that throws costs one error line and nothing else', out.errors.length === 1 && out.done.length === 0, JSON.stringify(out));
 }
@@ -282,7 +316,7 @@ console.log('\nhow many beads closed under it — children and adoptees, once ea
 console.log('\nthe sweep is called, and what it produces is the event the phone knows\n');
 
 {
-  const server = read('lib/server.js');
+  const server = daemonSource();
   check('the poll cycle calls the sweep', /await sweepEpicsDone\(\);/.test(server));
   check('and reports its own failure, like every other sweep in the cycle', /sweepFailed\('the epic-done sweep'/.test(server));
   // `app.bus`, with the prefix pinned. `bus` is a local of `createApp` and is not in scope
@@ -293,7 +327,7 @@ console.log('\nthe sweep is called, and what it produces is the event the phone 
   check('what it emits is `epicDoneEvent`, so the type and the key are lib/news.js’s', /app\.bus\.emit\(epicDoneEvent\(/.test(server));
   check('and it emits it through `app.bus`, the only bus in scope in the poller', !/(^|[^.])\bbus\.emit\(epicDoneEvent/m.test(server));
   check('a muted space silences it, as it does every other piece of good news', /epicDoneEvent\(epic, \{ quiet: mutedNews\(cfg, epic\.workspace\) \}\)/.test(server));
-  check('the watcher is built once and held on the app, not per request', /const epicWatch = createEpicWatch\(\{ bd \}\);/.test(server));
+  check('the watcher is built once and held on the app, not per request', /const effortWatch = createEffortWatch\(\{ bd \}\);/.test(server));
 
   const { epicDoneEvent } = await import(LIB('news.js'));
   const event = epicDoneEvent({ workspace: 'demo', id: 'zz-1', title: 'epic zz-1', closed: 3 });
@@ -303,7 +337,7 @@ console.log('\nthe sweep is called, and what it produces is the event the phone 
   // Nothing in this file may reach CONFIG_DIR or a `refs/beadcause` ref: the snapshot is
   // in memory on purpose, and the moment it is not, lib/evidence.js has to claim it.
   // And the watcher is really on the app the poller is handed — a static read would pass
-  // over a `createEpicWatch` call whose result never made it into the returned object,
+  // over a `createEffortWatch` call whose result never made it into the returned object,
   // which is the same silence as never having written the sweep.
   const { createApp } = await import(LIB('server.js'));
   const app = createApp({
@@ -322,12 +356,12 @@ console.log('\nthe sweep is called, and what it produces is the event the phone 
     ntfy: { enabled: false },
     advocates: { enabled: false, workspaces: [] },
   });
-  check('and it is on the app object the poll cycle reads', typeof app.epicWatch?.sweep === 'function');
+  check('and it is on the app object the poll cycle reads', typeof app.effortWatch?.sweep === 'function');
 
   // Comments blanked exactly as lib/evidence.js's own scan does it — the header argues
   // about `CONFIG_DIR` at length and prose is not a writer.
   const { blankComments } = await import(LIB('evidence.js'));
-  const mod = blankComments(read('lib/epicdone.js'));
+  const mod = blankComments(read('lib/effortdone.js'));
   check('the watcher writes nothing to disk', !/CONFIG_DIR|refs\/beadcause|writeFile/.test(mod));
 }
 

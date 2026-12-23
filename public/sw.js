@@ -39,7 +39,7 @@
   directory, and re-read the line: git may well have merged it silently. `node
   test/swcache.mjs` checks precisely that, in about a second.
 */
-const CACHE = 'beadcause-v135';
+const CACHE = 'beadcause-v144';
 const SHELL = [
   '/',
   '/index.html',
@@ -126,6 +126,11 @@ const SHELL = [
   // about — and, because the menu is where the page's own top-right buttons now live, no
   // refresh, no endorsement queue and no way out to a browser either.
   '/accountbar.js',
+  '/theme.js',
+  // Desktop notifications (bc-s8o5m) — what the menu bar icon used to post, from the web
+  // app instead. Settings ▸ Notifications calls it with an optional-chained call, so a
+  // page cached without it draws a row that says nothing rather than a broken one.
+  '/desknotify.js',
   // Whether the screen is current, and the banner that says when it is not. In the shell
   // for the reason the other two are, taken one step further: the moment this file exists
   // for is a phone that cannot reach the daemon, which is exactly the moment a file that
@@ -178,6 +183,10 @@ const SHELL = [
   '/doc.js',
   // The reader's notes layer, and the repo views' too (`ctx.notes`).
   '/docnotes.js',
+  // Listen, on the reader and on a view's document (bc-kb8rq).
+  '/readaloud.js',
+  // The reader's previous / next, place memory and read marks (bc-j5mub).
+  '/docseq.js',
   '/graph.html',
   '/graph.js',
   // The docket — an epic's whole arc, opened from a card the way /graph is and in the
@@ -323,6 +332,8 @@ const SHELL = [
   '/terminal',
   '/term.html',
   '/term.js',
+  // The button every page draws to get here with the screen's context (bc-6e2xt).
+  '/ctxterm.js',
   // **/sounds is deliberately not here**, and like `/closed` and `/done` above that is a
   // decision rather than an oversight.
   //

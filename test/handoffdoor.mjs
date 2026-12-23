@@ -401,6 +401,13 @@ if (!haveTools) {
   const remote2 = path.join(home, 'beads', 'rws2');
   fs.mkdirSync(path.join(remote2, '.beads'), { recursive: true });
 
+  // bc-7xgdr: a graph that writes `mp-`, known only by its one database directory (no
+  // metadata.json), and the checkout's own graph made to say it writes `bc-`, so that an
+  // mp- handoff from the checkout is a mismatch the script can see.
+  const mpws = path.join(home, 'beads', 'mpws', '.beads');
+  fs.mkdirSync(path.join(mpws, 'embeddeddolt', 'mp'), { recursive: true });
+  fs.writeFileSync(path.join(main, '.beads', 'metadata.json'), JSON.stringify({ dolt_database: 'bc' }));
+
   const portFile = path.join(home, 'health-port');
   const daemon = spawn(
     process.execPath,
@@ -408,7 +415,7 @@ if (!haveTools) {
       '-e',
       "const http=require('http'),fs=require('fs');" +
         "const s=http.createServer((q,r)=>{r.writeHead(200,{'content-type':'application/json'});" +
-        "r.end(JSON.stringify({ok:true,workspaces:['wsrepo','rws','rws2']}))});" +
+        "r.end(JSON.stringify({ok:true,workspaces:['wsrepo','rws','rws2','mpws']}))});" +
         "s.listen(0,'127.0.0.1',()=>fs.writeFileSync(process.argv[1],String(s.address().port)))",
       portFile,
     ],
@@ -428,7 +435,10 @@ if (!haveTools) {
     JSON.stringify({
       port: Number(port),
       token: 'test-token',
-      workspaces: [{ name: 'wsrepo', dir: path.join(main, '.beads') }],
+      workspaces: [
+        { name: 'wsrepo', dir: path.join(main, '.beads') },
+        { name: 'mpws', dir: mpws },
+      ],
       // Another machine's (bc-d2ope). `localhost`, not 127.0.0.1, so the emitted base says
       // which daemon was chosen; the same stand-in answers both.
       remoteWorkspaces: {
@@ -454,8 +464,8 @@ if (!haveTools) {
     return dir;
   };
   const fakeOs = { Darwin: unameStub('Darwin'), Linux: unameStub('Linux') };
-  const opener = (args, cwd, os = 'Darwin') => {
-    const r = spawnSync('bash', [OPENER, 'bc-hb7j', '--dry-run', ...args], {
+  const opener = (args, cwd, os = 'Darwin', id = 'bc-hb7j') => {
+    const r = spawnSync('bash', [OPENER, id, '--dry-run', ...args], {
       encoding: 'utf8',
       timeout: 60000,
       cwd,
@@ -515,7 +525,9 @@ if (!haveTools) {
   check('a directory no configured workspace holds skips the daemon, says why, and still opens', () => {
     // The personal rule this replaced guessed a workspace for any path; a guess is a POST
     // into the wrong graph. Unknown is said out loud, and the window opens regardless.
-    const r = opener(['-d', stray]);
+    // The id's prefix is one no workspace writes: since bc-7xgdr a prefix some workspace
+    // does write is an answer, not a guess (checked further down).
+    const r = opener(['-d', stray], undefined, 'Darwin', 'zz-hb7j');
     assert.equal(r.code, 0, r.all);
     assert.ok(!/POST \/api\/handoff/.test(r.all), `it asked the daemon about a workspace it made up:\n${r.all}`);
     assert.match(r.err, /no workspace .* pass -w/, r.err);
@@ -573,6 +585,67 @@ if (!haveTools) {
       assert.equal(asked(opener(['-d', main])).ws, 'wsrepo');
     } finally {
       fs.rmSync(path.join(home, 'show.json'), { force: true });
+    }
+  });
+
+  /* ------------- the folder's graph is not the handoff's: the id prefix decides (bc-7xgdr) */
+
+  check('a folder resolving a different graph opens in the workspace the id prefix names, and says so', () => {
+    // daw-mcp has no .beads, so bd there walked up to beadcause's graph, while its
+    // handoff mp-1e3 was filed in melody-app's. The script gave up on the daemon.
+    const r = opener(['-d', main], undefined, 'Darwin', 'mp-1e3');
+    assert.deepEqual(asked(r), { base: `http://127.0.0.1:${port}`, ws: 'mpws' });
+    assert.match(r.err, /'wsrepo' graph, which does not have mp-1e3 — using 'mpws'/, r.all);
+  });
+
+  check('so does a folder resolving no graph at all', () => {
+    const r = opener(['-d', stray], undefined, 'Darwin', 'mp-1e3');
+    assert.equal(asked(r).ws, 'mpws');
+  });
+
+  check('a matching prefix, or a graph whose prefix cannot be read, is left alone', () => {
+    // wsrepo writes bc-, so bc-hb7j stays; rws's graph has no prefix on disk, so it is trusted.
+    const same = opener(['-d', main]);
+    assert.equal(asked(same).ws, 'wsrepo');
+    assert.ok(!/does not have/.test(same.err), same.err);
+    assert.equal(asked(opener(['-d', remote], undefined, 'Darwin', 'mp-1e3')).ws, 'rws');
+  });
+
+  check('a graph whose database name differs but which bd shows has the id keeps it', () => {
+    // A database name is not an issue prefix (one real graph: database `sm`, ids `sl-`), and a graph
+    // can hold imported ids. Only a graph bd says lacks the id is passed over (#662 review c2).
+    const show = path.join(home, 'show.json');
+    fs.writeFileSync(show, JSON.stringify([{ id: 'mp-1e3' }]));
+    try {
+      const r = opener(['-d', main], undefined, 'Darwin', 'mp-1e3');
+      assert.equal(asked(r).ws, 'wsrepo', r.all);
+      assert.ok(!/does not have/.test(r.err), r.err);
+    } finally {
+      fs.rmSync(show, { force: true });
+    }
+  });
+
+  check('and -w still beats the prefix', () => {
+    assert.equal(asked(opener(['-d', main, '-w', 'wsrepo'], undefined, 'Darwin', 'mp-1e3')).ws, 'wsrepo');
+  });
+
+  check('a config jq cannot read still ends in the fallback, never in silence', () => {
+    // The prefix lookups run jq over the config under set -euo pipefail; a failing jq must
+    // not take the script down before it says how to open the handoff by hand (#662 review).
+    const cfg = path.join(home, '.config', 'beadcause', 'config.json');
+    const good = fs.readFileSync(cfg, 'utf8');
+    try {
+      for (const bad of ['not json', JSON.stringify({ remoteWorkspaces: { x: 'a string' } })]) {
+        fs.writeFileSync(cfg, bad);
+        for (const d of [stray, main]) {
+          const r = opener(['-d', d], undefined, 'Linux', 'zz-1');
+          assert.equal(r.code, 4, `${bad} / ${d}:\n${r.all}`);
+          assert.match(r.err, /paste this into a new claude session/, r.all);
+          assert.match(r.err, /claim\.js zz-1/, r.all);
+        }
+      }
+    } finally {
+      fs.writeFileSync(cfg, good);
     }
   });
 

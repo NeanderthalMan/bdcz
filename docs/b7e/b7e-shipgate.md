@@ -62,6 +62,16 @@ the branch head, and its `--tests` line is built from that record (`lib/gateevid
 So run this with `--dir <worktree>` *after* the last commit — typed by name it runs the main
 checkout's copy, whose default tree is the main checkout, not yours.
 
+**When the run won't finish inside one call, start it with `b7e-detach --dir <worktree>`
+and wait with `b7e-watch --wait` (bc-khoe.72).** A bare `b7e-gate`, which is what
+`b7e-detach` starts, makes the same `affectedDecision` and writes the same run record, so
+delivery accepts either. The session audit cited 19 sessions for missing `b7e-watch` or
+`b7e-detach` between 2026-12-11 and 2026-12-21. Fifteen of them ran this command in the
+background with its output redirected to a log, and fourteen polled that log from a
+`Monitor` loop. The Monitor was there to keep the window alive, since a window that ends
+its turn to wait goes idle and the sweep parks it after 20 minutes. A window blocked in
+`b7e-watch --wait` is busy, and `parkDecision` (lib/parked.js) never parks a busy one.
+
 **A signal on this wrapper has to reach the `b7e-gate` it spawned, not just itself.** The
 first version killed cleanly on its own `SIGTERM` and left its child running, orphaned,
 still holding `b7e-gate`'s own per-tree lock — a session that killed this command believed

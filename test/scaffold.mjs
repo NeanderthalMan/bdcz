@@ -240,5 +240,80 @@ check('b7e-scaffold b7e-thing --workspace-arg, dropped into bin/ and run, exits 
   assert.match(missing.stderr, /-w\/--workspace and -b\/--bead are both required/);
 });
 
+// ---- plugin mode (bc-xl7n.356): <ns>-<name> --dir <checkout> ----
+function pluginRepo(label) {
+  const root = fs.mkdtempSync(path.join(tmp, `plugin-${label}-`));
+  fs.mkdirSync(path.join(root, '.beadcause'));
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.mkdirSync(path.join(root, 'tools', 'zz', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.beadcause', 'tools.json'),
+    JSON.stringify({ namespace: 'zz', dir: 'tools/zz/bin', docs: 'tools/zz/README.md' }));
+  fs.writeFileSync(path.join(root, 'tools', 'zz', 'README.md'), '# zz tools\n\n### `zz-alpha`\n\nold\n');
+  fs.writeFileSync(path.join(root, 'tools', 'zz', 'bin', 'zz-alpha'), '#!/usr/bin/env node\n');
+  fs.writeFileSync(path.join(root, 'scripts', 'check_zz_tools.py'),
+    'SUITES = {\n    "zz-alpha": "zzalpha.mjs",\n    "zz-omega": "zzomega.mjs",\n}\nprint(1)\n');
+  fs.mkdirSync(path.join(root, 'tools', 'zz', 'lib'));
+  fs.writeFileSync(path.join(root, 'tools', 'zz', 'lib', 'root.js'),
+    "export function resolveRoot({ dirGiven, wsName }) { if (wsName) return { error: 'no', code: 4 }; return { root: dirGiven || process.cwd() }; }\n");
+  return root;
+}
+function snapshot(root) {
+  const out = {};
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) walk(p); else out[p] = fs.readFileSync(p, 'utf8');
+  } };
+  walk(root);
+  return out;
+}
+const scaf = (args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8' });
+
+check('plugin mode writes the tool, suite, SUITES entry (sorted) and README stub; the suite passes', () => {
+  const root = pluginRepo('ok');
+  const r = scaf(['zz-demo', '--dir', root]);
+  assert.equal(r.status, 0, r.stderr);
+  const bin = path.join(root, 'tools/zz/bin/zz-demo');
+  assert.ok(fs.statSync(bin).mode & 0o111, 'not executable');
+  assert.match(fs.readFileSync(bin, 'utf8'), /@grant read/);
+  const suites = fs.readFileSync(path.join(root, 'scripts/check_zz_tools.py'), 'utf8');
+  assert.match(suites, /"zz-alpha": "zzalpha.mjs",\n    "zz-demo": "zzdemo.mjs",\n    "zz-omega"/);
+  assert.match(fs.readFileSync(path.join(root, 'tools/zz/README.md'), 'utf8'), /\n### `zz-demo`\n/);
+  const suite = spawnSync(process.execPath, [path.join(root, 'tools/zz/test/zzdemo.mjs')], { encoding: 'utf8' });
+  assert.equal(suite.status, 0, suite.stdout + suite.stderr);
+});
+check('plugin mode run twice exits 2 and changes nothing', () => {
+  const root = pluginRepo('twice');
+  assert.equal(scaf(['zz-demo', '--dir', root]).status, 0);
+  const before = snapshot(root);
+  const again = scaf(['zz-demo', '--dir', root]);
+  assert.equal(again.status, 2);
+  assert.match(again.stderr, /already exists/);
+  assert.deepEqual(snapshot(root), before);
+});
+check('plugin mode refuses a foreign namespace and an existing tool without writing', () => {
+  const root = pluginRepo('refuse');
+  const before = snapshot(root);
+  assert.equal(scaf(['b7e-demo', '--dir', root]).status, 2);
+  const alpha = scaf(['zz-alpha', '--dir', root]);
+  assert.equal(alpha.status, 2);
+  assert.deepEqual(snapshot(root), before);
+});
+check('plugin mode --dry-run lists files and writes nothing; --python-lib adds the engine', () => {
+  const root = pluginRepo('dry');
+  const before = snapshot(root);
+  const r = scaf(['zz-demo', '--dir', root, '--python-lib', '--dry-run']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /would create .*zz-demo/);
+  assert.match(r.stdout, /would create .*demo\.py/);
+  assert.deepEqual(snapshot(root), before);
+  assert.equal(scaf(['zz-demo', '--dir', root, '--python-lib']).status, 0);
+  assert.ok(fs.existsSync(path.join(root, 'tools/zz/lib/demo.py')));
+});
+check('plugin mode refuses a checkout with no tools.json, and --dry-run without --dir', () => {
+  const empty = fs.mkdtempSync(path.join(tmp, 'plugin-empty-'));
+  assert.equal(scaf(['zz-demo', '--dir', empty]).status, 2);
+  assert.equal(scaf(['b7e-thing', '--dry-run']).status, 2);
+});
+
 console.log(`\n${ran - failures}/${ran} checks passed\n`);
 process.exit(failures ? 1 : 0);

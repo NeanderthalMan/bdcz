@@ -715,6 +715,46 @@ await check("the releases view's /api/deploys: one failure is a blip, a sustaine
   assert.equal(r.body.source, '/api/deploys');
 });
 
+await check('a page that has just come back gives the network a minute before a stretch counts (bc-00jhc)', async () => {
+  const state = { now: 0, down: true };
+  const app = load({
+    now: () => state.now,
+    respond: (input) =>
+      String(input).startsWith('/api/deploys') && state.down ? Promise.reject(err('Failed to fetch')) : Promise.resolve({ status: 200, ok: true }),
+  });
+  const tick = () => app.window.fetch('/api/deploys?limit=20').catch(() => {});
+  // The Mac's display comes on: the tab is shown, and its first ticks go into a network
+  // still finding its way back — two of them, thirty seconds apart, the second one 62s
+  // after the wake, as on 2026-12-10.
+  state.now = 1000 * 1000;
+  app.fire('visibilitychange');
+  state.now += 32 * 1000;
+  await tick();
+  state.now += 30 * 1000;
+  await tick();
+  assert.deepEqual(app.reports(), [], 'two ticks around the minute after a wake filed a P0');
+  // The network is back on the next tick.
+  state.down = false;
+  state.now += 30 * 1000;
+  await tick();
+  assert.deepEqual(app.reports(), []);
+
+  // A route that is really down through a wake still files, SUSTAINED_MS past the grace.
+  state.down = true;
+  state.now = 5000 * 1000;
+  app.fire('online');
+  state.now += 30 * 1000;
+  await tick();
+  state.now += 30 * 1000;
+  await tick();
+  assert.deepEqual(app.reports(), [], 'filed inside the grace');
+  state.now += 30 * 1000; // 90s after the wake: 30s past the grace
+  await tick();
+  const [r] = app.reports();
+  assert.ok(r, 'a deploy strip down for SUSTAINED_MS past the grace must still file');
+  assert.equal(r.body.message, 'GET /api/deploys failed — Failed to fetch');
+});
+
 await check("the presence heartbeat's /api/presence: one failure is a blip, a sustained one files (bc-yznhr)", async () => {
   const state = { now: 0 };
   const app = load({
@@ -731,6 +771,64 @@ await check("the presence heartbeat's /api/presence: one failure is a blip, a su
   assert.ok(r, 'a presence route failing for SUSTAINED_MS must still file');
   assert.equal(r.body.message, 'POST /api/presence failed — Failed to fetch');
   assert.equal(r.body.source, '/api/presence');
+});
+
+await check("the releases pane's /api/queues: one failure is a blip, a sustained one files, a 500 files at once (bc-xqywz)", async () => {
+  const state = { now: 0, status: 0 };
+  const app = load({
+    now: () => state.now,
+    respond: (input) => {
+      if (!String(input).startsWith('/api/queues')) return Promise.resolve({ status: 200, ok: true });
+      if (state.status) return Promise.resolve({ status: state.status, ok: false });
+      return Promise.reject(err('Failed to fetch'));
+    },
+  });
+  const ask = () => app.window.fetch('/api/queues?refresh=1').catch(() => {});
+  await ask();
+  assert.deepEqual(app.reports(), [], 'one dropped /api/queues fetch filed a P0');
+  // The next queue event, half a minute on, into the same dead connection.
+  state.now = 30 * 1000;
+  await ask();
+  const [r] = app.reports();
+  assert.ok(r, 'a queues route failing for SUSTAINED_MS must still file');
+  assert.equal(r.body.message, 'GET /api/queues failed — Failed to fetch');
+  assert.equal(r.body.source, '/api/queues');
+  // A 500 is the daemon failing, not a blip, and is not parked (bc-19vt).
+  state.status = 500;
+  state.now = 120 * 1000;
+  await ask();
+  assert.ok(
+    app.reports().some((x) => x.body.message === 'GET /api/queues failed — HTTP 500'),
+    'a 500 from /api/queues stopped filing'
+  );
+});
+
+await check("the monitor's /api/advocate-log: one failure is a blip, a sustained one files, a 500 files at once (bc-pb3up)", async () => {
+  const state = { now: 0, status: 0 };
+  const app = load({
+    now: () => state.now,
+    respond: (input) => {
+      if (!String(input).startsWith('/api/advocate-log')) return Promise.resolve({ status: 200, ok: true });
+      if (state.status) return Promise.resolve({ status: state.status, ok: false });
+      return Promise.reject(err('Failed to fetch'));
+    },
+  });
+  const ask = () => app.window.fetch('/api/advocate-log?workspace=beadcause').catch(() => {});
+  await ask();
+  assert.deepEqual(app.reports(), [], 'one dropped /api/advocate-log fetch filed a P0');
+  state.now = 30 * 1000;
+  await ask();
+  const [r] = app.reports();
+  assert.ok(r, 'an advocate-log route failing for SUSTAINED_MS must still file');
+  assert.equal(r.body.message, 'GET /api/advocate-log failed — Failed to fetch');
+  assert.equal(r.body.source, '/api/advocate-log');
+  state.status = 500;
+  state.now = 120 * 1000;
+  await ask();
+  assert.ok(
+    app.reports().some((x) => x.body.message === 'GET /api/advocate-log failed — HTTP 500'),
+    'a 500 from /api/advocate-log stopped filing'
+  );
 });
 
 await check('an ordinary path still files the first time it fails', async () => {

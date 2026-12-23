@@ -854,6 +854,9 @@ await check('every pill the row draws is warmed — and three views are delibera
   const VIEW_OF = {
     home: 'inbox',
     epics: 'inbox',
+    // Chats, a pill again since bc-vdfan: Home narrowed to the chat rows the inbox payload
+    // already carries.
+    session: 'inbox',
     // Ledger and All Beads, as one pill since bc-yjekg.3. Its Open side is Home narrowed
     // — the inbox payload, already warm through every pill above — so the entry it is
     // the only way to is the ledger's.

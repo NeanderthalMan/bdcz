@@ -231,8 +231,8 @@ const PAYLOAD = {
       workspace: 'demo',
       limit: 4,
       ceiling: 9,
-      epicLimit: 3,
-      epicCeiling: 9,
+      effortLimit: 3,
+      effortCeiling: 9,
       globalMax: 9,
       globalHeld: false,
       queue: 0,
@@ -306,8 +306,8 @@ await check('the head says whether there is a window and, when there is not, why
 await check('it can be paused and resumed from its own head', async () => {
   const [one, , three] = cards(await draw(PAYLOAD)).filter(isEpic);
   const head = (c) => c.slice(0, c.indexOf('</div>'));
-  assert.match(head(one), /data-epic="epicPause" data-ws="demo" data-id="bc-e1"/, 'no pause in the head');
-  assert.match(head(three), /data-epic="epicResume" data-ws="demo" data-id="bc-e3"/, 'a paused epic offers no way back');
+  assert.match(head(one), /data-epic="effortPause" data-ws="demo" data-id="bc-e1"/, 'no pause in the head');
+  assert.match(head(three), /data-epic="effortResume" data-ws="demo" data-id="bc-e3"/, 'a paused epic offers no way back');
   assert.match(head(one), /href="\/graph\?ws=demo&amp;id=bc-e1">Open the effort/, 'no way into the epic from its head');
 });
 
@@ -323,7 +323,7 @@ await check('shut, a card is its head — and the head still names all four thin
   assert.match(e2, /bc-e2 the epic/, 'shut, it does not name its epic');
   assert.match(e2, /<span class="pill id">bc-e2<\/span>/, 'shut, it does not carry its id');
   assert.match(e2, /waiting for a slot/, 'shut, it does not say why it has no window');
-  assert.match(e2, /data-epic="epicPause"/, 'shut, it cannot be paused');
+  assert.match(e2, /data-epic="effortPause"/, 'shut, it cannot be paused');
 });
 
 await check('a window dispatched from a plan is on that epic\'s card and on no other', async () => {
@@ -370,8 +370,16 @@ await check('the repo advocate\'s own numbers survive, and stop counting the epi
     'the roster summary still counts 1 + the epics — the fold is still claiming them'
   );
   assert.match(repo, /4 of 4 sessions/, 'coders against limit has gone from the card');
-  assert.match(repo, /1 of 3 EffortAdvocates/, 'planners against epicLimit has gone from the card');
+  assert.match(repo, /1 of 3 EffortAdvocates/, 'planners against effortLimit has gone from the card');
   assert.match(repo, /3 efforts have an advocate assigned — one card each/, 'the card does not point at the cards below it');
+});
+
+await check('a daemon from before bc-gjuje.6, sending only epicLimit, still draws the planner ration', async () => {
+  const [old] = PAYLOAD.advocates;
+  const { effortLimit, effortCeiling, ...rest } = old;
+  const legacy = { ...PAYLOAD, advocates: [{ ...rest, epicLimit: effortLimit, epicCeiling: effortCeiling }] };
+  const repo = cards(await draw(legacy, OPEN))[0];
+  assert.match(repo, /1 of 3 EffortAdvocates/, 'the old field name is no longer read');
 });
 
 await check('an advocate with no assigned epic still draws exactly one card', async () => {

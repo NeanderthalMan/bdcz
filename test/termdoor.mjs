@@ -124,7 +124,7 @@ check('the door uses it', admin.includes('admin-door'));
 // button away costs the inbox nothing.
 check(
   "a bead's menu still opens a seeded terminal",
-  /href="\/terminal\?ws=/.test(app),
+  /item\('ctxterm'/.test(app),
   'menuHtml in public/app.js no longer offers a terminal'
 );
 // A bookmark or home-screen shortcut pointed straight at it. pagepaths.mjs proves the

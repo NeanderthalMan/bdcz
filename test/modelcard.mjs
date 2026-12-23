@@ -287,8 +287,10 @@ check('the chip is drawn in the card meta row, beside the workspace and the id',
   // note on `shutCardAct` in public/app.js for why), so that opening tag is the marker
   // now — still the next line after the chip, and still unique to this call site.
   const at = APP.indexOf('function cardHtml(q)');
-  const head = APP.slice(APP.indexOf('<div class="card-head">', at), APP.indexOf('<button type="button" class="q"', at));
-  assert.match(head, /modelChipHtml\(q\)/, 'the chip is called from somewhere other than the card head');
+  // The open card's pill row is built once in cardHtml as `meta` and drawn in the top
+  // bar beside Back (cardTopHtml) rather than in the head.
+  const head = APP.slice(APP.indexOf('const meta = open', at), APP.indexOf('const optionsBlock', at));
+  assert.match(head, /pill id[\s\S]*modelChipHtml\(q\)/, 'the chip is called from somewhere other than the meta row');
 });
 
 /* -------------------------------------------------------------- 4. the sheet row */

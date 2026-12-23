@@ -81,6 +81,22 @@ check('a minimal landing brief is at most 2,750 words (it was 5,504)', () => {
   assert.ok(n <= 2750, `${n} words`);
 });
 
+// bc-xl7n.404 / review bc-68fsh c3: the b7e-affected line is in the budget it has to fit,
+// so a trim that drops it to make room fails here rather than silently undoing that fix.
+check('a minimal landing brief for a repo b7e-affected can read names it, with --dir, and stays in budget', () => {
+  const t = workPromptFor('demo', { id: 'zz-1', title: 'Fix the thing', status: 'open' }, 1, PR, 'Adam', { autoEndorse: true, affected: true });
+  assert.match(t, /`b7e-affected --dir <worktree> <file>`/);
+  assert.ok(words(t) <= 2750, `${words(t)} words`);
+});
+
+// bc-xl7n.434.1: the held-filing variant is the longest of the four (its discovery
+// paragraph runs longer than the auto-endorsed one), and nothing measured it.
+check('so does the same brief where filed beads arrive unendorsed', () => {
+  const t = workPromptFor('demo', { id: 'zz-1', title: 'Fix the thing', status: 'open' }, 1, PR, 'Adam', { autoEndorse: false, affected: true });
+  assert.match(t, /arrives marked `unendorsed`/);
+  assert.ok(words(t) <= 2750, `${words(t)} words`);
+});
+
 console.log('\nno pointer at a file that may not exist\n');
 
 check('the CLAUDE.md line is conditional, and names b7e-context as what says whether there is one', () => {

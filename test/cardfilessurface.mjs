@@ -295,11 +295,14 @@ await check('on the sheet too, the row sits right after the description', () => 
 
 console.log('\nand the tap that opens the card actually carries the field across');
 
-await check('expand() copies `files` off /api/bead the same way it copies notes and comments', () => {
-  const at = APP.indexOf('async function expand(');
-  assert.notEqual(at, -1, 'public/app.js no longer declares expand()');
+await check('the card fetch copies `files` off /api/bead the same way it copies notes and comments', () => {
+  // bc-qu3rb moved the fetch out of expand() into fetchDetail(), which expand(), the
+  // press and the warm-up all share.
+  const at = APP.indexOf('function fetchDetail(');
+  assert.notEqual(at, -1, 'public/app.js no longer declares fetchDetail()');
   const body = APP.slice(at, APP.indexOf('\n  }', at));
-  assert.match(body, /q\.files\s*=\s*full\.files\s*\|\|\s*\[\]/, 'expand() fetched the full record and never copied `files` onto the card');
+  assert.match(body, /q\.files\s*=\s*full\.files\s*\|\|\s*\[\]/, 'the card fetched the full record and never copied `files` onto it');
+  assert.match(APP.slice(APP.indexOf('async function expand('), APP.indexOf('async function expand(') + 3000), /await fetchDetail\(/, 'expand() no longer goes through fetchDetail()');
 });
 
 /* ---------------------------------------------------------------------- end */

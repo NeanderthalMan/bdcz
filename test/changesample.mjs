@@ -61,6 +61,7 @@ const {
 } = await import('../lib/changesample.js');
 const { collect } = await import('../lib/changegather.js');
 const { noteMerge } = await import('../lib/sessionlog.js');
+const { withIntegrityBlock } = await import('../lib/mergebead.js');
 
 /* --------------------------------------------------------------- 1. the population */
 
@@ -100,7 +101,12 @@ console.log('the evidence');
 const change = changes[0];
 const full = {
   bead: { id: 'bc-one', title: 'A thing', description: 'why it had to be done', labels: [] },
-  merge: { id: 'bc-mrg', status: 'closed', tests: 'npm test, 227/227 green' },
+  merge: {
+    id: 'bc-mrg',
+    status: 'closed',
+    tests: 'npm test, 227/227 green',
+    rerun: { state: 'green', head: 'b'.repeat(40), line: 'affected: 12 suites for 3 changed files, all passed', evidence: 'c'.repeat(40) },
+  },
   ship: { id: 'bc-shp', status: 'closed', closeReason: 'shipped' },
   release: { shippedAt: '2026-08-14T11:00:00Z', sha: 'a'.repeat(40) },
   archived: true,
@@ -127,6 +133,14 @@ check('and unknown on tested, because nothing recorded a test either way', noMer
 const openMerge = evidenceFor(change, { ...full, merge: { id: 'bc-mrg', status: 'open', tests: '' } });
 check('a merge bead still open is a finding on approval', openMerge.approved.state === 'absent');
 check('and an empty tests field is a finding rather than an unknown', openMerge.tested.state === 'absent');
+
+// bc-rn07n: "tested" is the integrity audit's independent re-run, never the worker's claim.
+const claimOnly = evidenceFor(change, { ...full, merge: { ...full.merge, rerun: null } });
+check('a worker\'s --tests line with no re-run is a finding on tested', claimOnly.tested.state === 'absent');
+check('and the cell quotes the claim it did not take as evidence', claimOnly.tested.detail.includes('227/227'), claimOnly.tested.detail);
+check('the evidenced cell cites the re-run record', clean.tested.how.includes('integrity') && clean.tested.detail.includes('independent re-run'), JSON.stringify(clean.tested));
+const redRerun = evidenceFor(change, { ...full, merge: { ...full.merge, rerun: { state: 'red', failed: ['test/x.mjs'] } } });
+check('a red re-run is a finding on tested, naming the suite', redRerun.tested.state === 'absent' && redRerun.tested.detail.includes('test/x.mjs'));
 
 const noArchive = evidenceFor(change, { ...full, archived: false });
 check('no session archive is a finding on development', noArchive.developed.state === 'absent');
@@ -235,6 +249,8 @@ const beads = [
     labels: ['merge-queue'],
     status: 'closed',
     description: ['```beadpr', 'bead: bc-t1', 'number: 101', 'branch: worktree-t1', 'base: main', 'tests: npm test, all green', '```'].join('\n'),
+    // The integrity audit's block (bc-rn07n): the re-run is what evidences "tested".
+    notes: withIntegrityBlock('', { head: 'd'.repeat(40), i1: { state: 'green', head: 'd'.repeat(40), line: 'affected: 3 suites, all passed', recorded: true } }),
   },
 ];
 const bd = { listAll: async () => beads };

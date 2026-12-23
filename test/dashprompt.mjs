@@ -146,6 +146,9 @@ console.log('\nthe console turn path');
 
 const fakebin = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-dashprompt-bin-'));
 const spy = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-dashprompt-spy-'));
+// This Mac's ~/.zshenv puts ~/.local/bin (the real claude) ahead of everything, so the login shell
+// would pass over the stub; an empty rc directory keeps it first (bc-ip8t0.88).
+const zdot = fs.mkdtempSync(path.join(os.tmpdir(), "beadcause-dashprompt-zdot-"));
 process.on('exit', () => {
   fs.rmSync(fakebin, { recursive: true, force: true });
   fs.rmSync(spy, { recursive: true, force: true });
@@ -190,11 +193,13 @@ const withStub = async (fn) => {
   const was = process.env.PATH;
   const wasSpy = process.env.SPY;
   process.env.PATH = `${fakebin}:${was}`;
+  process.env.ZDOTDIR = zdot;
   process.env.SPY = spy;
   try {
     return await fn();
   } finally {
     process.env.PATH = was;
+    delete process.env.ZDOTDIR;
     if (wasSpy === undefined) delete process.env.SPY;
     else process.env.SPY = wasSpy;
   }

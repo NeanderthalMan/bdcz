@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -50,6 +50,8 @@ import {
   chromeArgs,
   allowSubresource,
   findChrome,
+  removeProfile,
+  endChrome,
 } from '../lib/browse.js';
 
 const run = promisify(execFile);
@@ -155,7 +157,7 @@ await test('the agents are told the capability exists, and when not to use it', 
   assert.ok(brief.includes('beadcause-browse'), 'the lookup brief never mentions it');
   assert.match(brief, /shell/, 'the brief never says what case this is for');
   assert.match(brief, /cannot|no way to/i, 'the brief never says what it cannot do');
-  for (const file of ['lib/dispatch.js', 'lib/advocate.js']) {
+  for (const file of ['lib/dispatch.js', 'lib/advocateprompt.js']) {
     const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
     assert.ok(src.includes('${lookupBrief(owner)}'), `${file} never quotes the lookup brief into its prompt`);
   }
@@ -333,6 +335,63 @@ await test('no URL at all prints the usage rather than doing something', async (
   assert.ok(err);
   assert.equal(err.code, 2);
   assert.match(err.stdout, /throwaway headless Chrome/);
+});
+
+/* ------------------------------------------------------------------ the teardown */
+
+console.log('\nthe teardown, without a Chrome\n');
+
+await test('a profile that comes back after the delete is deleted again', async () => {
+  // bc-xl7n.428/.430: a Chrome child flushing its disk cache on the way down brought a
+  // deleted profile back a beat after `rmSync` said it was gone. The re-check is what
+  // catches that, and without this case a refactor that dropped it would pass unchanged.
+  const dir = fs.mkdtempSync(path.join(TMP, 'bc-browse-suite-'));
+  let calls = 0;
+  const remove = (p) => {
+    calls++;
+    fs.rmSync(p, { recursive: true, force: true });
+    // Inside the confirm beat, the way the straggler did it.
+    if (calls === 1) setTimeout(() => fs.mkdirSync(path.join(p, 'Default', 'Cache'), { recursive: true }), 10);
+  };
+  try {
+    assert.equal(await removeProfile(dir, { remove }), true, 'removeProfile reported a failure');
+    assert.ok(calls >= 2, `removeProfile returned after ${calls} delete — it never looked again`);
+    assert.equal(fs.existsSync(dir), false, `${dir} came back and stayed`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test('the teardown ends the whole process group, not just the parent', async () => {
+  // Chrome is spawned `detached` so it leads a group; `endChrome` must not return while
+  // anything in that group lives. The child here ignores SIGTERM and outlives its parent,
+  // which is the shape of the tree that wrote into deleted profiles — so only the group
+  // SIGKILL can end it, and returning early would leave it alive.
+  const sh = spawn('sh', ['-c', '(trap "" TERM; exec sleep 30) & echo $!; wait'], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const child = Number(await new Promise((r) => sh.stdout.once('data', (d) => r(String(d).trim()))));
+  assert.ok(child > 0, 'the fixture never reported its child');
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    assert.equal(await endChrome(sh, { killAfterMs: 300, timeoutMs: 5000 }), true, 'endChrome gave up');
+    assert.equal(alive(child), false, `child ${child} outlived the teardown`);
+    assert.equal(alive(-sh.pid), false, `process group ${sh.pid} still has members`);
+  } finally {
+    try {
+      process.kill(-sh.pid, 'SIGKILL');
+    } catch {
+      /* gone, as it should be */
+    }
+  }
 });
 
 /* ------------------------------------------------------------------- a real run */

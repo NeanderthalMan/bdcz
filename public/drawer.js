@@ -88,6 +88,8 @@
   const CLOSE = 'beadcause:drawer-close';
   const OPEN = 'beadcause:drawer-open';
   const TITLE = 'beadcause:drawer-title';
+  /* Down into the frame: the header's Aa was tapped (bc-h17po). */
+  const PAGE = 'beadcause:drawer-page';
   /* The pages that open *over* the tab you were reading. `/bead-session` — what a
      finished session left behind — is the fourth, and it is owned here for exactly the
      reason `/session` is: it is reached by a tap on a row in a list you want to still be
@@ -178,7 +180,11 @@
         '<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">' +
         '<header class="drawer-head">' +
         '<h2 class="drawer-title" id="drawer-title" data-role="title"></h2>' +
+        '<div class="drawer-acts">' +
+        '<button class="icon-btn drawer-page" data-role="page" hidden aria-label="Page colours" title="Page colours">Aa</button>' +
+        '<button class="icon-btn drawer-size" data-role="size" aria-pressed="false" aria-label="Expand to full view" title="Expand to full view">⤢</button>' +
         '<button class="icon-btn" data-role="close" aria-label="Close">✕</button>' +
+        '</div>' +
         '</header>' +
         '<div class="drawer-edge" data-role="edge" aria-hidden="true"></div>' +
         '</aside>';
@@ -190,6 +196,23 @@
       // style.css), because that one meant "close this tab" — which an iframe cannot do,
       // and which fell back to navigating the whole app to the inbox.
       wrap.querySelector('[data-role="close"]').addEventListener('click', () => close());
+
+      // The reader's page colours (bc-h17po). Its own Aa sits in the bar this drawer
+      // hides, so a document gets one up here instead, shown only while the page inside
+      // says it is a doc. The page keeps the choice and does the stepping: this button
+      // only asks it to, so there is one copy of the cycle, in doc.js.
+      wrap.querySelector('[data-role="page"]').addEventListener('click', () => {
+        if (frame) frame.contentWindow.postMessage({ type: PAGE }, location.origin);
+      });
+
+      // Full view: on a screen wide enough that the drawer is a pane beside the list, the
+      // pane can take the whole window instead — proofreading a chapter in a 640px column
+      // beside an inbox nobody is reading is the wrong trade. On a phone the drawer is
+      // already the whole screen and the button is not drawn (style.css). The choice is
+      // this device's and outlives the drawer: a reader who wanted it full once wants
+      // the next chapter full too, and ⤡ is one tap back.
+      wrap.querySelector('[data-role="size"]').addEventListener('click', () => setFull(!full()));
+      setFull(storedFull());
 
       const backdrop = wrap.querySelector('[data-role="backdrop"]');
       backdrop.addEventListener('click', () => close());
@@ -240,7 +263,7 @@
        * document, past the panel's edge, which is what the `focusin` backstop below
        * is for: it does not care how focus got there, only that it did.
        *
-       * Shift-Tab off the close button — the one direction this document can still
+       * Shift-Tab off the header's first control — the one direction this document can still
        * see coming, because it starts on a control that is not the iframe — gets the
        * better answer instead of the same backstop: it goes looking for the framed
        * page's own last focusable (same-origin, so `contentDocument` is not a
@@ -249,7 +272,10 @@
        */
       panel.addEventListener('keydown', (e) => {
         if (e.key !== 'Tab' || !e.shiftKey) return;
-        if (document.activeElement !== wrap.querySelector('[data-role="close"]')) return;
+        // The header's first control: the ✕, or the Aa ahead of it while a document is
+        // open (bc-h17po). Off the ✕ alone, Shift-Tab with the Aa showing walked out of
+        // the panel and the backstop below put it straight back on the Aa.
+        if (document.activeElement !== focusables(wrap.querySelector('.drawer-head'))[0]) return;
         e.preventDefault();
         try {
           const inner = frame && focusables(frame.contentDocument);
@@ -266,13 +292,50 @@
       });
     }
 
+    const FULL_KEY = 'beadcause.drawer.full';
+    // Storage is only where the choice starts. Once the drawer exists its class is the
+    // truth: where getItem works but setItem throws (quota full, some private modes), a
+    // toggle that read storage would see the old value and never collapse again.
+    function storedFull() {
+      try {
+        return localStorage.getItem(FULL_KEY) === '1';
+      } catch {
+        return false;
+      }
+    }
+    function full() {
+      return wrap ? wrap.classList.contains('full') : storedFull();
+    }
+    /** Expand the drawer to the whole window, or collapse it back to its pane. */
+    function setFull(on) {
+      try {
+        if (on) localStorage.setItem(FULL_KEY, '1');
+        else localStorage.removeItem(FULL_KEY);
+      } catch {
+        /* a private window: the choice lasts as long as this tab */
+      }
+      if (!wrap) return;
+      wrap.classList.toggle('full', on);
+      const btn = wrap.querySelector('[data-role="size"]');
+      btn.textContent = on ? '⤡' : '⤢';
+      btn.setAttribute('aria-pressed', String(on));
+      const label = on ? 'Collapse to a pane' : 'Expand to full view';
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+
     /** What the header says, sent up by the page inside once it knows. */
-    function setTitle({ title, kind } = {}) {
+    function setTitle({ title, kind, pageLabel, pageTitle } = {}) {
       if (!titleEl) return;
       titleEl.textContent = title || 'Detail';
       // A file keeps the monospace it wore in the reader's own bar; a bead id does
       // not need it. The page says which it is rather than the header guessing.
       titleEl.dataset.kind = kind || '';
+      const page = wrap.querySelector('[data-role="page"]');
+      page.hidden = kind !== 'doc';
+      // Named by the page inside, which knows which colours it is on (bc-xl7n.457.1).
+      page.setAttribute('aria-label', pageLabel || 'Page colours');
+      page.title = pageTitle || 'Page colours';
     }
 
     /** Point the drawer at a URL, without spending a history entry on it. */
@@ -413,11 +476,30 @@
               at.startsWith('/archive')
             ? 'session'
             : 'graph';
+    // The header's Aa, for a document: press the reader's own button, which is in the
+    // hidden bar but still does the work (doc.js).
+    addEventListener('message', (e) => {
+      if (e.origin !== location.origin || e.source !== parent || (e.data || {}).type !== PAGE) return;
+      const btn = document.getElementById('doc-page');
+      if (btn && !btn.hidden) btn.click();
+    });
+
     const heading = document.querySelector('.topbar h1');
-    const sendTitle = () => post({ type: TITLE, kind, title: (heading ? heading.textContent : document.title).trim() });
+    // The reader's Aa names the page it is on (doc.js), and the header's copy of it
+    // says the same, so the name goes up with the title and follows every change.
+    const pageBtn = document.getElementById('doc-page');
+    const sendTitle = () =>
+      post({
+        type: TITLE,
+        kind,
+        title: (heading ? heading.textContent : document.title).trim(),
+        pageLabel: pageBtn?.getAttribute('aria-label') || '',
+        pageTitle: pageBtn?.title || '',
+      });
     sendTitle();
     if (heading)
       new MutationObserver(sendTitle).observe(heading, { childList: true, characterData: true, subtree: true });
+    if (pageBtn) new MutationObserver(sendTitle).observe(pageBtn, { attributes: true, attributeFilter: ['aria-label', 'title'] });
 
     // Capture, so this lands before the page's own handler rather than after it:
     // the ✕ means "close this", and in here that is the drawer — not window.close(),

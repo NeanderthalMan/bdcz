@@ -255,6 +255,13 @@ check('no live session with this id — the window is already gone, so drop it',
   assert.equal(parkDecision(REC, null, { now: NOW }).act, 'drop');
 });
 
+check('no live session, but registered moments ago — wait, it has not been seen yet (bc-88zsk)', () => {
+  assert.equal(parkDecision({ ...REC, at: ago(60 * 1000) }, null, { now: NOW }).act, 'wait');
+  assert.equal(parkDecision({ ...REC, at: ago(9 * 60 * 1000) }, null, { now: NOW }).act, 'wait');
+  assert.equal(parkDecision({ ...REC, at: ago(11 * 60 * 1000) }, null, { now: NOW }).act, 'drop');
+  assert.equal(parkDecision({ ...REC, at: ago(60 * 1000) }, null, { now: NOW, launchGraceMinutes: 0 }).act, 'drop');
+});
+
 check('busy is never closed, however long it has been busy', () => {
   const d = parkDecision(REC, live({ status: 'busy', at: ago(9 * 60 * 60 * 1000) }), { now: NOW });
   assert.equal(d.act, 'wait');
