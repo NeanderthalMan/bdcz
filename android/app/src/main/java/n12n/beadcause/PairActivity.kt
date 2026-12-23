@@ -44,6 +44,14 @@ class PairActivity : AppCompatActivity() {
          * appears, looking like the pairing was lost — see [Address] and MainActivity.
          */
         const val EXTRA_STALE = "stale"
+
+        /**
+         * Set when the server refused the saved token (bc-5pwv4). Without it the app
+         * would show the login page, and a Google sign-in started in this app finishes
+         * in Chrome and leaves the session there, so it can never sign the app in. A
+         * fresh QR is the only way back.
+         */
+        const val EXTRA_REFUSED = "refused"
     }
 
     private lateinit var binding: ActivityPairBinding
@@ -69,6 +77,8 @@ class PairActivity : AppCompatActivity() {
 
         if (intent.getBooleanExtra(EXTRA_STALE, false)) {
             status(getString(R.string.pair_stale, Prefs.baseUrl(this).orEmpty()), error = true)
+        } else if (intent.getBooleanExtra(EXTRA_REFUSED, false)) {
+            status(getString(R.string.pair_refused, Prefs.baseUrl(this).orEmpty()), error = true)
         }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {

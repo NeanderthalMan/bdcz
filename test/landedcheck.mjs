@@ -325,6 +325,19 @@ await checkAsync('unlanded — a branch whose short tag does not spell the id, f
   assert.equal(r.ahead, 1);
 });
 
+await checkAsync('quick — bc-xl7n.405: stops before the branch sweep, and uses the bead row it is given', async () => {
+  const work = makeRepo('landed-quick');
+  git(work, 'checkout', '-q', '-b', 'worktree-something-abc8');
+  commitFile(work, 'a.txt', 'x\n', 'bc-zy.1: work in progress');
+  const r = await lc.checkLanded(work, 'bc-zy.1', { base: 'main', quick: true, bead: null });
+  assert.equal(r.verdict, 'no-evidence');
+  assert.equal(r.quick, true);
+  assert.equal(r.branch, undefined);
+  assert.equal(r.bead, null);
+  const sup = await lc.checkLanded(work, 'bc-zy.1', { base: 'main', quick: true, bead: { id: 'bc-zy.1', status: 'closed', labels: ['superseded-by:bc-zy.2'] } });
+  assert.equal(sup.verdict, 'superseded');
+});
+
 await checkAsync('a bad base is refused, not silently misread', async () => {
   const work = makeRepo('landed-badbase');
   const r = await lc.checkLanded(work, 'bc-9k2.1', { base: 'nowhere' });

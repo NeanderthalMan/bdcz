@@ -493,6 +493,7 @@ async function loadDocJs({ search, routes }) {
         addEventListener(type, fn) { if (type === 'click') this.clicks.push(fn); },
         appendChild(child) { this.innerHTML += child.textContent; },
         replaceChildren() {},
+        children: [],
         querySelectorAll: () => [],
       });
       const el = els.get(id);

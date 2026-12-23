@@ -17,6 +17,12 @@ b7e-watch --run <id>                   a specific run, from any worktree or sess
 b7e-watch --wait --timeout <seconds>   block until it finishes, or the deadline (default 570)
 ```
 
+**Waiting with it keeps a worker's window open.** Each `--wait` call blocks for at most
+570 seconds, so give the Bash call a 600000 ms timeout and call it again until the line
+says `done`. While the call blocks, the window is busy, and the idle sweep never parks a
+busy window. That makes a `Monitor` loop on a log unnecessary (bc-khoe.72; see
+`b7e-shipgate`).
+
 One line back: suites done/total, elapsed, and — once the run has finished — the name of
 every suite that failed, each tagged with whether it also fails on `origin/main`. Exit
 `0` while the run is still going, or once it finished clean, or once every red suite is

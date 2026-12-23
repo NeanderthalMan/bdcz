@@ -41,6 +41,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (f) => path.join(HERE, '..', 'lib', f);
@@ -691,7 +692,7 @@ await check(() => {
 }, 'the sweep can ask whether anything is waiting, cheaply, from the file that decides');
 
 await check(async () => {
-  const src = await fs.promises.readFile(path.join(HERE, '..', 'lib', 'server.js'), 'utf8');
+  const src = daemonSource();
   // The failure this catches is a revert to a constant: the fast cadence is the only
   // thing that makes a one-minute window one minute, and nothing else in the suite runs
   // the daemon's own clock.

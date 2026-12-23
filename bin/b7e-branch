@@ -10,7 +10,8 @@
  * bc-ip8t0.64, bc-xl7n.272, .273, bc-ip8t0.7). The work is in lib/branch.js.
  *
  * Prints three lines: the worktree path, the branch, the sha it started from. A reused
- * tree adds a fourth, saying whether a live session is in it.
+ * tree adds a fourth, saying whether a live session is in it. On stderr, `relocked:` when
+ * a reused tree's stale lock was replaced, `relock failed:` when it could not be.
  *
  * Exit codes: `0` created. `3` the bead already had a tree or branch, returned instead.
  * `2` refused — bad usage, unknown workspace/bead, a stale or missing base, a path in the way.
@@ -22,7 +23,7 @@ import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { resolveSessionDir } from '../lib/session.js';
 import { mainCheckout } from '../lib/gitref.js';
-import { ensureBranch, slugify, Refused } from '../lib/branch.js';
+import { ensureBranch, slugify, lockHolder, Refused } from '../lib/branch.js';
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -40,7 +41,8 @@ const USAGE = `usage: b7e-branch -w <workspace> -b <bead> [--slug <words>] [--fr
 
 Make the bead's own worktree, <main>/../<bead>-wt, on a new branch <bead>-<slug> from
 origin/main (fetched first), with node_modules and public/vendor ready and the tree locked
-with the calling pid. If the bead already has a worktree or branch, return that instead.
+with the calling session's pid. If the bead already has a worktree or branch, return that
+instead, relocking it when its lock names a gone pid or a leftover non-claude one.
 
   -w, --workspace <name>   which tracker (required)
   -b, --bead <id>          the bead (required)
@@ -85,9 +87,10 @@ try {
 }
 
 const slug = value('--slug') || slugify(row.title);
+const holder = lockHolder();
 let res;
 try {
-  res = await ensureBranch({ main, bead: beadId, slug, from: value('--from') || null, pid: process.ppid, cfg, workspace: ws.name });
+  res = await ensureBranch({ main, bead: beadId, slug, from: value('--from') || null, pid: holder.pid, shell: holder.shell, cfg, workspace: ws.name });
 } catch (err) {
   if (err instanceof Refused) fail(err.message);
   throw err;
@@ -96,5 +99,10 @@ try {
 console.log(res.path);
 console.log(res.branch);
 console.log(res.sha);
+if (res.relocked) console.error(`relocked: the old lock (${res.relocked}) named a gone or non-claude pid`);
+if (res.relockFailed) {
+  const { was, now } = res.relockFailed;
+  console.error(`relock failed: the old lock (${was}) named a gone or non-claude pid, but the tree is now ${now === null ? 'unlocked' : `locked "${now}"`}`);
+}
 if (res.status === 'reused') console.log(`reused: ${res.live ? 'live — a session is in it (b7e-onbead)' : 'dead — an earlier attempt, no session in it'}`);
 process.exit(res.status === 'reused' ? 3 : 0);

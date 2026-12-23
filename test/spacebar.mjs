@@ -136,7 +136,8 @@ function load({ token = 'tok', fetch = async () => ({ ok: false }), clock = null
   });
 
   const select = el('space-pick');
-  /* The ⚙ beside the name (bc-qzng7.13) — Settings, which used to be the select's first row. */
+  /* The ⚙ that sat beside the name from bc-qzng7.13 until bc-sw7x5 moved Settings under
+     the mark. Still handed out if asked for, so a regression that wires it again is seen. */
   const gear = el('space-settings');
   const bar = {
     className: '',
@@ -531,22 +532,11 @@ check('the picker lists spaces only — Settings is not a row of it (bc-qzng7.13
   assert.ok(html.startsWith('<option value="all"'), html);
 });
 
-check('the ⚙ beside the name opens Settings — the shell\'s pane, or /settings elsewhere', () => {
+check('no ⚙ beside the name — Settings is a row under the bdcz mark now (bc-sw7x5)', () => {
   const h = fresh();
-  assert.ok(/<button[^>]*id="space-settings"[^>]*>⚙<\/button>/.test(h.bar.innerHTML), h.bar.innerHTML);
-  // After the picker, inside `.spacebar`, so it is hidden and shown with it.
-  assert.ok(h.bar.innerHTML.indexOf('space-settings') > h.bar.innerHTML.indexOf('space-pick'));
-  assert.equal(typeof h.gear.events.click, 'function', 'the ⚙ has no click handler');
-  h.gear.events.click();
-  assert.equal(h.location.href, '/settings', 'off the shell the gear loads /settings');
-  const went = [];
-  h.win.beadcause.panes = { has: (id) => id === 'config', go: (id) => went.push(id) };
-  h.location.href = '';
-  h.gear.events.click();
-  assert.deepEqual(went, ['config'], 'on the shell the gear shows the config pane');
-  assert.equal(h.location.href, '', 'and does not also load a page');
-  // And it moves no filter: Settings is not a place the picker can be on.
-  assert.equal(h.select.value, 'all');
+  assert.ok(!h.bar.innerHTML.includes('space-settings'), `the ⚙ is back beside the picker: ${h.bar.innerHTML}`);
+  assert.ok(!h.bar.innerHTML.includes('⚙'), h.bar.innerHTML);
+  assert.equal(h.gear.events.click, undefined, 'something still wires a gear beside the picker');
 });
 
 check('and it says on itself that it is narrowed', () => {

@@ -52,6 +52,8 @@ const {
   wantsAdvocate,
   isCrash,
   effortAdvocatePrompt,
+  assignedAdvocates,
+  rowIndex,
 } = await import(LIB('effortadvocate.js'));
 const { AGENTS, baseline, mark } = await import(LIB('foundation.js'));
 const { ERROR_LABEL } = await import(LIB('errors.js'));
@@ -208,11 +210,80 @@ check('A CRASH P0 DOES — who filed a root is not a reason it cannot be planned
   assert.equal(isCrash(p0()), false);
 });
 
-check('and nothing below P0 gets one, whoever owns it', () => {
+check('and nothing below P0 gets one, whoever owns it — unless it is an effort another way', () => {
   assert.equal(wantsAdvocate(p0({ priority: 1 })), false);
   assert.equal(wantsAdvocate(p0({ priority: 2 })), false);
   assert.equal(wantsAdvocate({}), false);
   assert.equal(wantsAdvocate(null), false);
+});
+
+/* ------------------------------------- every owned top-level effort, and only that */
+
+const OWNED = 'owner:adam@example.com';
+const graphOf = (rows, parentOf = {}) => ({
+  beads: new Map(rows.map((r) => [r.id, r])),
+  parents: new Map(Object.entries(parentOf)),
+});
+
+check('AN OWNED P2 TASK CARRYING THE `effort` LABEL, WITH NO PARENT, GETS ONE — bc-gjuje.2', () => {
+  // What `/bdcz` files. Adam, 2026-12-05: "/bdcz roots get Effort Advocates".
+  const bdcz = p0({ id: 'zz-bdcz', priority: 2, issue_type: 'task', labels: [OWNED, 'effort'] });
+  assert.equal(wantsAdvocate(bdcz), true, 'from the row alone, as the launch door asks');
+  assert.equal(wantsAdvocate(bdcz, graphOf([bdcz])), true, 'and over the graph, as the sweep asks');
+  assert.deepEqual(assignedAdvocates([bdcz], new Map()).map((b) => b.id), ['zz-bdcz'], 'and it is on the roster');
+  // Each of the other noes still applies to it.
+  assert.equal(wantsAdvocate({ ...bdcz, labels: ['effort'] }), false, 'unowned');
+  assert.equal(wantsAdvocate({ ...bdcz, status: 'closed' }), false, 'closed');
+  assert.equal(wantsAdvocate({ ...bdcz, parent: 'zz-up' }), false, 'a `bd show` row with a parent');
+  // Without the label, the same task is still not one — test/handoffdoor.mjs's shape.
+  assert.equal(wantsAdvocate({ ...bdcz, labels: [OWNED] }), false, 'an owned bare task is a leaf');
+});
+
+check('a top-level task with children is an effort too, once the caller can see them', () => {
+  const task = p0({ id: 'zz-t', priority: 2, issue_type: 'task' });
+  const kid = { id: 'zz-t.1', status: 'open', priority: 2, issue_type: 'task', labels: [] };
+  assert.equal(wantsAdvocate(task, graphOf([task, kid], { 'zz-t.1': 'zz-t' })), true, 'over the graph');
+  assert.equal(wantsAdvocate(task, rowIndex(task, [kid])), true, 'over a row and its `bd children`');
+  assert.equal(wantsAdvocate(task), false, 'a row with no children in hand cannot say');
+});
+
+check('AN OWNED EPIC WITH A PARENT GETS NONE — only a top-level bead is an effort (bc-gjuje.4)', () => {
+  const top = p0({ id: 'zz-top', issue_type: 'epic' });
+  const inner = p0({ id: 'zz-top.1', issue_type: 'epic' });
+  const g = graphOf([top, inner], { 'zz-top.1': 'zz-top' });
+  assert.equal(wantsAdvocate(top, g), true, 'the top-level epic is enrolled exactly as before');
+  assert.equal(wantsAdvocate(inner, g), false, 'the nested one is its parent’s to plan');
+  assert.equal(wantsAdvocate({ ...inner, parent: 'zz-top' }), false, 'and the door, reading `bd show`, agrees');
+  assert.deepEqual(assignedAdvocates(g.beads, g.parents).map((b) => b.id), ['zz-top'], 'one roster row, not two');
+});
+
+check('AN INNER EPIC’S OLD ENROLMENT IS LEFT INERT, NOT ERASED — bc-gjuje.4', () => {
+  // The decision: its `advocate-assigned` label, its plan comment and its waiting-on block
+  // stay on the bead. Nothing clears them — a sweep writing to beads is a write somebody
+  // may be reading — but nothing reads them as enrolment either, because every reader asks
+  // `wantsAdvocate` first. Lifted back to the top, it resumes as it was.
+  const notes = `provenance\n\n${waitingBlock('the merge queue')}`;
+  const inner = p0({ id: 'zz-top.1', issue_type: 'epic', labels: [OWNED, ADVOCATE_LABEL], notes });
+  const top = p0({ id: 'zz-top', issue_type: 'epic' });
+  const before = JSON.stringify(inner);
+  const g = graphOf([top, inner], { 'zz-top.1': 'zz-top' });
+  assert.equal(wantsAdvocate(inner, g), false);
+  assert.deepEqual(assignedAdvocates(g.beads, g.parents).map((b) => b.id), ['zz-top']);
+  assert.equal(JSON.stringify(inner), before, 'asking the gate changed the row');
+  assert.equal(waitingOn(inner), 'the merge queue', 'the waiting-on block is still there, inert');
+  assert.ok(inner.labels.includes(ADVOCATE_LABEL), 'the label is still there, inert');
+  assert.equal(wantsAdvocate(inner, graphOf([inner])), true, 'lifted to the top, it is enrolled again');
+});
+
+check('FURNITURE KEEPS ITS ADVOCATE AT THE TOP, AND ONLY THERE', () => {
+  // lib/effort.js says a container or a crash is never an effort — right for a card — but
+  // lib/container.js and bc-xtxbp both put an advocate on one on purpose (bc-xl7n has one).
+  const shelf = p0({ id: 'zz-shelf', issue_type: 'epic', labels: [OWNED, 'container'] });
+  const crash = p0({ id: 'zz-crash', labels: [OWNED, ERROR_LABEL] });
+  assert.equal(wantsAdvocate(shelf, graphOf([shelf])), true, 'a standing root has its advocate');
+  assert.equal(wantsAdvocate(crash, graphOf([crash])), true, 'an owned crash may have one');
+  const g = graphOf([shelf, { ...crash, id: 'zz-shelf.1' }], { 'zz-shelf.1': 'zz-shelf' });
+  assert.equal(wantsAdvocate(g.beads.get('zz-shelf.1'), g), false, 'but not a crash filed under the shelf');
 });
 
 /* --------------------------------------------------- what it writes down */
@@ -468,7 +539,7 @@ check('AND A DECISION IT CANNOT MAKE HAS A DOOR THAT REACHES A PHONE', () => {
    failure this bead was filed about). */
 
 check('THE DEFAULT IS TO DO IT WHOLE, AND IT SAYS SO', () => {
-  const text = effortAdvocatePrompt('beadcause', p0(), [], null, 'Adam');
+  const text = effortAdvocatePrompt('beadcause', p0({ issue_type: 'epic' }), [], null, 'Adam');
   assert.match(text, /Do it whole — and this is the default/, 'the default is not stated as the default');
   assert.match(text, /one branch and one pull request/, 'nothing says what "simple enough" is measured against');
   // The refusal that is the whole point: a bead filed so that a worker has something to
@@ -479,9 +550,9 @@ check('THE DEFAULT IS TO DO IT WHOLE, AND IT SAYS SO', () => {
   assert.ok(text.includes(WHOLE_LABEL), 'the label the queue reads is not named');
   // bc-jvt0.6: it is handed a command to run, not a block to retype by hand — the door
   // that validates before anything is written, rather than markers it cannot check itself.
-  assert.match(text, new RegExp(`beadcause-epicplan -w beadcause -b ${p0().id}`), 'the validated door is not named');
+  assert.match(text, new RegExp(`beadcause-effortplan -w beadcause -b ${p0().id}`), 'the validated door is not named');
   assert.ok(!text.includes(WHOLE_OPEN) && !text.includes(WHOLE_CLOSE), 'it is still quoting the raw markers to retype');
-  assert.match(text, /whole:\s*\n\s*why: \|/, 'the YAML shape it is handed does not match what beadcause-epicplan reads');
+  assert.match(text, /whole:\s*\n\s*why: \|/, 'the YAML shape it is handed does not match what beadcause-effortplan reads');
   assert.match(text, new RegExp(`floor of\\s+${MIN_WHY_CHARS} characters`), 'the reason has no stated floor');
 });
 
@@ -507,13 +578,35 @@ check('AND ASKING IS THE THIRD, NAMED OUTRIGHT RATHER THAN LEFT IMPLIED', () => 
 });
 
 check('and the brief says the queue is waiting on this, so a visit that decides nothing costs a tick', () => {
-  const text = effortAdvocatePrompt('beadcause', p0(), [], null, 'Adam');
+  const text = effortAdvocatePrompt('beadcause', p0({ issue_type: 'epic' }), [], null, 'Adam');
   assert.match(text, /the queue holds this epic/, 'nothing tells it that the dispatch is waiting on its answer');
   assert.match(text, /yours to decide/, 'the decision is not claimed for this agent');
 });
 
+check('A CHILDLESS TASK ROOT IS NOT TOLD THE QUEUE IS HOLDING IT — bc-gjuje.2', () => {
+  // What `/bdcz` files: a top-level P2 task carrying the `effort` label. `heldByChildren`
+  // (lib/advocate.js) holds a childless *epic* only, so the epic branch's "the queue holds
+  // this epic" would be false here, and "do it whole" would send it to write a label the
+  // queue never needed.
+  const task = p0({ priority: 2, issue_type: 'task', labels: ['owner:adam@example.com', 'effort'] });
+  const text = effortAdvocatePrompt('beadcause', task, [], null, 'Adam');
+  assert.match(text, /This effort is a task with no children/);
+  assert.match(text, /nothing is holding it for you/);
+  assert.ok(!/the queue holds this epic/.test(text), 'it is told about a hold that does not exist');
+  assert.match(text, /Leave it whole — and this is the default/);
+  assert.match(text, /nothing to record and no `beadcause-effortplan` to run/);
+  assert.ok(!text.includes(`beadcause-effortplan -w beadcause -b ${task.id}`), 'it is handed the epic door anyway');
+  // Splitting and asking are the same answers, with the noun right.
+  assert.match(text, /Split it — and say why/);
+  // A plan is read only off a bead typed epic (lib/advocate.js), so a split task is told to
+  // retype itself first; otherwise "planned like any epic" would be a promise nothing keeps.
+  assert.match(text, new RegExp(`bd update ${task.id} --type epic`));
+  assert.match(text, /this effort is no longer childless and, now an epic, is planned like any other/);
+  assert.match(text, /Neither — ask/);
+});
+
 check('with no children it decides the shape; with children it is told to take stock', () => {
-  const fresh = effortAdvocatePrompt('beadcause', p0(), [], null, 'Adam');
+  const fresh = effortAdvocatePrompt('beadcause', p0({ issue_type: 'epic' }), [], null, 'Adam');
   assert.match(fresh, /This epic has no children, so the one thing this visit decides/);
   // The sentence that used to be here, gone on purpose — see the heading above.
   assert.ok(!fresh.includes('planning it is the whole job this time'), 'the brief still orders a decomposition');
@@ -633,7 +726,7 @@ check('the index sits above the block telling it what to write down', () => {
 });
 
 check('SELECTION IS AGAINST THE P0 ALONE, NOT THE P0 PLUS ITS CHILDREN', () => {
-  // The open design question on bc-goo.14, answered by the epic worker's precedent
+  // The open design question on bc-goo.14, answered by the effort worker's precedent
   // (`planPromptFor`, lib/session.js). A supervisor's subject is the subtree, so folding
   // the children's text in is tempting — and it is what turns the section into noise:
   // twenty beads' vocabulary matches nearly every note in the store. Here the children
@@ -736,6 +829,23 @@ console.log('\nwhat was written as the epic-advocate is still the Effort Advocat
     assert.equal(effortAdvocateLimit({ advocates: { maxEpicAdvocates: 5 } }, 'r').limit, 5);
     assert.equal(effortAdvocateLimit({ advocates: { maxEpicAdvocates: 5, maxEffortAdvocates: 2 } }, 'r').limit, 2);
     assert.equal(effortAdvocateLimit({ advocates: { perWorkspace: { r: { maxEpicAdvocates: 4 } } } }, 'r').limit, 4);
+  });
+  const { options: advocateOptions, LEGACY_KEYS } = await import(LIB('advocateconfig.js'));
+  check('the finished-effort keys under their names before bc-gjuje.6 still set them, and the new names win', () => {
+    assert.deepEqual(LEGACY_KEYS, { flagFinishedEpics: 'flagFinishedEfforts', finishedEpicIntervalMinutes: 'finishedEffortIntervalMinutes' });
+    assert.equal(advocateOptions({}).flagFinishedEfforts, true, 'the default moved with the rename');
+    assert.equal(advocateOptions({}).finishedEffortIntervalMinutes, 10);
+    assert.equal(advocateOptions({ advocates: { flagFinishedEpics: false } }).flagFinishedEfforts, false, 'an old config switching it off no longer does');
+    assert.equal(advocateOptions({ advocates: { finishedEpicIntervalMinutes: 30 } }).finishedEffortIntervalMinutes, 30);
+    assert.equal(advocateOptions({ advocates: { flagFinishedEpics: false, flagFinishedEfforts: true } }).flagFinishedEfforts, true);
+    assert.equal(advocateOptions({ advocates: { finishedEpicIntervalMinutes: 30, finishedEffortIntervalMinutes: 5 } }).finishedEffortIntervalMinutes, 5);
+  });
+  const { PAUSE_ACTIONS } = await import(LIB('advocate.js'));
+  check('the per-effort pause actions answer to their names before bc-gjuje.6 too', () => {
+    assert.equal(PAUSE_ACTIONS.get('epicPause'), PAUSE_ACTIONS.get('effortPause'));
+    assert.equal(PAUSE_ACTIONS.get('epicResume'), PAUSE_ACTIONS.get('effortResume'));
+    assert.equal(PAUSE_ACTIONS.get('effortPause'), true);
+    assert.equal(PAUSE_ACTIONS.get('effortResume'), false);
   });
 
   // The notes store: an old ref is adopted as the new one on first read, history and all.

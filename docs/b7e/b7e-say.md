@@ -34,7 +34,7 @@ its debrief and its delivery summary. `--debrief`, `--note` and `--remember` cal
 character key limit, checked synchronously before either reads or writes a ref, so a key
 that is too long is refused before anything lands rather than after (`bc-y8k4.4` hit the
 "after" case the hard way). `--checkin` writes the same file `bin/checkin.js` does, via
-the same `checkinFileFor` (`lib/advocate.js`). `--tests`, `--risk` and `--left` post a
+the same `checkinFileFor` (`lib/advocatefiles.js`). `--tests`, `--risk` and `--left` post a
 labelled `bd comment` on the bead (`**Tests:** …`, `**Worth knowing:** …`,
 `**Left undone:** …`) through `lib/bd.js`'s `Bd` class — an `execFile`, never a shell, so
 the same body is safe there too.

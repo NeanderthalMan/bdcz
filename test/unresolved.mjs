@@ -19,6 +19,10 @@
  * 4. **The resume writes the report the name restore reads**, in the boot pass's row shape,
  *    accumulated within a boot, so a window brought back on request gets its name the way one
  *    brought back at boot does (bc-5to5r.8).
+ * 5. **The daemon's scan gives the same answers off the event loop** (bc-mqcf4):
+ *    `tailFactsAsync` and `scanTranscriptsAsync` agree with their sync twins, the scanner
+ *    hands out a stale scan at once and refreshes behind it, and a row the scan's window left
+ *    out is looked up in the file index, not searched for in every project folder.
  *
  * Every door is injected; the one that opens a window is a function that counts.
  */
@@ -31,11 +35,13 @@ import {
   UNRESOLVED_LOOKBACK_MS,
   collectSessionRows,
   isUnresolved,
+  lastOpenRows,
   planResume,
   resumeUnresolved,
+  sessionScanner,
   tailCache,
 } from '../lib/unresolved.js';
-import { MAX_RESUMED, scanTranscripts, tailFacts } from '../lib/rebootresume.js';
+import { MAX_RESUMED, scanTranscripts, scanTranscriptsAsync, tailFacts, tailFactsAsync } from '../lib/rebootresume.js';
 import { namesToRestore, sessionRows, statusWords } from '../lib/sessionregister.js';
 import { removeTreeSync } from './helpers/tmp.mjs';
 
@@ -155,6 +161,112 @@ test('scanTranscripts carries the title, through an injected tail', () => {
   const injected = scanTranscripts({ claudeProjectsDir: root }, { tail: () => ({ cwd: '/elsewhere', title: 'from the door' }) });
   assert.equal(injected[0].title, 'from the door');
   assert.equal(injected[0].dir, '/elsewhere');
+});
+
+test('tailFacts: a mention of cwd or custom-title inside another string is not a record of its own', () => {
+  const file = path.join(scratch, 'mentions.jsonl');
+  fs.writeFileSync(
+    file,
+    line({ type: 'custom-title', customTitle: 'repo - the name' }) +
+      line({ type: 'assistant', cwd: '/r/real' }) +
+      // A tool result quoting a transcript: the keys are inside a string, so escaped.
+      line({ type: 'user', text: JSON.stringify({ type: 'custom-title', customTitle: 'quoted', cwd: '/r/quoted' }) }) +
+      line({ type: 'custom-title', customTitle: '   ' })
+  );
+  const st = fs.statSync(file);
+  assert.deepEqual(tailFacts(file, st.size, st.mtimeMs), { cwd: '/r/real', title: 'repo - the name' }, 'a blank title is passed over too');
+});
+
+test('tailFactsAsync: the same answer as tailFacts on every shape above', async () => {
+  for (const name of ['long.jsonl', 'straddle.jsonl', 'untitled.jsonl', 'mentions.jsonl']) {
+    const file = path.join(scratch, name);
+    const st = fs.statSync(file);
+    assert.deepEqual(await tailFactsAsync(file, st.size, st.mtimeMs), tailFacts(file, st.size, st.mtimeMs), name);
+  }
+  assert.deepEqual(await tailFactsAsync(path.join(scratch, 'none.jsonl'), 10, 0), { cwd: null, title: '' });
+});
+
+test('scanTranscriptsAsync: the sync rows, and every session file in the index, old ones too', async () => {
+  const root = path.join(scratch, 'projects-async');
+  for (const [n, dir, ageMs] of [[1, '/r/a', 0], [2, '/r/b', 0], [3, '/r/c', 30 * 86400_000]]) {
+    const folder = path.join(root, dir.replace(/[^A-Za-z0-9]/g, '-'));
+    fs.mkdirSync(folder, { recursive: true });
+    const file = path.join(folder, `${id(n)}.jsonl`);
+    fs.writeFileSync(file, line({ type: 'custom-title', customTitle: `t${n}`, cwd: dir }));
+    const at = new Date(Date.now() - ageMs);
+    fs.utimesSync(file, at, at);
+  }
+  fs.writeFileSync(path.join(root, '-r-a', 'not-a-session.jsonl'), '{}\n');
+  const cfg = { claudeProjectsDir: root };
+  const since = Date.now() - 86400_000;
+  const syncIndex = new Map();
+  const asyncIndex = new Map();
+  const want = scanTranscripts(cfg, { since, index: syncIndex });
+  const got = await scanTranscriptsAsync(cfg, { since, index: asyncIndex });
+  assert.deepEqual(got, want);
+  assert.deepEqual(got.map((r) => r.title).sort(), ['t1', 't2'], 'the month-old one is outside the window');
+  assert.deepEqual([...asyncIndex.keys()].sort(), [id(1), id(2), id(3)], 'but it is in the index');
+  assert.deepEqual(asyncIndex, syncIndex);
+  const viaCache = await scanTranscriptsAsync(cfg, { since, tail: tailCache().async });
+  assert.deepEqual(viaCache, want, 'tailCache().async is a tail the async scan takes');
+});
+
+test('sessionScanner: the first get waits; a stale scan is handed out at once and refreshed behind it', async () => {
+  let clock = 1_000_000;
+  let scans = 0;
+  let release;
+  const scan = (_cfg, { since, index }) => {
+    scans += 1;
+    const n = scans;
+    index.set(id(n), { file: `/f${n}`, mtime: since });
+    return n === 1 ? Promise.resolve([{ sessionId: id(1) }]) : new Promise((r) => (release = () => r([{ sessionId: id(n) }])));
+  };
+  const s = sessionScanner({}, { scan, now: () => clock, freshMs: 5000, tail: () => ({}) });
+  assert.equal(s.peek() && 'had one', null, 'nothing scanned yet');
+  const first = await s.get();
+  assert.equal(scans, 1, 'peek started the scan and get shared it');
+  assert.equal(first.transcripts[0].sessionId, id(1));
+  assert.equal((await s.get()).at, first.at, 'fresh: no new scan');
+  assert.equal(scans, 1);
+  clock += 6000;
+  const stale = await s.get();
+  assert.equal(stale, first, 'stale: the old scan, at once');
+  assert.equal(scans, 2, 'and a refresh started');
+  await s.get();
+  assert.equal(scans, 2, 'one scan at a time');
+  release();
+  await new Promise((r) => setImmediate(r));
+  const next = await s.get();
+  assert.equal(next.transcripts[0].sessionId, id(2));
+  assert.ok(next.index.has(id(2)));
+});
+
+test('collectSessionRows: a register row outside the scan takes its mtime from the index, and a miss there is no transcript', () => {
+  const at = NOW - 20 * 86400_000;
+  const register = {
+    sessions: {
+      a: { sessionId: id(4), name: 'four - old', cwd: '/r/four', lastSeen: iso(NOW - 86400_000) },
+      b: { sessionId: id(5), name: 'five - gone', cwd: '/r/five', lastSeen: iso(NOW - 86400_000) },
+    },
+  };
+  // No projects root at all: if this fell back to searching folders it would find nothing
+  // either, so the index is what gives row four its time.
+  const { rows } = collectSessionRows(
+    { claudeProjectsDir: path.join(scratch, 'no-such-root') },
+    {
+      loadState: () => ({}),
+      loadRegister: () => register,
+      liveSessions: () => [],
+      booted: () => BOOT,
+      now: () => NOW,
+      transcripts: [],
+      index: new Map([[id(4), { file: '/f4', mtime: at }]]),
+    }
+  );
+  const four = rows.find((r) => r.sessionId === id(4));
+  const five = rows.find((r) => r.sessionId === id(5));
+  assert.equal(four.transcriptAt, iso(at));
+  assert.equal(five.transcriptAt, null);
 });
 
 /* --------------------------------------------------------------------- the rows */
@@ -329,6 +441,33 @@ test('resumeUnresolved: opens each window in its directory under its name, and w
   );
   assert.deepEqual(Object.keys(report.rows[1]).sort(), ['bead', 'dir', 'name', 'outcome', 'sessionId', 'source', 'why', 'workspace'].sort());
   assert.equal(report.rows[1].bead, 'sp-1');
+});
+
+test('lastOpenRows: the last close-out, shaped for planResume — done- and transcript-less stay closed', () => {
+  const at = (ms) => new Date(NOW - ms).toISOString();
+  const row = (n, name, ago) => ({
+    sessionId: id(n), cwd: `/r/repo${n}`, name, kind: 'interactive', workspace: 'acme',
+    firstSeen: at(ago + 3_600_000), lastSeen: at(ago), closedAt: at(ago - 60_000),
+  });
+  const register = {
+    polledAt: null,
+    sessions: {},
+    closed: {
+      [id(1)]: row(1, 'acme - open PR', 0),
+      [id(2)]: row(2, 'done- acme - shipped', 60_000),
+      [id(3)]: row(3, 'acme - no transcript', 120_000),
+      [id(4)]: row(4, 'acme - closed at lunch', 5 * 3_600_000),
+    },
+  };
+  const rows = lastOpenRows({}, 'acme', {
+    loadRegister: () => register,
+    statTranscript: (r) => (r.sessionId === id(3) ? null : NOW - 1000),
+  });
+  assert.deepEqual(rows.map((r) => r.sessionId), [id(1), id(2), id(3)], 'lunch is not in the close-out');
+  assert.equal(rows[0].dir, '/r/repo1');
+  assert.equal(rows[0].status, 'closed');
+  const plan = planResume({ rows, workspace: 'acme', now: NOW });
+  assert.deepEqual(plan.open.map((r) => r.sessionId), [id(1)], 'done- and no-transcript are left closed');
 });
 
 test('resumeUnresolved: rows accumulate within a boot, a session decided again is replaced, and the name restore reads them', async () => {

@@ -36,7 +36,7 @@ const BIN = path.join(ROOT, 'bin', 'b7e-onbead');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-onbead-'));
 process.on('exit', () => removeTreeSync(tmp));
 
-const { windowsFor, isEmpty, describeWindows } = await import(path.join(ROOT, 'lib', 'onbead.js'));
+const { windowsFor, isEmpty, describeWindows, othersLive } = await import(path.join(ROOT, 'lib', 'onbead.js'));
 
 /* ------------------------------------------------------------------- harness */
 
@@ -239,6 +239,32 @@ await check('a report never mentions claim-guard line ranges — disk state is g
   assert.doesNotMatch(lines, /lines? \d+[-–]\d+/i, 'nothing here reads like a claim-guard line range');
 });
 
+await check('othersLive: a hand session in a worktree naming neither the bead nor its branch is listed by cwd (bc-tnd4y.34 c2)', async () => {
+  const dir = path.join(tmp, 'others-sessions');
+  fs.mkdirSync(dir, { recursive: true });
+  const hand = path.join(REPO, '.claude', 'worktrees', 'hero-openings-a3f');
+  fs.writeFileSync(path.join(dir, 'hand.json'), JSON.stringify({ pid: process.pid, sessionId: 'h1', name: 'sorrel - hero openings', cwd: hand, status: 'busy', startedAt: Date.now() }));
+  const ocfg = { claudeSessionsDir: dir };
+  const rows = await windowsFor(REPO, 'ws-oba1', { cfg: ocfg });
+  assert.ok(rows.every((r) => !r.session), 'no row on the bead holds it — the case the old lsof census served');
+  const others = othersLive(rows, { cfg: ocfg });
+  assert.equal(others.length, 1);
+  assert.equal(others[0].pid, process.pid);
+  assert.equal(others[0].cwd, hand);
+  const text = describeWindows('ws-oba1', rows, { others, self: process.pid }).join('\n');
+  assert.match(text, /Other live windows, not tied to ws-oba1/);
+  assert.match(text, new RegExp(`pid ${process.pid} \\(you\\) · ${hand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+});
+
+await check('othersLive leaves out a window already on a row, and describeWindows marks the caller (you)', async () => {
+  const rows = await windowsFor(REPO, 'ws-oba1', { cfg });
+  assert.deepEqual(othersLive(rows, { cfg }), [], 'every fake session shares this pid, and it is tied to a row');
+  const text = describeWindows('ws-oba1', rows, { self: process.pid, others: [] }).join('\n');
+  assert.match(text, new RegExp(`pid ${process.pid} \\(you\\)`));
+  assert.match(text, /No other live window\./);
+  assert.doesNotMatch(describeWindows('ws-oba1', rows).join('\n'), /\(you\)|other live window/i, 'without the options the report is unchanged');
+});
+
 /* ---------------------------------------------------------------------- fake bd */
 
 const FAKE_BD = path.join(tmp, 'bd');
@@ -334,6 +360,16 @@ await check('CLI: the printed report names the bead and its assignee', () => {
   const res = run(['-w', 'onbead-ws', '-b', 'ws-oba1']);
   assert.equal(res.status, 0);
   assert.match(res.stdout, /b7e-onbead ws-oba1 · onbead-ws — assignee test-actor \(in_progress\)/);
+});
+
+await check('CLI: --others prints the other-windows section even for an unworked bead', () => {
+  const res = run(['-w', 'onbead-ws', '-b', 'ws-untouched1', '--others']);
+  assert.equal(res.status, 0);
+  assert.match(res.stdout, /No live window and no branch or worktree anywhere names ws-untouched1/);
+  assert.match(res.stdout, /Other live windows, not tied to ws-untouched1|No other live window/);
+  const json = JSON.parse(run(['-w', 'onbead-ws', '-b', 'ws-untouched1', '--others', '--json']).stdout);
+  assert.ok(Array.isArray(json.others), '--json carries others too');
+  assert.ok('self' in json);
 });
 
 console.log(`\n${ran - failures}/${ran} passed`);

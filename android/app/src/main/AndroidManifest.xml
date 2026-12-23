@@ -38,6 +38,14 @@
       normal permission, granted at install with no runtime prompt.
     -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!--
+      Listen (bc-kb8rq): a document read aloud with the screen off. The reading runs in a
+      mediaPlayback foreground service, which Android 14 gates on its own permission, and
+      holds a partial wake lock while it speaks so a phone in a pocket keeps reading.
+      Both are normal permissions, granted at install.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -53,6 +61,11 @@
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- The same for reading aloud: TextToSpeech binds to an engine it has to be
+             able to see, and `SpeechBridge.speechAvailable` looks for one (bc-kb8rq). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
@@ -120,6 +133,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Holds one long-poll to a private Tailscale host so decision requests arrive as notifications" />
         </service>
+
+        <!-- Listen: reads a document aloud, with a media notification (bc-kb8rq). -->
+        <service
+            android:name=".ReadAloudService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <receiver
             android:name=".ActionReceiver"

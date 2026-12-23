@@ -35,6 +35,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
 import { specText } from '../lib/docset.js';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (name) => path.join(HERE, '..', 'lib', name);
@@ -565,7 +566,7 @@ console.log('\nthe record');
 
 console.log('\nwired into the poll cycle');
 {
-  const server = fs.readFileSync(LIB('server.js'), 'utf8');
+  const server = daemonSource();
   check('the sweep is created beside the filer', /createResolvedSweep\(\{ bd \}\)/.test(server));
   check('and it is on the app, so a test can reach it', /return \{[^}]*\bjiraResolved\b/.test(server));
   check(

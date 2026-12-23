@@ -36,6 +36,7 @@
 import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
+import { remoteWorkspaces } from '../lib/remotews.js';
 import { OrientError } from '../lib/orient.js';
 import { gatherContext, renderContext, contextJson, defaultSpillDir, SPILL_LINES, SPILL_BYTES } from '../lib/context.js';
 
@@ -92,7 +93,14 @@ if (!beadId) fail(`a bead is required (-b <id>, or the bare argument)\n${USAGE}`
 const cfg = loadConfig();
 const ws = cfg.workspaces.find((w) => w.name === wsName);
 if (!ws) {
-  fail(`no workspace named "${wsName}"\nconfigured workspaces: ${cfg.workspaces.map((w) => w.name).join(', ') || 'none'}`, 4);
+  const r = remoteWorkspaces(cfg).remote[wsName];
+  // bc-ip8t0.86: a remote workspace has no tracker on this machine; say where to run this.
+  const where = r?.ssh
+    ? `\n"${wsName}" is a remote workspace served from ${r.ssh} — run this there, through a login shell (a bare ssh command is not on PATH):\n  ssh ${r.ssh} "bash -lc 'b7e-context -w ${wsName} -b ${beadId}'"`
+    : r
+      ? `\n"${wsName}" is a remote workspace (remoteWorkspaces) with no \`ssh\` alias configured; run this on the host that serves it`
+      : '';
+  fail(`no workspace named "${wsName}"\nconfigured workspaces: ${cfg.workspaces.map((w) => w.name).join(', ') || 'none'}${where}`, 4);
 }
 
 const bd = new Bd({ bin: cfg.bdBin, actor: cfg.actor, sharedServer: cfg.sharedServer, me: cfg.me, accounts: cfg.accounts });

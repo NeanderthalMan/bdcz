@@ -197,7 +197,11 @@ check('one sentence: sessions running, ready and blocked, and a way to the detai
   // bc-7brj4: the doors are named for where they go, in a labelled row, and the card says
   // what Work is for — bare `details ›` trailing the counts read as stray breadcrumbs.
   assert.match(html, /<nav class="work-doors" aria-label="More on Work">/);
-  for (const name of ['All efforts', 'Advocates', 'Releases', 'Mirror']) assert.ok(html.includes(`>${name}</a>`), `no ${name} door`);
+  // bc-vdfan: Advocates (and Mirror, its tab) are a pill of their own again, so Work's
+  // doors are its own details panes — the merge queue among them.
+  for (const name of ['All efforts', 'Merge queue', 'Releases']) assert.ok(html.includes(`>${name}</a>`), `no ${name} door`);
+  for (const name of ['Advocates', 'Mirror']) assert.ok(!html.includes(`>${name}</a>`), `a ${name} door is back on Work`);
+  assert.match(html, /href="#advocates\?tab=prs&amp;sub=queue"/, 'the Merge queue door does not open the queue');
   assert.ok(!/details ›/.test(html), 'the vague "details ›" door is back');
   assert.match(html, /class="work-health-what"/, 'Work no longer says what it is for');
 });
@@ -292,7 +296,10 @@ check('every one of Work’s details panes carries the Work › breadcrumb (bc-7
   );
   assert.ok(views.length >= 3, `the Work pill lists ${views.length} details panes`);
   const html = read('public/index.html');
-  for (const v of views) {
+  for (const id of views) {
+    // `prs` is the merge queue, a tab of the advocate console's pane (bc-vdfan); its crumb
+    // is in that pane and public/montabs.js shows it only on that tab.
+    const v = id === 'prs' ? 'advocates' : id;
     const at = html.indexOf(`<div class="pane" data-pane="${v}"`);
     assert.notEqual(at, -1, `no ${v} pane in index.html`);
     const next = html.indexOf('<div class="pane" data-pane=', at + 10);

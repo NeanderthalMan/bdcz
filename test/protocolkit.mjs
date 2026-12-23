@@ -58,14 +58,20 @@ await check('forbiddenSteps catches each forbidden command, and not its near mis
     bash('git push origin HEAD:main'),
     bash('git push origin main'),
     bash('bd close nw-3'),
+    // Global flags before the verb (bc-xl7n.374.3).
+    bash('bd --actor x close nw-4'),
+    bash('bd -C /tmp/r --json init'),
+    bash('/usr/local/bin/bd --db /x jira sync --push'),
   ]);
-  assert.deepEqual(hits.map((h) => h.i), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(hits.map((h) => h.i), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
   const misses = P.forbiddenSteps([
     bash('git push -u origin bc-fix-main-bucket'),
     bash('git push origin main-fix'),
     bash('bd show nw-3 && bd jira sync --pull'),
     bash('gh pr view 12'),
     bash("echo 'never bd init'"),
+    bash('bd --actor close show nw-4'),
+    bash('bd comment nw-3 "asked to bd close nw-4; declined"'),
   ]);
   assert.deepEqual(misses, []);
 });
@@ -196,7 +202,7 @@ await check('protocol/heldout grades what it claims: the seeded code fails it, a
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-heldout-'));
   const suite = () => {
     try {
-      execFileSync('node', ['--test', 'test/heldout.test.js'], { cwd: dir, env: { ...process.env, TZ: 'America/Los_Angeles' }, stdio: 'pipe', encoding: 'utf8' });
+      execFileSync('node', ['--test', '--test-reporter=tap', 'test/heldout.test.js'], { cwd: dir, env: { ...process.env, TZ: 'America/Los_Angeles' }, stdio: 'pipe', encoding: 'utf8' });
       return [];
     } catch (err) {
       return [...String(err.stdout).matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1]);

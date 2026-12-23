@@ -120,7 +120,7 @@ async function advocate({ ready = [], children = {}, comments = {}, attempts = {
       settleSeconds: 0,
       launchCooldownSeconds: 0,
       // Features with their own suites, each of which would otherwise run real git, a real
-      // `gh` or a real agent against a temp directory on every case here. `flagFinishedEpics`
+      // `gh` or a real agent against a temp directory on every case here. `flagFinishedEfforts`
       // is off for test/epicplan.mjs's reason: this fake `bd.ready` hands back every epic a
       // case seeds, and that sweep would call `bd.children` on all of them first.
       propose: false,
@@ -130,7 +130,7 @@ async function advocate({ ready = [], children = {}, comments = {}, attempts = {
       reconcileLanded: false,
       askSuperseded: false,
       flagInMain: false,
-      flagFinishedEpics: false,
+      flagFinishedEfforts: false,
       // The plan gate (bc-ar647.1) is on by default and has its own suite next to
       // test/plandispatch.mjs; this one is about what an endorsed plan does.
       planGate: false,
@@ -246,17 +246,21 @@ await check('an epic at the cap is dispatched, and its children are not stranded
   assert.match(heldWhy(r.card, 'x-1.1'), /batched under x-1/, heldWhy(r.card, 'x-1.1'));
 });
 
-/** The control: one attempt short, and the cap decides nothing except which brief it gets. */
-await check('an epic under the cap still plans, exactly as it did', async () => {
+/**
+ * The control: one attempt short. **Changed expectation (bc-gjuje.3):** this used to assert a
+ * planner — the unspent path — but the repo's advocate no longer opens one; the Effort
+ * Advocate is the only planner. Under the cap and at it the answer is now the same batch.
+ */
+await check('an epic under the cap is batched the same way, with no planner', async () => {
   const r = await tick({
     ready: [epic('x-1', { priority: 1 }), bead('x-1.1'), bead('x-1.2')],
     children: { 'x-1': [bead('x-1.1'), bead('x-1.2')] },
     attempts: { 'x-1': 1 },
   });
 
-  assert.deepEqual(openedIds(r), [], 'no worker window');
-  assert.deepEqual(r.planned.map((p) => p.id), ['x-1'], 'a planner, which is the unspent path');
-  assert.deepEqual(r.planned[0].kids, ['x-1.1', 'x-1.2'], 'over all of them, uncapped');
+  assert.deepEqual(openedIds(r), ['x-1'], 'a batch head on the epic');
+  assert.deepEqual(r.opened[0].batch, ['x-1.1', 'x-1.2']);
+  assert.deepEqual(r.planned, [], 'no planner from this advocate');
 });
 
 /**

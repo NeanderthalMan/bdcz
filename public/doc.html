@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-reader>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,6 +7,9 @@
   <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
   <title>Beadcause · document</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <script src="/report.js"></script>
+  <!-- The palette (bc-pezzm): in <head> so the chosen theme is on <html> before the first paint, and just after the reporter so a fault in it is still caught. -->
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body class="doc-body">
@@ -15,6 +18,8 @@
       <span class="dot"></span>
       <h1 id="doc-title">Loading…</h1>
     </div>
+    <!-- The reader's own page colours: paper, dusk, or as the app (bc-h17po, theme.js). -->
+    <button id="doc-page" class="icon-btn doc-page" type="button" aria-label="Page colours">Aa</button>
     <button id="doc-close" class="icon-btn" aria-label="Close tab">✕</button>
   </header>
   <!-- The reader is the one page whose scroller holds two elements rather than one, and
@@ -22,6 +27,8 @@
        publish footer has to scroll *with* the document — it is the last thing on the page
        on purpose, read after the document and never pressed instead of scrolling — and a
        bar pinned to the bottom of the shell is exactly what it must not be. -->
+  <!-- Which page colours a tap on Aa landed on (doc.js). -->
+  <div id="toast" class="toast" role="status" hidden></div>
   <div class="pagescroll">
     <main id="doc" class="doc md">
       <div class="empty">Loading…</div>
@@ -36,8 +43,8 @@
        exception, a rejected promise, a failed fetch, any red toast. Ahead of every
        other script, because it can only catch what loads after it — and it is purely
        additive, so a page that fails to load it behaves exactly as it did before. -->
-  <script src="/report.js"></script>
   <script src="/copyid.js" defer></script>
+  <script src="/ctxterm.js" defer></script>
   <!-- The beads that go round the brand dot while this page is fetching. Loaded on
        every page that has a dot to put them on, and driven from report.js's own count of
        what is in flight rather than from anything this view says. See public/orbit.js. -->
@@ -60,6 +67,12 @@
   <!-- Select a passage → Comment / Suggest edit → one batch of notes on the bead. Ahead
        of doc.js, which attaches it once the document is drawn. See public/docnotes.js. -->
   <script src="/docnotes.js"></script>
+  <!-- Previous / next in a view's reading order, where you stopped, and Mark read
+       (bc-j5mub). Ahead of doc.js, which attaches it last. See public/docseq.js. -->
+  <script src="/docseq.js"></script>
+  <!-- Listen: the document read aloud (bc-kb8rq). Ahead of doc.js, which offers it once
+       the document is drawn. See public/readaloud.js. -->
+  <script src="/readaloud.js"></script>
   <script src="/doc.js"></script>
   <!-- The other half of the drawer: when this page *is* the drawer's contents, its
        ✕ closes the drawer and a sibling document retargets it. Opened on its own —

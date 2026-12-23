@@ -189,7 +189,10 @@ const configDir = path.join(tmp, 'config-second');
     // Generated here, not carried in the profile — which is what makes six installs six
     // people rather than six copies of one.
     assert.match(cfg.ntfy.topic, /^beadcause-/);
-    assert.ok(cfg.token && cfg.token.length > 8);
+    // The token in api-token.key beside the config, never in it (bc-edydr).
+    assert.equal('token' in cfg, false, 'the API token must not be in the committed config');
+    const token = fs.readFileSync(path.join(configDir, 'api-token.key'), 'utf8').trim();
+    assert.ok(token.length > 8);
     assert.equal(cfg.me ?? null, null, 'a profile must not be able to say who this Mac is');
   });
 }

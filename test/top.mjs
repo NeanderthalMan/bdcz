@@ -535,8 +535,10 @@ test('bin/beadcause-top --once and --json on an isolated config directory: this 
     for (const d of [config, sessions, projects]) fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(
       path.join(config, 'config.json'),
-      JSON.stringify({ token: 'x', claudeSessionsDir: sessions, claudeProjectsDir: projects, ntfy: { enabled: false } }, null, 2)
+      JSON.stringify({ claudeSessionsDir: sessions, claudeProjectsDir: projects, ntfy: { enabled: false } }, null, 2)
     );
+    // The token beside the config, never in it (bc-edydr) — inline, the first load would move it.
+    fs.writeFileSync(path.join(config, 'api-token.key'), 'x\n', { mode: 0o600 });
     const cwd = '/r/beadcause/.claude/worktrees/top-m3k';
     fs.writeFileSync(
       path.join(sessions, `${process.pid}.json`),

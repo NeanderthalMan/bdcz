@@ -17,7 +17,9 @@ These answer the questions a session otherwise answers with several greps and a 
 | What will the gates demand of this file before I write it? | `b7e-rules -w <ws> <path>` |
 | Is another live worktree already changing these files? | `b7e-siblings <path>...` |
 | Which sibling bead owns this file? | `b7e-lanes <bead-id> <path>` |
+| Which tests cover this file — instead of `grep -ln <name> test/*.mjs`? | `b7e-affected --dir <worktree> <path>...` (always `--dir`: bare, it reads the main checkout and names only some suites — see testing-gate's worktree note; one path that matches nothing empties stdout for all of them and exits 1, so ask about new files separately; `--why` says why each matched; it takes files, not symbols — name the file you are about to change) |
 | Which spec paragraphs describe the code I'm changing? | `b7e-describes` |
+| Several anchored replacements across one file or many (or `Edit` refused a block as "not found")? | `b7e-apply --patch edits.yaml` (`--dry` first). Not a `python3 - <<EOF` or `sed -i` script: it checks each anchor matches exactly once (`count: N` for more), writes nothing unless every edit resolves, and `node --check`s `.js` files first. One pair: `b7e-apply --file <path> --anchor <old> --to <new>` |
 
 A hit from `b7e-siblings` means read that worktree's change (`b7e-peek <worktree> <path>`)
 before writing your own.

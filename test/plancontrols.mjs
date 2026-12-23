@@ -109,7 +109,7 @@ async function tick({ ready = READY, comments = {}, workers = [], overrides = {}
       reconcileLanded: false,
       askSuperseded: false,
       flagInMain: false,
-      flagFinishedEpics: false,
+      flagFinishedEfforts: false,
       ...overrides,
     },
   };
@@ -220,7 +220,9 @@ await check('an ask is spent the moment the plan is revised', () => {
 });
 
 await check('the last hold or release for a group wins', () => {
-  assert.deepEqual(parseHold(formatHold('log timestamps', { by: ME })), { group: 'log timestamps', held: true, by: ME, at: parseHold(formatHold('log timestamps', { by: ME })).at });
+  // One call: formatHold stamps `at` from the clock, so two calls straddling a millisecond differ.
+  const parsed = parseHold(formatHold('log timestamps', { by: ME }));
+  assert.deepEqual(parsed, { group: 'log timestamps', held: true, by: ME, at: parsed.at });
   const on = planStateFrom(thread(formatPlan(TWO_GROUPS), formatHold('log timestamps')));
   assert.deepEqual([...on.held], ['log timestamps']);
   const off = planStateFrom(thread(formatPlan(TWO_GROUPS), formatHold('log timestamps'), formatHold('log timestamps', { held: false })));

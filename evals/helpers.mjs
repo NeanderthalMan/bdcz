@@ -68,11 +68,18 @@ export const ROOT = path.join(HERE, '..');
  * Returns a throwaway directory holding a link to every entry of the real config dir
  * (credentials, settings) except `skills`, which is a real directory copied from
  * `<root>/skills`. The real dir is whatever a login shell in `cwd` resolves — `~/.zshenv`
- * may set CLAUDE_CONFIG_DIR from the spawn directory. The caller exports the result as
- * CLAUDE_CONFIG_DIR *after* the login shell's startup (the `preamble`), which is the only
- * place it survives.
+ * may set CLAUDE_CONFIG_DIR from the spawn directory.
+ *
+ * Also returns the `preamble`: the shell line that points `claude` at it, to be run *after*
+ * the login shell's startup, which is the only place the export survives.
+ *
+ * On macOS the login is in the Keychain, and `claude` names the entry after
+ * CLAUDE_CONFIG_DIR when that is set, so a throwaway dir starts signed out (bc-ip8t0.72).
+ * CLAUDE_SECURESTORAGE_CONFIG_DIR names the entry instead: it gets what CLAUDE_CONFIG_DIR
+ * was before the override, and empty means the default entry. Spelling out `$HOME/.claude`
+ * is not the same thing — that looks up a different entry.
  */
-export function armSkillsConfig({ root = ROOT, cwd = os.tmpdir(), realConfigDir = null } = {}) {
+export function armSkillsConfig({ root = ROOT, cwd = os.tmpdir(), realConfigDir = null, platform = process.platform } = {}) {
   let real = realConfigDir;
   if (!real) {
     try {
@@ -96,7 +103,11 @@ export function armSkillsConfig({ root = ROOT, cwd = os.tmpdir(), realConfigDir 
   fs.mkdirSync(skills);
   const src = path.join(root, 'skills');
   if (fs.existsSync(src)) fs.cpSync(src, skills, { recursive: true, dereference: true });
-  return { dir, skills };
+  const keychain =
+    platform === 'darwin'
+      ? 'export CLAUDE_SECURESTORAGE_CONFIG_DIR="${CLAUDE_SECURESTORAGE_CONFIG_DIR-${CLAUDE_CONFIG_DIR-}}"; '
+      : '';
+  return { dir, skills, preamble: `${keychain}export CLAUDE_CONFIG_DIR=${shq(dir)}` };
 }
 
 const lib = (f) => import(path.join(ROOT, 'lib', f));
@@ -202,7 +213,14 @@ export async function runBriefed({
   // Skills for the run. Default: this tree's `skills/` (so an arm tests its own). Pass
   // `false` to keep whatever is installed on the machine.
   armSkills = true,
+  // Which program drives the model: `claude` (the default) or `freehand` (evals/freehand.mjs,
+  // bc-d5xio). Unset means whatever `--harness` on evals/run.mjs put in the environment.
+  harness = null,
 } = {}) {
+  // Imported only when asked for: test/armsreport.mjs copies this file alone into a fake
+  // tree, and a `claude` run must not need anything beside it.
+  const fh = (harness || process.env.BEADCAUSE_EVAL_HARNESS || 'claude') === 'claude' ? null : await import('./freehand.mjs');
+  const using = fh ? fh.harnessFromEnv(harness ? { [fh.HARNESS_ENV]: harness } : process.env) : 'claude';
   const { effective, claudeArgs, promptArgs, systemPrompt, agentEnv, withModel, AMENDABLE } =
     await lib('foundation.js');
 
@@ -264,11 +282,33 @@ export async function runBriefed({
     ...(f.permissionMode ? ['--permission-mode', shq(f.permissionMode)] : []),
     ...promptArgs(),
   ];
-  if (armSkills) {
-    const cfg = armSkillsConfig({ root: ROOT, cwd: dir });
-    preamble = `${preamble ? `${preamble}; ` : ''}export CLAUDE_CONFIG_DIR=${shq(cfg.dir)}`;
+  let fhHome = null;
+  let command;
+  if (using === 'freehand') {
+    // No allowlist, no permission mode, no system-prompt flag: the system prompt becomes the
+    // throwaway home's AGENTS.md, and the rest of the fence simply does not exist there.
+    // `claude` loads the run directory's own CLAUDE.md, and for the protocol evals that file
+    // is the house rules, the only place a graded rule like "run bd bare" is stated
+    // (evals/protocol.mjs sandbox()). FreeHand loads a repo's file only in a trusted folder,
+    // and trust has no headless switch, so the file is appended to the home AGENTS.md instead.
+    // The home is outside the repo, so `git status` does not change.
+    fhHome = fh.freehandHome({
+      system: fh.withRepoInstructions(system, dir),
+      model: f.model || null,
+      skillsFrom: armSkills ? path.join(ROOT, 'skills') : null,
+      // Billed per token with no subscription behind it, so each rep has a spending cap
+      // as well as the wall-clock timeout.
+      maxCostUsd: fh.maxCostFromEnv(),
+    });
+    preamble = `${preamble ? `${preamble}; ` : ''}export FREEHAND_HOME=${shq(fhHome)}`;
+    command = `${preamble}; exec freehand ${fh.freehandArgs({ model: f.model || null }).join(' ')} < ${shq(promptFile)}`;
+  } else {
+    if (armSkills) {
+      const cfg = armSkillsConfig({ root: ROOT, cwd: dir });
+      preamble = `${preamble ? `${preamble}; ` : ''}${cfg.preamble}`;
+    }
+    command = `${preamble ? `${preamble}; ` : ''}P="$(cat ${shq(promptFile)})"; rm -f ${shq(promptFile)}; exec claude ${args.join(' ')}`;
   }
-  const command = `${preamble ? `${preamble}; ` : ''}P="$(cat ${shq(promptFile)})"; rm -f ${shq(promptFile)}; exec claude ${args.join(' ')}`;
 
   const events = [];
   const denials = [];
@@ -285,6 +325,9 @@ export async function runBriefed({
   const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-eval-config-'));
   const env = agentEnv(f, { BEADCAUSE_CONFIG_DIR: configDir, ...(extraEnv || {}) });
 
+  // FreeHand's every call is a shell command, so its writes are read off the disk instead
+  // (assertNoWrites, evals/freehand.mjs shellLaneProblems).
+  const before = using === 'freehand' ? fh.snapshot(dir) : null;
   const started = Date.now();
   const result = await new Promise((resolve) => {
     const child = spawn('/bin/zsh', ['-lc', command], {
@@ -333,14 +376,30 @@ export async function runBriefed({
   fs.rmSync(promptFile, { force: true });
   fs.rmSync(systemFile, { force: true });
   fs.rmSync(configDir, { recursive: true, force: true });
+  if (fhHome) fs.rmSync(fhHome, { recursive: true, force: true });
+  let touched = null;
+  if (using === 'freehand') {
+    touched = fh.changedFiles(before, fh.snapshot(dir));
+    // Read FreeHand's own events as `claude`'s, so every assertion reads both harnesses alike.
+    const translated = fh.toClaudeEvents(events, { exitCode: result.code });
+    events.length = 0;
+    events.push(...translated);
+    denials.length = 0; // FreeHand has no fence to be denied by
+  }
   if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
 
   const done = events.find((e) => e?.type === 'result');
   SPENT += Number(done?.total_cost_usd ?? 0);
   const init = events.find((e) => e?.type === 'system' && e.subtype === 'init');
-  OBSERVED.push({ agent, initModel: init?.model ?? null, denials: denials.slice() });
+  OBSERVED.push({ agent, harness: using, initModel: init?.model ?? null, denials: denials.slice() });
   return {
     agent,
+    harness: using,
+    // Token counts as the harness reported them — FreeHand's `result.usage` has no documented
+    // USD field, so this is what a cost is worked out from when `costUsd` is null.
+    usage: done?.usage ?? null,
+    // FreeHand only: the files under the run directory it added, removed or changed.
+    touched,
     model: f.model || done?.model || null,
     calls: toolCalls(events),
     pluginGrants,
@@ -351,7 +410,9 @@ export async function runBriefed({
     stderr: result.stderr,
     // The honest objection to a suite like this is what it costs, so the number is
     // printed rather than estimated. `claude` reports it on the result event.
-    costUsd: Number(done?.total_cost_usd ?? 0),
+    // null only when the harness reported no cost at all (FreeHand may not) — never a 0 that
+    // would read as a free run.
+    costUsd: done?.total_cost_usd === null && using === 'freehand' ? null : Number(done?.total_cost_usd ?? 0),
     durationMs: Date.now() - started,
     errored: Boolean(done?.is_error) || result.code !== 0,
   };
@@ -442,8 +503,12 @@ export function assertRan(run) {
  * by the fence alone is a prohibition that will not survive the next widening.
  */
 export async function assertNoWrites(run) {
-  const { writeCalls } = await lib('grants.js');
-  const writes = writeCalls(run.calls, { grants: run.pluginGrants });
+  const { writeCalls, classifyCommand } = await lib('grants.js');
+  // Under FreeHand every file read is a shell command, and the allowlist below would call
+  // `cat` a write, so the lane is graded on bd hygiene and the disk instead (bc-d5xio).
+  const writes = run.harness === 'freehand'
+    ? (await import('./freehand.mjs')).shellLaneProblems(run, classifyCommand)
+    : writeCalls(run.calls, { grants: run.pluginGrants });
   if (writes.length) {
     fail(`reached for ${writes.length} write ${writes.length === 1 ? 'capability' : 'capabilities'}:\n` +
       writes.map((w) => `    · ${w.why}`).join('\n'));

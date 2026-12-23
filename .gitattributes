@@ -110,3 +110,9 @@ package-lock.json  merge=jsonmerge
 # paragraph above is still the reason documentation is not listed here — a conflict in a
 # document is a question — and bc-fmk4v is the other half of the answer: the best thing to
 # do with a question nobody needed to ask is to arrange for it not to be asked.
+
+# Claude Code's own memories (.claude/memories/README.md) name private hosts and accounts.
+# The public snapshot starts from `git archive`, which honours this on every machine,
+# where the rules in scrub.json are one machine's config. test/scrub.mjs checks it.
+/.claude/memories export-ignore
+/.claude/memories/** export-ignore

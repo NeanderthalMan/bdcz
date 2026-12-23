@@ -53,7 +53,9 @@ import { hopLocation, viewHops } from '../lib/pagealias.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
 const PHONE = { width: 393, height: 852, dpr: 3 };
-const WIDE = { width: 1200, height: 900, dpr: 1 };
+// Below the 1100px desk breakpoint: from there up the drawer is a docked pane with no
+// backdrop (style.css, bc-qzng7.4), so a backdrop can only be tapped under it.
+const WIDE = { width: 900, height: 900, dpr: 1 };
 const TOKEN = 'drawer-check-token';
 const BASELINE = process.argv.includes('--baseline');
 const KEEP = process.argv.includes('--keep');
@@ -666,6 +668,30 @@ try {
     `${withDoc.closes} in the panel, ${withDoc.inner ? withDoc.inner.closes : '?'} in the page`
   );
 
+  // The reader's page colours (bc-h17po). Its own Aa is in the bar the drawer hides, so
+  // the panel's header carries one for a document — on screen, and it really steps the
+  // page inside: paper → dusk, then round again to paper so later cases see the default.
+  const PAGE_STATE = `(() => {
+    const b = document.querySelector('.drawer [data-role="page"]');
+    const f = document.querySelector('.drawer-frame');
+    let page = null, scheme = null;
+    try { page = f.contentWindow.beadcause.theme.page(); scheme = f.contentDocument.documentElement.getAttribute('data-theme'); } catch (e) {}
+    return { shown: !!b && b.getClientRects().length > 0, page, scheme };
+  })()`;
+  const aa0 = await evalJs(s, PAGE_STATE);
+  await evalJs(s, clickSel('.drawer [data-role="page"]'));
+  await sleep(150);
+  const aa1 = await evalJs(s, PAGE_STATE);
+  check(
+    "the panel's header has the reader's Aa, and it switches the page inside",
+    aa0.shown && aa0.page === 'paper' && aa0.scheme === 'light' && aa1.page === 'dusk' && aa1.scheme === 'dark',
+    `Aa ${aa0.shown ? 'shown' : 'not on screen'} · before ${aa0.page}/${aa0.scheme} · after a tap ${aa1.page}/${aa1.scheme}`
+  );
+  await evalJs(s, clickSel('.drawer [data-role="page"]'));
+  await sleep(100);
+  await evalJs(s, clickSel('.drawer [data-role="page"]'));
+  await sleep(100);
+
   // A document's name is a filename and can be long. The header it moved into has one
   // row and a ✕ at the end of it, so a name that wrapped, or that pushed the ✕ off the
   // panel, would be a worse header than the top bar it replaced.
@@ -804,6 +830,10 @@ try {
     `header says ${JSON.stringify(graphChrome.head)} (${graphChrome.headKind}) · ${
       graphChrome.inner ? graphChrome.inner.bars : '?'
     } page header(s) still showing inside`
+  );
+  check(
+    "a graph has no page colours, so the header's Aa is not shown for one",
+    !(await evalJs(s, `(() => { const b = document.querySelector('.drawer [data-role="page"]'); return !!b && b.getClientRects().length > 0; })()`))
   );
 
   // There is no whole-workspace view any more (bc-1kwl.41), so the toggle that switched

@@ -349,8 +349,10 @@ check('a label somebody put a quote in cannot write markup into the chip', () =>
 check('the chip is drawn in the card meta row, beside the model chip', () => {
   assert.match(APP, /\$\{approvalChipHtml\(q\)\}/, 'the chip is defined and never called');
   const at = APP.indexOf('function cardHtml(q)');
-  const head = APP.slice(APP.indexOf('<div class="card-head">', at), APP.indexOf('<button type="button" class="q"', at));
-  assert.match(head, /approvalChipHtml\(q\)/, 'the chip is called from somewhere other than the card head');
+  // The open card's meta row moved from the head into the top bar beside Back; it is
+  // built once in cardHtml as `meta` and handed to cardTopHtml.
+  const head = APP.slice(APP.indexOf('const meta = open', at), APP.indexOf('const optionsBlock', at));
+  assert.match(head, /modelChipHtml\(q\)\}\s*\$\{approvalChipHtml\(q\)\}/, 'the chip is called from somewhere other than the meta row');
 });
 
 /* -------------------------------------------------------------- 5. the sheet row */

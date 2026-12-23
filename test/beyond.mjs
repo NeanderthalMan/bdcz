@@ -312,6 +312,9 @@ process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', result
 // `agentEnv` builds the child's env from `process.env`, so this is how the fake wins:
 // ~/.zprofile only ever *appends* to PATH, and the real claude lives at the end of it.
 process.env.PATH = `${FAKEBIN}:${process.env.PATH}`;
+// This Mac's ~/.zshenv puts ~/.local/bin (the real claude) ahead of everything, so a login
+// shell would pass over the stub. A stand-in rc directory keeps the stub first (bc-ip8t0.88).
+process.env.ZDOTDIR = fs.mkdtempSync(path.join(tmp, 'zdot-'));
 
 /** A real git repo: `effective` and the reflection step both read refs out of one. */
 function repo(name, answer) {

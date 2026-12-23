@@ -21,21 +21,33 @@
  * that collides with a file already in `bin/` is refused, so this cannot be used to
  * clobber an existing command by accident.
  *
- * Exit codes: `0` printed. `2` refused — bad usage, a name that isn't `b7e-<word>`
- * shaped, or a name that already exists in `bin/`.
+ * Plugin mode (bc-xl7n.356) is the one exception, and the only mode that writes:
  *
- * @grant read
+ *     b7e-scaffold d5a-thing --dir <checkout> [--python-lib] [--dry-run]
+ *
+ * It reads <checkout>/.beadcause/tools.json and writes the tool, its suite, a SUITES entry
+ * and a docs README stub (lib/scaffoldplugin.js). Every refusal comes before the first write.
+ *
+ * Exit codes: `0` printed (or written). `2` refused — bad usage, a name that isn't
+ * `b7e-<word>` shaped, a name that already exists in `bin/`, or in plugin mode a name that
+ * already exists, whose namespace is not the one tools.json declares, or a checkout
+ * missing tools.json, the check script, the docs file or `<bin dir>/../lib/root.js` (the
+ * generated wrapper imports resolveRoot from it).
+ *
+ * @grant write: plugin mode writes a new tool, its suite, a SUITES entry and a README stub into the --dir checkout
  */
 import '../lib/skillcall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nameProblem, scaffold } from '../lib/scaffold.js';
+import { planPlugin } from '../lib/scaffoldplugin.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 
 const USAGE = `usage: b7e-scaffold <name> [--lib] [--workspace-arg] [--json-mode]
+       b7e-scaffold <ns>-<name> --dir <checkout> [--python-lib] [--dry-run]
 
   <name>            the command as it will be typed, e.g. b7e-thing (must start with
                     "b7e-" — this only scaffolds that family)
@@ -44,6 +56,12 @@ const USAGE = `usage: b7e-scaffold <name> [--lib] [--workspace-arg] [--json-mode
   --workspace-arg   include the -w/-b parsing and the loadConfig()/Bd lookup block
                     every workspace-and-bead command needs
   --json-mode       include a --json flag and the JSON_MODE branch
+  --dir <checkout>  plugin mode: scaffold <ns>-<name> into a repo that declares its tools
+                    in .beadcause/tools.json — writes the bin tool, its test suite, a
+                    SUITES entry in scripts/check_<ns>_tools.py and a docs README stub.
+                    Exit 2, nothing written, if the name exists or <ns> does not match.
+  --python-lib      plugin mode: also write a python engine stub the tool spawns
+  --dry-run         plugin mode: list what would be written, write nothing
   -h, --help        this text`;
 
 function fail(msg, code) {
@@ -61,15 +79,41 @@ let name = null;
 let lib = false;
 let workspaceArg = false;
 let jsonMode = false;
+let pluginDir = null;
+let pythonLib = false;
+let dryRun = false;
 
-for (const a of argvIn) {
-  if (a === '--lib') lib = true;
+for (let i = 0; i < argvIn.length; i += 1) {
+  const a = argvIn[i];
+  if (a === '--dir') {
+    pluginDir = argvIn[i + 1];
+    i += 1;
+    if (!pluginDir || pluginDir.startsWith('-')) fail(`--dir needs a checkout path\n${USAGE}`, 2);
+  } else if (a === '--python-lib') pythonLib = true;
+  else if (a === '--dry-run') dryRun = true;
+  else if (a === '--lib') lib = true;
   else if (a === '--workspace-arg') workspaceArg = true;
   else if (a === '--json-mode') jsonMode = true;
   else if (a.startsWith('-') && a !== '-') fail(`unrecognised flag: ${a}\n${USAGE}`, 2);
   else if (name !== null) fail(`only one command name at a time, got both "${name}" and "${a}"\n${USAGE}`, 2);
   else name = a;
 }
+
+if (pluginDir !== null) {
+  if (!name) fail(`a tool name is required\n${USAGE}`, 2);
+  const plan = planPlugin(name, pluginDir, { pythonLib });
+  if (plan.error) fail(plan.error, 2);
+  const all = [...plan.writes.map((w) => ['create', w]), ...plan.edits.map((e) => ['edit', e])];
+  for (const [verb, f] of all) console.log(`${dryRun ? 'would ' : ''}${verb} ${f.path}`);
+  if (!dryRun) {
+    for (const [, f] of all) {
+      fs.mkdirSync(path.dirname(f.path), { recursive: true });
+      fs.writeFileSync(f.path, f.content, f.mode ? { mode: f.mode } : undefined);
+    }
+  }
+  process.exit(0);
+}
+if (pythonLib || dryRun) fail(`--python-lib and --dry-run are plugin-mode flags and need --dir <checkout>\n${USAGE}`, 2);
 
 const problem = nameProblem(name);
 if (problem) fail(`${problem}\n${USAGE}`, 2);

@@ -44,8 +44,13 @@
 
   **Admin, Notification settings and Switch account were rows this file drew**, and since
   bc-qzng7.1 they are not: they are places rather than things this page can do, and they
-  live on the Settings screen (public/config.js), which is reached from the space name.
-  The trigger is ⋮ now rather than ⚙ for the same reason — the gear is Settings.
+  live on the Settings screen (public/config.js).
+
+  **Settings itself is the last row of this menu** (bc-sw7x5). From bc-qzng7.13 it was a
+  ⚙ of its own beside the space picker; Adam moved it in here, so the bar carries only the
+  mark and the picker and every place that is not work is one tap behind the mark. The
+  trigger stays ⋮: the menu is the page's actions *and* Settings, and the gear is the
+  Settings row's own glyph.
 
   ## Switching, and adding
 
@@ -155,8 +160,8 @@
      they are rows of the Settings screen now — Admin and the account under "This
      machine", Android's channel settings under "Notifications" (public/config.js). What
      is left in this menu is what the page you are on can do: refresh it, open it in
-     Chrome. No navigation stays behind the mark, which is the acceptance line the bead
-     was written against. The picker dialog below is still drawn by this file, because
+     Chrome — plus, since bc-sw7x5, the one door to Settings itself, which is how all
+     three are still reached from here. The picker dialog below is still drawn by this file, because
      it is the same dialog whichever screen opens it; Settings calls `account.open()`. */
 
   /** The mark's own heading, on the one page that has one. */
@@ -167,15 +172,15 @@
   chip.id = 'account-chip';
   chip.setAttribute('aria-haspopup', 'menu');
   chip.setAttribute('aria-expanded', 'false');
-  chip.setAttribute('aria-label', 'Page actions — what this page can do');
+  chip.setAttribute('aria-label', 'Menu — this page’s actions, and Settings');
   if (markHead) {
     // The image itself, moved into the button and the button left inside the heading, so
     // the alt text is still what the `<h1>` says the page is.
     const img = markHead.querySelector('img');
     if (img) chip.append(img);
     /* ⋮ rather than the ⚙ it was: a gear is where Settings is on every phone, and the
-       Settings screen is not behind this button any more (bc-qzng7.1) — it is behind the
-       space name. A gear opening "Refresh" would be a promise this menu stopped keeping. */
+       menu holds Refresh and the page's other actions as well as Settings (bc-sw7x5), and
+       a gear opening "Refresh" would promise only the last row. */
     chip.insertAdjacentHTML('beforeend', '<span class="markmenu-gear" aria-hidden="true">⋮</span>');
     markHead.append(chip);
     el.insertBefore(markHead, el.firstChild);
@@ -225,44 +230,75 @@
        through `beadcause.account.menu()` before it goes looking for something to retype,
        so the labels in here are what it finds; the check that noticed the hole is the
        check that now covers it. The cost stands as filed: refresh is two taps. */
-    for (const btn of [...row.querySelectorAll('.icon-btn')]) {
-      const item = document.createElement('span');
-      item.className = 'accountmenu-row accountmenu-item';
-      item.setAttribute('role', 'menuitem');
-      const label = document.createElement('span');
-      label.className = 'accountmenu-label';
-      label.textContent = String(btn.getAttribute('aria-label') || btn.textContent || '').split('—')[0].trim();
-      // The node itself, moved. Cloning it would leave every page script wired to an
-      // element nobody can see, and the page would look right while nothing worked.
-      item.append(btn, label);
-      // The words are half the target on a phone, so the row forwards to the button —
-      // which is a `<button>` on some pages and an `<a>` on others, and `.click()` is the
-      // one call that does the right thing for both.
-      item.addEventListener('click', (e) => {
-        // Not while the screen is deliberately held still. Edit mode (public/editmode.js)
-        // is a state in which a tap points at an element rather than acting on it, and
-        // this row would otherwise do both: fire the button it holds, and shut the menu
-        // out from under the thumb that was aiming at it — taking a `contenteditable`
-        // the mode had just opened with it.
-        if (frozen()) return;
-        if (e.target !== btn && !btn.contains(e.target)) btn.click();
-        close();
-      });
-      actions.append(item);
-    }
+    for (const btn of [...row.querySelectorAll('.icon-btn')]) menuRow(btn);
     // Emptied, not removed: pages measure their own header and one of them (the monitor)
     // puts a tally back into it on every poll.
     row.classList.add('hoisted');
   }
 
+  /** One row of the menu around a button: the button itself, and its words beside it. */
+  function menuRow(btn) {
+    const item = document.createElement('span');
+    item.className = 'accountmenu-row accountmenu-item';
+    item.setAttribute('role', 'menuitem');
+    const label = document.createElement('span');
+    label.className = 'accountmenu-label';
+    label.textContent = String(btn.getAttribute('aria-label') || btn.textContent || '').split('—')[0].trim();
+    // The node itself, moved. Cloning it would leave every page script wired to an
+    // element nobody can see, and the page would look right while nothing worked.
+    item.append(btn, label);
+    // The words are half the target on a phone, so the row forwards to the button —
+    // which is a `<button>` on some pages and an `<a>` on others, and `.click()` is the
+    // one call that does the right thing for both.
+    item.addEventListener('click', (e) => {
+      // Not while the screen is deliberately held still. Edit mode (public/editmode.js)
+      // is a state in which a tap points at an element rather than acting on it, and
+      // this row would otherwise do both: fire the button it holds, and shut the menu
+      // out from under the thumb that was aiming at it — taking a `contenteditable`
+      // the mode had just opened with it.
+      if (frozen()) return;
+      if (e.target !== btn && !btn.contains(e.target)) btn.click();
+      close();
+    });
+    actions.append(item);
+    return item;
+  }
+
+  /**
+   * Settings, as the menu's last row (bc-sw7x5).
+   *
+   * It was a ⚙ of its own beside the space picker (bc-qzng7.13), a top-level button on
+   * every bar. Adam moved it in here: the bar keeps the mark and the picker, and Settings
+   * is the row under the bdcz mark — which is where the app's settings were before
+   * bc-qzng7.1, and where a phone's app menu keeps them.
+   *
+   * Where it goes depends on the page: the shell shows its own `config` pane, every other
+   * page loads `/settings`, which the daemon hops to that same pane.
+   */
+  function openSettings() {
+    const panes = window.beadcause?.panes;
+    if (panes?.has?.('config')) panes.go('config');
+    else location.href = '/settings';
+  }
+
+  function settingsRow() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-btn';
+    btn.id = 'open-settings';
+    btn.setAttribute('aria-label', 'Settings — spaces, advocates, notifications, this machine, pairing');
+    btn.title = btn.getAttribute('aria-label');
+    btn.textContent = '⚙';
+    btn.addEventListener('click', openSettings);
+    menuRow(btn).classList.add('accountmenu-settings');
+  }
+
   /**
    * A page with nothing to do has no menu (bc-qzng7.1).
    *
-   * Until the account rows left, every menu had at least Switch account in it. Now a page
-   * whose top bar carried no buttons — the bead sheet, the doc, the docket, the graph,
-   * the session — would open an empty box, so the bare ⋮ is not drawn there at all. The
-   * inbox keeps its trigger whatever the menu holds, because there the trigger is also
-   * the mark and the mark is not optional.
+   * Since bc-sw7x5 no page is in that state: Settings is a row on every menu, so the
+   * trigger is always drawn. Kept as the guard it was, so a menu that somehow ends up
+   * empty still draws no box.
    */
   function emptyMenu() {
     if (markHead || actions.children.length) return;
@@ -613,6 +649,7 @@
   }
 
   hoist();
+  settingsRow();
   emptyMenu();
   paint();
   load();

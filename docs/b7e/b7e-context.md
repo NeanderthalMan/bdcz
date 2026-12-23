@@ -66,7 +66,7 @@ header. It writes nothing except the spilled copies under `os.tmpdir()`, the sam
 allowance `b7e-show` has. See `bin/b7e-context`, `lib/context.js` and
 `test/b7econtext.mjs`.
 
-**It is the first command of every work and epic-worker brief** (`bc-dgx7.4`).
+**It is the first command of every work and effort-worker brief** (`bc-dgx7.4`).
 `workPromptFor` and `planPromptFor` in `lib/session.js` used to render this repo's notes
 and the family's debriefs into the brief at launch, and to tell the session to run
 `bd show` and `bd comments`. They now open `Start:` with `b7e-context -w <ws> -b <bead>`

@@ -274,6 +274,8 @@
     const prev = told;
     told = eff;
     window.beadcause?.presence?.report({ view: (eff && viewOf.get(eff)) || null });
+    // The pill row lights Work over the merge queue and Advocates over the rest (bc-vdfan).
+    if (typeof CustomEvent === 'function') document.dispatchEvent?.(new CustomEvent('beadcause:montab', { detail: { tab: eff } }));
     for (const fn of subs) {
       try {
         fn(eff, prev);
@@ -314,6 +316,7 @@
       const here = on && document.getElementById('mon-crumb-here');
       if (here) here.textContent = (c.firstChild?.textContent || '').trim() || here.textContent;
     }
+    crumbs(which);
     address.write(which);
     announce();
   }
@@ -326,6 +329,21 @@
    * sections are being looked at — and `announce` is a comparison and a return when they
    * were not the thing that moved, which is every other pane's show.
    */
+  /**
+   * Which of the row's two shapes is up, for the tab now up (bc-vdfan).
+   *
+   * The console is a pill of its own again, so on the roster and Mirror the row is the
+   * two chips between them — the lit Advocates pill already says where you are. The
+   * merge queue is Work's details pane: there the chips go and the `Work › Merge queue`
+   * crumb comes back, its way back answered by public/panes.js (`data-back`).
+   */
+  function crumbs(which) {
+    const queue = which === 'prs';
+    const wrap = tabsEl.querySelector?.('.pane-crumbs');
+    if (wrap) wrap.hidden = !queue;
+    for (const c of chips) c.hidden = queue || c.dataset.tab === 'prs';
+  }
+
   function moved() {
     // Arriving is a link now (bc-qzng7.9): Work's `details ›`, `merge queue ›` and
     // `mirror ›` each name their section in the address, and a bare `#advocates` is the

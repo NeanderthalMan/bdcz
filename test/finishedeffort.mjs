@@ -3,7 +3,7 @@
  * An epic whose children have all closed, at the moment the last one does.
  *
  *     npm test
- *     node test/finishedepic.mjs
+ *     node test/finishedeffort.mjs
  *
  * bc-xl7n.74. `batchesFor` (lib/advocate.js) skips an epic with fewer ready children than
  * `minBatchBeads`, and zero is always fewer — so an epic whose children have all closed
@@ -52,15 +52,15 @@ fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 const { Bd } = await import(LIB('bd.js'));
 const {
   alreadyAsked,
-  finishedEpicComment,
-  finishedEpicAsk,
-  sweepFinishedEpics,
-  describeFinishedEpics,
-  sweepWholeEpics,
-  describeWholeEpics,
-  wholeEpicAsk,
-  wholeEpicComment,
-} = await import(LIB('finishedepic.js'));
+  finishedEffortComment,
+  finishedEffortAsk,
+  sweepFinishedEfforts,
+  describeFinishedEfforts,
+  sweepWholeEfforts,
+  describeWholeEfforts,
+  wholeEffortAsk,
+  wholeEffortComment,
+} = await import(LIB('finishedeffort.js'));
 const { toQuestion } = await import(LIB('decision.js'));
 const { createAdvocates } = await import(LIB('advocate.js'));
 const { ANSWERED_CLOSE_LABEL } = await import(LIB('answeredclose.js'));
@@ -268,6 +268,19 @@ const reset = () => {
           'zz-fkid': issue('zz-fkid', { title: 'one finding from #12', labels: ['review-followup'], assignee: 'adam' }),
           'zz-task': issue('zz-task', { title: 'an ordinary task whose subtask is done', assignee: 'adam' }),
           'zz-task.1': issue('zz-task.1', { status: 'closed' }),
+          // bc-gjuje.5 — efforts not typed epic. Claimed, like the cases above, so the
+          // advocate tick below never sees them; the sweep cases hand them in as `rows`.
+          'zz-bdcz': issue('zz-bdcz', { title: 'a /bdcz root', labels: ['effort'], assignee: 'adam' }),
+          'zz-bdcz.1': issue('zz-bdcz.1', { status: 'closed' }),
+          'zz-bdcz.2': issue('zz-bdcz.2', { status: 'closed' }),
+          'zz-p0': issue('zz-p0', { title: 'a P0 root that is a task', priority: 0, assignee: 'adam' }),
+          'zz-p0.1': issue('zz-p0.1', { status: 'closed' }),
+          'zz-bdcwip': issue('zz-bdcwip', { title: 'a /bdcz root still being worked', labels: ['effort'], assignee: 'adam' }),
+          'zz-bdcwip.1': issue('zz-bdcwip.1', { status: 'closed' }),
+          'zz-bdcwip.2': issue('zz-bdcwip.2', { assignee: 'adam' }),
+          'zz-nestroot': issue('zz-nestroot', { issue_type: 'epic', title: 'holds a task that has subtasks', assignee: 'adam' }),
+          'zz-nest': issue('zz-nest', { title: 'a nested task with a closed subtask', assignee: 'adam' }),
+          'zz-nest.1': issue('zz-nest.1', { status: 'closed' }),
           'zz-one': issue('zz-one', {
             issue_type: 'epic',
             title: 'the epic that was its own job',
@@ -344,7 +357,7 @@ await check('alreadyAsked reads the marker off notes, description or design, and
 
 await check('the sweep flags the finished epic and the finished follow-up parent, and nothing else', async () => {
   reset();
-  const result = await sweepFinishedEpics(bd, ws);
+  const result = await sweepFinishedEfforts(bd, ws);
   assert.equal(result.ok, true);
   assert.deepEqual(result.flagged.map((f) => f.id).sort(), ['zz-done', 'zz-feat', 'zz-fup']);
   assert.deepEqual(
@@ -352,11 +365,11 @@ await check('the sweep flags the finished epic and the finished follow-up parent
     ['zz-done:2:epic', 'zz-feat:2:epic', 'zz-fup:2:followup'],
     'and it knows which of the two questions each one is'
   );
-  assert.match(describeFinishedEpics(result), /zz-done \(2\/2 closed\)/);
+  assert.match(describeFinishedEfforts(result), /zz-done \(2\/2 closed\)/);
   assert.match(
-    describeFinishedEpics(result),
+    describeFinishedEfforts(result),
     /finished parents/,
-    'the console line does not call a task an epic — see `describeFinishedEpics`'
+    'the console line does not call a task an epic — see `describeFinishedEfforts`'
   );
 });
 
@@ -366,7 +379,7 @@ await check('an epic Adam already answered close on is not asked a third time (b
   // above already proved `zz-marked` is absent from `result.flagged`; this pins *why*,
   // and that nothing else about it moved.
   reset();
-  const result = await sweepFinishedEpics(bd, ws);
+  const result = await sweepFinishedEfforts(bd, ws);
   assert.ok(!result.flagged.some((f) => f.id === 'zz-marked'), JSON.stringify(result.flagged));
   assert.equal(beadOf('zz-marked').labels.includes('human'), false, 'never put in the inbox');
   assert.equal(beadOf('zz-marked').notes || '', '', 'and no card written to its notes');
@@ -390,9 +403,11 @@ await check('a live epic, a live follow-up and an empty epic are left alone, qui
  * question with no answer. Both of these are passed in as `rows` because both are claimed
  * in the fixture and so never reach `bd ready` on their own.
  */
-await check('an ordinary task with a closed subtask, and a finding child, are not asked about', async () => {
+await check('a finding child, and a task the tracker cannot place, are not asked about', async () => {
   reset();
-  const result = await sweepFinishedEpics(bd, ws, { rows: [beadOf('zz-task'), beadOf('zz-fkid')] });
+  // The stub's `bd export` is empty, so nothing says `zz-task` has a child: with no graph
+  // it is a task like any other. The next case gives it the graph.
+  const result = await sweepFinishedEfforts(bd, ws, { rows: [beadOf('zz-task'), beadOf('zz-fkid')] });
   assert.equal(result.ok, true);
   assert.deepEqual(result.flagged, [], 'neither is a bead whose children are its content');
   assert.equal(result.checked, 0, 'and neither cost a `bd children` call to find that out');
@@ -400,12 +415,69 @@ await check('an ordinary task with a closed subtask, and a finding child, are no
   assert.equal(beadOf('zz-fkid').labels.includes('human'), false);
 });
 
+/*
+ * bc-gjuje.5 — the population is every effort (lib/effort.js `isEffort`), whatever its
+ * root is typed. `zz-bdcz` is what `/bdcz` files: a task with the `effort` label. `zz-p0`
+ * is a P0 task at the top. Both have every child closed, and neither is typed epic or
+ * feature, so before this neither was ever asked about and a worker window was the only
+ * thing that could reach them.
+ *
+ * A top-level task with children is an effort by the same rule (Adam's decision on
+ * bc-gjuje), so `zz-task` is asked once the graph says it has a child. A task with children
+ * *under* something is not an effort and is still left alone — `zz-nest`.
+ */
+const graphOf = (ids, edges) => ({
+  beads: new Map(ids.map((id) => [id, beadOf(id)])),
+  parents: new Map(edges),
+});
+const withGraph = (index) => Object.assign(Object.create(bd), { graph: async () => index });
+
+await check('a /bdcz task root and a P0 root whose children are all closed are asked, as an epic is (bc-gjuje.5)', async () => {
+  reset();
+  const result = await sweepFinishedEfforts(bd, ws, { rows: [beadOf('zz-bdcz'), beadOf('zz-p0')] });
+  assert.deepEqual(result.flagged.map((f) => f.id).sort(), ['zz-bdcz', 'zz-p0']);
+  for (const f of result.flagged) assert.equal(f.followUp, false, `${f.id} is worded as an epic, not a review follow-up`);
+  assert.ok(labelsOf('zz-bdcz').includes('human'), 'the /bdcz root is in the inbox');
+  assert.ok(labelsOf('zz-p0').includes('human'), 'so is the P0 root');
+  const q = toQuestion('demo', beadOf('zz-bdcz'));
+  assert.ok(q.decision, 'and its card parses');
+  assert.ok(q.decision.options.some((o) => o.id === 'close' && o.recommended), 'close is the recommended answer');
+});
+
+await check('an effort with a child still open is not asked, whatever its type', async () => {
+  reset();
+  const result = await sweepFinishedEfforts(bd, ws, { rows: [beadOf('zz-bdcwip')] });
+  assert.deepEqual(result.flagged, []);
+  assert.equal(result.checked, 1, 'it is an effort, so its children were read');
+});
+
+await check('a top-level task with children is an effort; the same task nested under one is not', async () => {
+  reset();
+  const index = graphOf(['zz-task', 'zz-task.1', 'zz-nestroot', 'zz-nest', 'zz-nest.1'], [
+    ['zz-task.1', 'zz-task'],
+    ['zz-nest', 'zz-nestroot'],
+    ['zz-nest.1', 'zz-nest'],
+  ]);
+  const result = await sweepFinishedEfforts(withGraph(index), ws, { rows: [beadOf('zz-task'), beadOf('zz-nest')] });
+  assert.deepEqual(result.flagged.map((f) => f.id), ['zz-task'], 'the top-level one only');
+  assert.equal(labelsOf('zz-nest').includes('human'), false, 'the nested task is work, not an effort');
+});
+
+await check("a ready row's own parent-child edge keeps a nested P0 from passing as a root", async () => {
+  reset();
+  // The export knows nothing (the stub's is empty); the row's own dependency is the edge.
+  const row = { ...beadOf('zz-nest'), priority: 0, dependencies: [{ issue_id: 'zz-nest', depends_on_id: 'zz-nestroot', type: 'parent-child' }] };
+  const result = await sweepFinishedEfforts(bd, ws, { rows: [row] });
+  assert.equal(result.checked, 0, 'a P0 under something is not an effort, so it costs no children read');
+  assert.deepEqual(result.flagged, []);
+});
+
 await check('a parent typed feature is asked about, and a childless one is not (bc-rcrt.7)', async () => {
   reset();
-  const alone = await sweepFinishedEpics(bd, ws, { rows: [beadOf('zz-featalone')] });
+  const alone = await sweepFinishedEfforts(bd, ws, { rows: [beadOf('zz-featalone')] });
   assert.deepEqual(alone.flagged, [], 'a feature with no children is the work itself');
   assert.equal(alone.checked, 1);
-  const feat = await sweepFinishedEpics(bd, ws, { rows: [beadOf('zz-feat')] });
+  const feat = await sweepFinishedEfforts(bd, ws, { rows: [beadOf('zz-feat')] });
   assert.deepEqual(feat.flagged.map((f) => f.id), ['zz-feat']);
   assert.equal(feat.flagged[0].followUp, false, 'it is worded as an epic, not a follow-up');
   assert.match(beadOf('zz-feat').notes, /is the epic finished\?/);
@@ -413,7 +485,7 @@ await check('a parent typed feature is asked about, and a childless one is not (
 
 await check('the follow-up parent gets the card in its own words, and it parses on a phone', async () => {
   reset();
-  await sweepFinishedEpics(bd, ws);
+  await sweepFinishedEfforts(bd, ws);
   const fup = beadOf('zz-fup');
   assert.ok(fup.labels.includes('human'), 'it is in the inbox');
   assert.match(fup.notes, /is the review follow-up finished\?/, 'it is not called an epic');
@@ -456,7 +528,7 @@ await check('and the card parses on a phone: two options, the close recommended'
 
 await check('it does not ask twice — a bead in the inbox is out of bd ready and out of the sweep', async () => {
   clearCalls();
-  const again = await sweepFinishedEpics(bd, ws);
+  const again = await sweepFinishedEfforts(bd, ws);
   assert.deepEqual(again.flagged, []);
   assert.equal(world().comments['zz-done'].length, 1, 'no second comment on the thread');
 });
@@ -467,13 +539,13 @@ await check('nor after a write that half-failed', async () => {
   halfway.addLabel = async () => {
     throw new Error('bd: database is locked');
   };
-  const first = await sweepFinishedEpics(halfway, ws);
+  const first = await sweepFinishedEfforts(halfway, ws);
   assert.deepEqual(first.flagged, []);
   assert.match(first.skipped.find((s) => s.id === 'zz-done').why, /could not put it in the inbox/);
   assert.match(beadOf('zz-done').notes, /Every child of zz-done is closed/, 'but the notes carry it');
   assert.equal(beadOf('zz-done').labels.includes('human'), false);
 
-  const second = await sweepFinishedEpics(bd, ws);
+  const second = await sweepFinishedEfforts(bd, ws);
   assert.deepEqual(second.flagged, []);
   assert.equal(world().comments['zz-done'].length, 1, 'one comment across both attempts');
 });
@@ -483,9 +555,9 @@ await check('a tracker that will not answer is a returned sentence, not a thrown
   broken.ready = async () => {
     throw new Error('bd: database is locked\nand more');
   };
-  const result = await sweepFinishedEpics(broken, ws);
+  const result = await sweepFinishedEfforts(broken, ws);
   assert.equal(result.ok, false);
-  assert.match(describeFinishedEpics(result), /finished-epic sweep skipped — could not read the ready queue/);
+  assert.match(describeFinishedEfforts(result), /finished-epic sweep skipped — could not read the ready queue/);
 });
 
 /* --------------------------------- the whole of it: one advocate tick across the close */
@@ -539,7 +611,7 @@ const advocateCfg = (workspace, extra = {}) => ({
 await check('without the sweep, the bug: a worker window opens on the finished epic', async () => {
   reset();
   const opened = [];
-  const advocates = createAdvocates(advocateCfg(ws, { flagFinishedEpics: false }), {
+  const advocates = createAdvocates(advocateCfg(ws, { flagFinishedEfforts: false }), {
     bd,
     bus: { emit() {} },
     open: async (_cfg, _ws, bead) => {
@@ -579,7 +651,7 @@ await check('with the sweep on (the default), the advocate asks instead of openi
   assert.ok(beadOf('zz-done').labels.includes('human'), 'the epic went to the inbox in the same tick');
   assert.ok(beadOf('zz-fup').labels.includes('human'), 'and so did the follow-up parent');
   const card = advocates.snapshot().find((a) => a.workspace === 'demo2');
-  assert.equal(card.finishedEpic.flagged, 3, 'and the sweep is on the advocate card, not only in the log');
+  assert.equal(card.finishedEffort.flagged, 3, 'and the sweep is on the advocate card, not only in the log');
 });
 
 /* ----------------------------------------------------- the real endpoint, one tap */
@@ -639,7 +711,7 @@ const post = (pathname, body) =>
 
 const asked = async () => {
   reset();
-  await sweepFinishedEpics(bd, ws);
+  await sweepFinishedEfforts(bd, ws);
 };
 
 await check('tapping "close it" closes the epic — the tap is the close', async () => {
@@ -742,7 +814,7 @@ const landingOf = (branch) => {
   return line ? line.split(/\s+/)[0] : '';
 };
 
-const whole = (rows = null) => sweepWholeEpics(bd, ws, REPO, { rows });
+const whole = (rows = null) => sweepWholeEfforts(bd, ws, REPO, { rows });
 
 await check('the second question flags the epic worked as one job, and only that one', async () => {
   reset();
@@ -756,7 +828,7 @@ await check('the second question flags the epic worked as one job, and only that
   assert.equal(result.flagged[0].branch, 'worktree-onejob-one');
   assert.equal(result.flagged[0].base, 'origin/main');
   assert.equal(result.flagged[0].commit, landingOf('worktree-onejob-one'), 'the merge that took it in, not the tip');
-  assert.match(describeWholeEpics(result), /zz-one \(worktree-onejob-one in origin\/main\)/);
+  assert.match(describeWholeEfforts(result), /zz-one \(worktree-onejob-one in origin\/main\)/);
 });
 
 await check('and every near miss is left alone, with a reason', async () => {
@@ -806,7 +878,7 @@ await check('and its card parses on a phone: two options, the close recommended'
 });
 
 await check('a branch name in a YAML scalar is quoted — the failure it prevents is silent', () => {
-  const block = wholeEpicAsk('zz-one', 'worktree-onejob-one', { commit: 'abc12345', subject: 'a `subject` with *markup*' }, 'origin/main');
+  const block = wholeEffortAsk('zz-one', 'worktree-onejob-one', { commit: 'abc12345', subject: 'a `subject` with *markup*' }, 'origin/main');
   assert.match(block, /^question: "/m, 'a plain scalar opening on a backtick is a parse error, not a string');
   assert.equal(block.includes('*markup*'), false, 'and the commit subject is stripped of what would reopen a fence');
   const q = toQuestion('demo', { id: 'zz-one', title: 't', notes: block });
@@ -819,7 +891,7 @@ await check('it does not ask twice, and the two questions never both land on one
   assert.deepEqual(again.flagged, []);
   assert.equal(world().comments['zz-one'].length, 1, 'no second comment on the thread');
   assert.equal(alreadyAsked(beadOf('zz-one')), true, 'and the P0 board reads it as asked, whichever question asked');
-  assert.equal(alreadyAsked({ notes: wholeEpicComment('worktree-x-one', 'main', {}) }), false, 'the comment is not a fingerprint');
+  assert.equal(alreadyAsked({ notes: wholeEffortComment('worktree-x-one', 'main', {}) }), false, 'the comment is not a fingerprint');
 });
 
 await check('nor after a whole-job write that half-failed', async () => {
@@ -828,7 +900,7 @@ await check('nor after a whole-job write that half-failed', async () => {
   halfway.addLabel = async () => {
     throw new Error('bd: database is locked');
   };
-  const first = await sweepWholeEpics(halfway, ws, REPO);
+  const first = await sweepWholeEfforts(halfway, ws, REPO);
   assert.deepEqual(first.flagged, []);
   assert.match(first.skipped.find((s) => s.id === 'zz-one').why, /could not put it in the inbox/);
   assert.match(beadOf('zz-one').notes, /was worked as one job/, 'but the notes carry it');
@@ -844,21 +916,21 @@ await check('a tracker that will not answer the label query is a sentence, not a
   broken.listLabel = async () => {
     throw new Error('bd: database is locked\nand more');
   };
-  const result = await sweepWholeEpics(broken, ws, REPO);
+  const result = await sweepWholeEfforts(broken, ws, REPO);
   assert.equal(result.ok, false);
-  assert.match(describeWholeEpics(result), /whole-job epic sweep skipped — could not read the whole-job epics/);
+  assert.match(describeWholeEfforts(result), /whole-job epic sweep skipped — could not read the whole-job epics/);
 });
 
 await check('a checkout that is not a repository is the same — a sentence, and git is never asked twice', async () => {
   reset();
-  const result = await sweepWholeEpics(bd, ws, path.join(tmp, 'no-such-checkout'));
+  const result = await sweepWholeEfforts(bd, ws, path.join(tmp, 'no-such-checkout'));
   assert.equal(result.ok, false);
   assert.match(result.reason, /neither origin\/main nor main is a ref/);
   assert.equal(beadOf('zz-one').labels.includes('human'), false);
 });
 
 await check('and a workspace where nothing was ever judged one job never opens the checkout at all', async () => {
-  const result = await sweepWholeEpics(bd, ws, path.join(tmp, 'no-such-checkout'), { rows: [] });
+  const result = await sweepWholeEfforts(bd, ws, path.join(tmp, 'no-such-checkout'), { rows: [] });
   assert.equal(result.ok, true, 'no candidates is a clean sweep, not an unreadable checkout');
   assert.equal(result.reason, '');
   assert.deepEqual(result.flagged, []);
@@ -890,8 +962,8 @@ await check('the advocate asks in its ordinary tick, over the checkout mapped to
   assert.equal(opened.includes('zz-one'), false, `and no session on it, got ${opened.join(', ')}`);
   assert.equal(beadOf('zz-mid').labels.includes('human'), false, 'the one still being worked is untouched');
   const card = advocates.snapshot().find((a) => a.workspace === 'demo3');
-  assert.equal(card.finishedEpic.flagged, 4, 'both questions count onto the one card — zz-done, zz-feat, zz-fup and zz-one');
-  assert.match(card.finishedEpic.summary, /finished whole-job epic/);
+  assert.equal(card.finishedEffort.flagged, 4, 'both questions count onto the one card — zz-done, zz-feat, zz-fup and zz-one');
+  assert.match(card.finishedEffort.summary, /finished whole-job epic/);
 });
 
 /* ------------------------------- and the tap, on the endpoint that actually answers */

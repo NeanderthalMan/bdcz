@@ -173,22 +173,13 @@
   const PROJECTS = 'add:projects';
 
   /*
-   * Settings has a button of its own, beside the space name (bc-qzng7.13). It was this
-   * list's first row from bc-qzng7.1 until then — "tap the space name" — and the answer to
-   * bc-qzng7.6 took it out: a list of places with one action at the top of it is a list
-   * you have to read past every time you change space, and the picker is for spaces.
-   * The ＋ row below stays, because adding a space *is* a change to the list of spaces.
-   *
-   * Where the gear goes depends on the page: the shell shows its own `config` pane, every
-   * other page loads `/settings`, which the daemon hops to that same pane.
+   * Settings is not reached from here. It was this list's first row from bc-qzng7.1 —
+   * "tap the space name" — until bc-qzng7.6 took it out (a list of places with one action
+   * at the top of it is a list you have to read past every time you change space), then a
+   * ⚙ of its own beside the picker (bc-qzng7.13), and since bc-sw7x5 it is a row in the
+   * menu under the bdcz mark (public/accountbar.js). The picker is for spaces; the ＋ row
+   * below stays, because adding a space *is* a change to the list of spaces.
    */
-
-  /** Open Settings — the shell's pane where there is one, the document everywhere else. */
-  function openSettings() {
-    const panes = window.beadcause?.panes;
-    if (panes?.has?.('config')) panes.go('config');
-    else location.href = '/settings';
-  }
 
   /* The name of the group for repos in no configured space. Not a space — there is no
      entry for it in `spaces` and nothing to set on it (`GET /api/space` 404s on it by
@@ -464,8 +455,7 @@
   el.innerHTML = `<div class="spacepick">
       <select id="space-pick" aria-label="Which group or bead-space to show — everything outside it is hidden"></select>
       <span class="spacepick-caret" aria-hidden="true">▾</span>
-    </div>
-    <button type="button" class="spacegear" id="space-settings" aria-label="Settings" title="Settings">⚙</button>`;
+    </div>`;
   /* Directly after the brand, not at the end of the bar. It used to be a row of its own so
      the order of the bar's children did not matter; on a shared row it does — /monitor
      keeps a live tally in `.sheet-actions`, and appending would put the picker beyond it,
@@ -476,10 +466,6 @@
   else bar.append(el);
 
   const sel = el.querySelector('#space-pick');
-
-  /* The gear beside the name (bc-qzng7.13). Inside `.spacebar`, so it is hidden and shown
-     with the picker and sits after it on every page that draws one. */
-  el.querySelector('#space-settings').addEventListener('click', openSettings);
 
   /** The rows as they were last written, so an unchanged paint touches no DOM. */
   let drawn = null;

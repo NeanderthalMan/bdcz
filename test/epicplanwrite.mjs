@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * `beadcause-epicplan` — the door an Effort Advocate can walk through without a `node`
- * grant. bin/beadcause-epicplan and bin/plan.js.
+ * `beadcause-effortplan` — the door an Effort Advocate can walk through without a `node`
+ * grant. bin/beadcause-effortplan and bin/plan.js.
  *
  *     npm test
  *     node test/epicplanwrite.mjs
  *
- * bc-jvt0.6. `bin/beadcause-epicplan` decides nothing of its own — it spawns
+ * bc-jvt0.6. `bin/beadcause-effortplan` decides nothing of its own — it spawns
  * `node bin/plan.js` with its own argv and stdin, unchanged, and exits with whatever that
  * exits with. So this suite is not a second copy of test/wholejob.mjs's cases; it is proof
  * that the wrapper actually *is* transparent: a valid decision reaches the tracker the same
@@ -30,7 +30,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const LIB = (f) => path.join(ROOT, 'lib', f);
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-epicplan-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-effortplan-'));
 process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
@@ -50,7 +50,7 @@ const check = (name, fn) => {
   }
 };
 
-console.log('\nbeadcause-epicplan — the wrapper an Effort Advocate can actually run\n');
+console.log('\nbeadcause-effortplan — the wrapper an Effort Advocate can actually run\n');
 
 const WHY =
   'The description names both files and the check, and the change is one edit to each — ' +
@@ -132,12 +132,12 @@ const resetWorld = () =>
     })
   );
 
-/** Run bin/beadcause-epicplan with YAML on stdin, exactly as the Effort Advocate would. Never throws. */
-function epicPlan(yaml, argv = ['-w', 'alpha', '-b', 'zz-1']) {
+/** Run bin/beadcause-effortplan with YAML on stdin, exactly as the Effort Advocate would. Never throws. */
+function epicPlan(yaml, argv = ['-w', 'alpha', '-b', 'zz-1'], bin = 'beadcause-effortplan') {
   resetWorld();
   fs.writeFileSync(BD_LOG, '');
   try {
-    const out = execFileSync(process.execPath, [path.join(ROOT, 'bin', 'beadcause-epicplan'), ...argv], {
+    const out = execFileSync(process.execPath, [path.join(ROOT, 'bin', bin), ...argv], {
       input: yaml,
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -165,6 +165,15 @@ check('A VALID WHOLE-JOB DECISION REACHES THE TRACKER THROUGH THE WRAPPER', () =
   assert.ok(!epic.labels.includes(PLANNED_LABEL));
   assert.ok(wholeFrom([{ text: epic.comments[0] }]), 'the comment does not parse back as a decision');
   assert.equal(epic.status, 'open', 'the handback did not happen through the wrapper');
+});
+
+check('THE NAME BEFORE bc-gjuje.6, beadcause-epicplan, STILL REACHES THE SAME DOOR', () => {
+  const r = epicPlan(`whole:\n  why: |\n    ${WHY}\n`, undefined, 'beadcause-epicplan');
+  assert.equal(r.code, 0, `exited ${r.code}: ${r.err}`);
+  assert.match(r.out, /decided zz-1 — one job/, `stdout was not forwarded: ${r.out}`);
+  assert.ok(r.world.issues['zz-1'].labels.includes(WHOLE_LABEL), 'the old name no longer writes the decision');
+  const refused = epicPlan('whole:\n  why: too short\n', undefined, 'beadcause-epicplan');
+  assert.equal(refused.code, 4, `the old name does not pass plan.js's exit code through: ${refused.code}`);
 });
 
 check('A REFUSED DECISION WRITES NOTHING, THROUGH THE WRAPPER EITHER', () => {

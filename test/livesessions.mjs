@@ -72,7 +72,7 @@ const answer = (body, status = 200) => async (url, opts) => {
   return { ok: status === 200, status, json: async () => body };
 };
 
-await check('remote attach: asks that daemon where the session is now, then opens the grouped tmux view', async () => {
+await check('remote attach: asks that daemon where the session is now, then opens the -CC watch on its tab', async () => {
   const opened = [];
   const fetchImpl = answer({ host: 'studio', socket: null, rows: [{ sessionId: 'abcdef1234', session: 'bc-delmar', window: '@40' }] });
   const out = await rw.attachRemoteSession({
@@ -80,13 +80,14 @@ await check('remote attach: asks that daemon where the session is now, then open
     url: 'https://studio.example:4318',
     sessionId: 'abcdef1234',
     fetchImpl,
+    attached: async () => false,
     open: async (c) => (opened.push(c), true),
   });
   ok(out.ok && out.status === 200, JSON.stringify(out));
   ok(answer.last.url === 'https://studio.example:4318/api/live-sessions', answer.last.url);
   ok(answer.last.opts.headers['x-beadcause-token'] === 'remote-token', 'the remote token, not the local one');
   ok(opened.length === 1 && opened[0].startsWith("ssh -t 'studio' "), opened[0]);
-  ok(opened[0].includes('bc-delmar') && opened[0].includes('view-abcdef12') && opened[0].includes('@40'), opened[0]);
+  ok(opened[0].includes('-CC new-session') && opened[0].includes('watch-bc-delmar:@40'), opened[0]);
 });
 
 await check('remote attach refuses a url with no ssh, a gone session, a session outside tmux', async () => {

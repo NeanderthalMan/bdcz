@@ -3,6 +3,7 @@
  * `b7e-counterproof` — prove a new check is red without the fix, and put the tree back.
  *
  *     b7e-counterproof <path>... -- <suite>...    revert <path>s to --at, run each <suite>
+ *     b7e-counterproof <path>:<a>-<b> -- <suite>   revert only the changed blocks touching lines a-b
  *     b7e-counterproof --at <ref>                  what to revert to (default: merge-base with main)
  *     b7e-counterproof --dir <root>                "this tree" is <root>, not this repo's own root
  *     b7e-counterproof --timeout <s>               per-run seconds, overriding lib/gate.js's own default
@@ -51,7 +52,7 @@
  */
 import '../lib/skillcall.js';
 import path from 'node:path';
-import { REPO_ROOT, toRepoRel, counterprove, exitCodeFor, reportLines } from '../lib/counterproof.js';
+import { REPO_ROOT, toRepoRel, parseTarget, counterprove, exitCodeFor, reportLines } from '../lib/counterproof.js';
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -71,6 +72,7 @@ if (has('--help') || has('-h')) {
   console.log(
     [
       'b7e-counterproof <path>... -- <suite>...   revert <path>s to --at, run each <suite>',
+      'b7e-counterproof <path>:<a>-<b> -- <suite>  revert only the changed blocks touching lines a-b of <path>',
       'b7e-counterproof --at <ref>                what to revert to (default: merge-base with main)',
       'b7e-counterproof --dir <root>               "this tree" is <root>, not this repo\'s own root',
       'b7e-counterproof --timeout <s>              per-run seconds, overriding lib/gate.js\'s own default',
@@ -130,7 +132,11 @@ if (!rawSuites.length) {
   process.exit(2);
 }
 
-const paths = rawPaths.map((p) => toRepoRel(ROOT, CWD_BASE, p));
+// `<path>:<a>-<b>` keeps its range; only the path part is made repo-relative.
+const paths = rawPaths.map((p) => {
+  const t = parseTarget(p);
+  return { path: toRepoRel(ROOT, CWD_BASE, t.path), range: t.range };
+});
 
 const result = await counterprove(ROOT, {
   at: AT,

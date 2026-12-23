@@ -44,6 +44,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (f) => path.join(HERE, '..', 'lib', f);
@@ -253,7 +254,7 @@ check(
 // invisible is the *wiring*: a door that never calls it at all.
 console.log('\nand the doors that need a harness to press');
 
-const server = fs.readFileSync(LIB('server.js'), 'utf8');
+const server = daemonSource();
 const deliver = fs.readFileSync(path.join(HERE, '..', 'bin', 'deliver.js'), 'utf8');
 // Every door is asserted where it can be pressed: test/mergeclose.mjs answers a delivery
 // card, test/landed.mjs sweeps a merge made on github.com, and `scripts/land-check.mjs`

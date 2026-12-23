@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+/**
+ * `b7e-missed` — why does a shipped command keep being done by hand?
+ *
+ *     b7e-missed <command>               grant, mentions, ledger misses
+ *     b7e-missed <command> --sessions    also what each cited session ran instead
+ *     b7e-missed <command> --dir <root>  another checkout — this is how it is tested
+ *     b7e-missed <command> --json        the report as one object
+ *
+ * Six "keeps being done by hand" beads (bc-xl7n.466/.467/.468, bc-tnd4y.52, bc-khoe.72/.73)
+ * each ran this diagnosis with their own grep, `sed -n` and `node -e` over the audit ledger.
+ * This answers it from the bin header, the skills, lib/session.js, docs/ and
+ * refs/beadcause/audits, dating each mention with `git log -S`. See lib/missed.js.
+ *
+ * Exit codes: `0` report printed; `2` bad usage.
+ *
+ * Read-only: it reads files, `git log` and `git cat-file` over refs, and writes nothing.
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import path from 'node:path';
+import { REPO_ROOT } from '../lib/stillred.js';
+import { missedReport, formatReport, COMMAND_RE } from '../lib/missed.js';
+
+const argv = process.argv.slice(2);
+const has = (f) => argv.includes(f);
+const value = (f) => {
+  const at = argv.indexOf(f);
+  return at === -1 ? undefined : argv[at + 1];
+};
+
+if (has('--help') || has('-h')) {
+  console.log('usage: b7e-missed <b7e-command> [--sessions] [--dir <checkout>] [--json]');
+  process.exit(0);
+}
+const flagValues = new Set([value('--dir')].filter(Boolean));
+const command = argv.find((a) => !a.startsWith('-') && !flagValues.has(a));
+if (!command || !COMMAND_RE.test(command)) {
+  console.error('b7e-missed: name one command, e.g. b7e-missed b7e-stillred');
+  process.exit(2);
+}
+const dir = path.resolve(value('--dir') || REPO_ROOT);
+const report = await missedReport({ dir, command, sessions: has('--sessions') });
+console.log(has('--json') ? JSON.stringify(report, null, 2) : formatReport(report));

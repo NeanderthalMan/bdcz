@@ -44,6 +44,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { advocateSource } from './helpers/advocatesource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -352,8 +353,10 @@ check('nothing is said when the site is missing either', conf.confluenceBrief({ 
   const brief = conf.confluenceBrief(cfgWith(['ENG']), 'Adam');
   check('the brief names the spaces that are open', brief.includes('ENG') && brief.includes('beadcause-confluence'), brief.slice(0, 120));
   check('and says whose account it reads as', brief.includes('reads as Adam'));
+  // advocate.js builds the brief and lib/advocateprompt.js quotes it (bc-xhswd), so the
+  // advocate side is read across its split files.
   for (const file of ['dispatch.js', 'advocate.js']) {
-    const src = fs.readFileSync(LIB(file), 'utf8');
+    const src = file === 'advocate.js' ? advocateSource() : fs.readFileSync(LIB(file), 'utf8');
     check(`${file} quotes the brief into its prompt`, src.includes('confluenceBrief(cfg') && src.includes('${wiki'));
   }
 }

@@ -38,7 +38,7 @@ import { clientWorkspaces, findWorkspace, remoteWorkspaces } from '../../lib/rem
 import { UNENDORSED } from '../../lib/endorse.js';
 import { FILED_LABEL } from '../../lib/filing.js';
 import { ownOwnerLabels, ownersOf } from '../../lib/ownership.js';
-import { EFFORT_LABEL } from '../../lib/efforts.js';
+import { EFFORT_LABEL } from '../../lib/effort.js';
 
 const TYPES = ['task', 'bug', 'feature', 'epic', 'chore'];
 const USAGE = `usage: file.mjs --title <title> [--type ${TYPES.join('|')}] [--priority 0-4]

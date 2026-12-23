@@ -108,7 +108,7 @@ async function tick({ ready = READY, comments = {}, workers = [], overrides = {}
       reconcileLanded: false,
       askSuperseded: false,
       flagInMain: false,
-      flagFinishedEpics: false,
+      flagFinishedEfforts: false,
       ...overrides,
     },
   };

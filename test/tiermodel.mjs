@@ -434,6 +434,24 @@ await check('a workspace absent from cfg.workspaces is refused before a temp fil
   assert.deepEqual(fs.readdirSync(SPOOL), [], 'refused before the three temp files were written');
 });
 
+await check('a remoteWorkspaces workspace this Mac serves host-bound beads for opens (bc-5kcap.1)', async () => {
+  // bc-ue0c3's host-only advocate hands this door beads from `remoteWorkspaces`; the guard
+  // above refused every one of them, so no Mac ever opened a `host:` bead from studio.
+  const remote = { demo: { url: 'https://studio.example:4318', dir: CHECKOUT } };
+  const row = { id: 'zz-work', title: 'ordinary work', status: 'open', labels: ['host:mac'] };
+  const cfgRemote = { ...cfg, workspaces: [{ name: 'somewhere-else', dir: CHECKOUT }], remoteWorkspaces: remote };
+  const opened = await openWorkSession(cfgRemote, ws, row, { bd: trackerSaying(row) });
+  assert.ok(opened, 'a host-bound remote workspace must be able to open a session');
+  commandOf();
+  const optedOut = { ...cfgRemote, remoteWorkspaces: { demo: { ...remote.demo, hostBound: false } } };
+  await assert.rejects(
+    () => openWorkSession(optedOut, ws, row, { bd: trackerSaying(row) }),
+    (err) => err.status === 409 && err.unknownWorkspace === true,
+    'hostBound: false takes nothing from it, so it stays refused'
+  );
+  assert.deepEqual(fs.readdirSync(SPOOL), [], 'refused before a temp file');
+});
+
 await check('and a workspace that is in cfg.workspaces still opens, unchanged', async () => {
   const cfgWithSelf = { ...cfg, workspaces: [{ name: 'demo', dir: CHECKOUT }] };
   const row = { id: 'zz-work', title: 'ordinary work', status: 'open', labels: [] };

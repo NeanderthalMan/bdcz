@@ -1,0 +1,75 @@
+# A shell command line built from a template literal, where an interpolated value is not
+# wrapped in `shq` — bc-8d44l.
+#
+# Almost every child process here is spawned with an argv array, and an argv cannot be
+# re-parsed. The ones that cannot be — a login shell that has to source ~/.zshenv, a
+# `P="$(cat …)"` prompt hand-off, `stty … < tty` — are a string a shell reads, and a
+# value spliced into that string unquoted is read as shell. `shq` (lib/session.js and its
+# copies) is the quoting; a hand-written `'${x}'` is not, because a quote inside `x`
+# closes it.
+#
+# Taint, not a plain pattern: the command is usually built a few lines above the spawn,
+# so the template literal and the sink are different statements.
+rules:
+  - id: shell-unquoted-interpolation
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      A value is interpolated into a command line a shell will parse, without `shq`.
+      Wrap it in shq(...), pass it as an argv element instead, or — if it can only ever
+      be a number or a constant — add it to semgrep/allowlist.json with the reason.
+    metadata:
+      bead: bc-8d44l
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern: "`...${$X}...`"
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: shq(...)
+                - pattern-not: $XS.map(shq).join(...)
+                - pattern-not: $XS.map(shq)
+                # The house's own argv builders, which quote every value they emit:
+                # claudeArgs runs each through shq (effort is checked against a fixed
+                # list) and promptArgs is the constant ['--', '"$P"'] (lib/foundation.js).
+                - pattern-not: claudeArgs(...).join(...)
+                - pattern-not: promptArgs(...).join(...)
+                # A conditional or a nested template is judged by its own parts: an
+                # interpolation inside the nested template is a source of its own.
+                - pattern-not: "$C ? `...` : $D"
+                - pattern-not: "$C ? $D : `...`"
+                - pattern-not: "`...`"
+                - pattern-not: '"..."'
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: shq(...)
+          - pattern: claudeArgs(...)
+          - pattern: promptArgs(...)
+    pattern-sinks:
+      # exec and execSync always hand their string to /bin/sh, and anything spawned with
+      # `shell: true` has its arguments joined into a script.
+      - patterns:
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+              - pattern: "$F($CMD, ..., {..., shell: true, ...})"
+          - focus-metavariable: $CMD
+      # The same through the module object. Named, because `RE.exec(text)` is a regex.
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.exec($CMD, ...)
+              - pattern: $CP.execSync($CMD, ...)
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(cp|childProcess|child_process)$
+          - focus-metavariable: $CMD
+      # spawn/execFile of a shell with -c or -lc: the argument after it is a script.
+      - patterns:
+          - pattern: "$F($SH, [..., \"=~/^-l?c$/\", $CMD, ...], ...)"
+          - metavariable-regex:
+              metavariable: $SH
+              # A shell named literally, or held in a variable called shell/sh/bash/zsh.
+              # `python3 -c <script>` is code too, but not shell, and not this rule.
+              regex: (^['"](/usr)?(/bin/)?(ba|z|da)?sh['"]$)|(^(shell|sh|bash|zsh)$)
+          - focus-metavariable: $CMD

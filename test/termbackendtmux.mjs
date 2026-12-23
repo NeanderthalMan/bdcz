@@ -84,6 +84,17 @@ const killServer = () => {
   } catch {
     /* already gone */
   }
+  // kill-server returns before the server process has exited; under load a later "no server"
+  // check can still reach it (bc-xl7n.384). Wait until the socket answers with nothing.
+  const until = Date.now() + 5000;
+  while (Date.now() < until) {
+    try {
+      raw('list-sessions');
+    } catch {
+      return; // no server (or no sessions): gone
+    }
+    execFileSync('sleep', ['0.05']);
+  }
 };
 
 const waitFor = async (fn, ms = 5000) => {
@@ -137,6 +148,7 @@ await check('tmux saying "not there" is absence; anything else is not', () => {
   assert.ok(isAbsence("can't find pane: %99"));
   assert.ok(isAbsence('no server running on /tmp/tmux-501/bct1'));
   assert.ok(isAbsence('error connecting to /tmp/tmux-501/bct1 (No such file or directory)'));
+  assert.ok(isAbsence('server exited unexpectedly')); // a server mid-shutdown is absence too (bc-xl7n.384)
   assert.ok(!isAbsence('spawn tmux ENOENT'));
   assert.ok(!isAbsence('Command failed: tmux … timed out'));
 });

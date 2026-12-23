@@ -29,7 +29,8 @@ import '../lib/skillcall.js';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { resolveSessionDir } from '../lib/session.js';
-import { windowsFor, isEmpty, describeWindows } from '../lib/onbead.js';
+import { windowsFor, isEmpty, describeWindows, othersLive } from '../lib/onbead.js';
+import { claudeAncestor, psRow } from '../lib/handsession.js';
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -43,7 +44,7 @@ const value = (...names) => {
   return undefined;
 };
 
-const USAGE = `usage: b7e-onbead -w <workspace> -b <bead> [--json]
+const USAGE = `usage: b7e-onbead -w <workspace> -b <bead> [--others] [--json]
 
 Who else is live on this bead right now: one row per live window naming it, plus every
 dead tree its branch left behind. Per row — pid and age, its own chosen name (and
@@ -53,7 +54,11 @@ committed and pushed, empty, or gone.
 
   -w, --workspace <name>   which tracker (required; one of the configured workspaces)
   -b, --bead <id>          the bead to check (required)
-  --json                   the machine-readable form instead of the printed report`;
+  --others                 also list every other live window by pid and cwd — a session
+                           opened by hand that names neither the bead nor its branch
+  --json                   the machine-readable form instead of the printed report
+
+The calling window's own row is marked (you).`;
 
 if (has('--help') || has('-h')) {
   console.log(USAGE);
@@ -63,6 +68,7 @@ if (has('--help') || has('-h')) {
 const wsName = value('-w', '--workspace');
 const beadId = value('-b', '--bead');
 const JSON_MODE = has('--json');
+const OTHERS = has('--others');
 
 function fail(msg, code = 2) {
   console.error(`b7e-onbead: ${msg}`);
@@ -96,17 +102,23 @@ try {
 }
 
 const rows = await windowsFor(dir, beadId, { cfg, workspace: ws.name });
+const others = OTHERS ? othersLive(rows, { cfg }) : null;
+// The window running this command, so its own row reads `(you)` and a worker counting
+// "is anybody else on this" does not have to guess which line is itself (bc-tnd4y.34).
+const self = claudeAncestor(process.ppid, psRow)?.pid || null;
 
 if (JSON_MODE) {
-  console.log(JSON.stringify({ workspace: ws.name, bead: beadId, assignee: row.assignee || null, status: row.status || null, rows }, null, 2));
+  console.log(
+    JSON.stringify({ workspace: ws.name, bead: beadId, assignee: row.assignee || null, status: row.status || null, self, rows, ...(others ? { others } : {}) }, null, 2)
+  );
   process.exit(0);
 }
 
-if (isEmpty(rows)) process.exit(0);
+if (isEmpty(rows) && !others) process.exit(0);
 
 console.log(
   `b7e-onbead ${beadId} · ${ws.name}${row.assignee ? ` — assignee ${row.assignee}` : ''}${row.status ? ` (${row.status})` : ''}\n`
 );
-for (const line of describeWindows(beadId, rows)) console.log(line);
+for (const line of describeWindows(beadId, rows, { self, others })) console.log(line);
 
 process.exit(0);

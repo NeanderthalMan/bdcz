@@ -69,6 +69,10 @@ const {
   homeKey,
   homeWindowOf,
   recordHome,
+  windowGroup,
+  windowAccount,
+  accountGroupKey,
+  GROUP_BY,
   parseOpened,
   inTurn,
   restoreApp,
@@ -246,6 +250,31 @@ check(() => {
   assert.equal(homeKey(null), NO_WORKSPACE, 'a resumed conversation with no workspace still shares a window');
   assert.equal(homeKey('  '), NO_WORKSPACE);
 }, 'a window is keyed by workspace, and a session with none shares one');
+
+check(() => {
+  const accounts = [
+    { email: 'me@home.example', label: 'Personal', workspaces: ['beadcause', 'personal'] },
+    { email: 'me@work.example', label: 'Work', workspaces: ['architecture'] },
+    { email: 'all@x.example', label: 'Everything' },
+  ];
+  const byAccount = { sessionWindows: { groupBy: 'account' }, accounts };
+  assert.equal(windowGroup({ accounts }, 'beadcause'), 'beadcause', 'groupBy defaults to one window per workspace');
+  assert.equal(windowGroup(byAccount, 'beadcause'), 'Personal (account)');
+  assert.equal(windowGroup(byAccount, 'personal'), 'Personal (account)');
+  assert.equal(windowGroup(byAccount, 'architecture'), 'Work (account)');
+  assert.equal(windowGroup(byAccount, 'loremia'), 'loremia', 'a catch-all account claims no window');
+  assert.equal(windowGroup(byAccount, null), 'Personal (account)', 'no workspace shares the beadcause workspace’s window, so its account’s');
+  assert.equal(windowGroup({ accounts }, null), NO_WORKSPACE);
+  assert.equal(windowGroup({ ...byAccount, accounts: accounts.slice(1) }, null), NO_WORKSPACE);
+  assert.notEqual(
+    windowGroup(byAccount, 'personal').toLowerCase(),
+    windowGroup({}, 'personal').toLowerCase(),
+    'an account key must never equal a workspace name, even without case'
+  );
+  assert.equal(windowAccount(byAccount, 'architecture').label, 'Work');
+  assert.deepEqual([...GROUP_BY], ['workspace', 'account']);
+  assert.equal(accountGroupKey({ email: 'a@b.c', label: '' }), 'a@b.c (account)');
+}, 'under groupBy: account, every workspace an account names shares that account’s window (bc-ot55d)');
 
 check(() => {
   const rec = { beadcause: 10782, loremia: 10797 };

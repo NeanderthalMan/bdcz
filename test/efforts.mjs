@@ -53,6 +53,10 @@ const rows = [
   child('x-2.1', 'x-2'),
   { id: 'x-3', title: 'Nobody', status: 'open', issue_type: 'epic', created_at: daysAgo(1) },
   { id: 'x-4', title: 'A lone task', status: 'open', issue_type: 'task', priority: 0, labels: ['owner:me@home.dev'] },
+  { id: 'x-6', title: 'A lone P2 task', status: 'open', issue_type: 'task', priority: 2, labels: ['owner:me@home.dev'] },
+  { id: 'x-7', title: 'A crash', status: 'open', issue_type: 'task', priority: 0, labels: ['app-error'] },
+  { id: 'x-8', title: 'A shelf', status: 'open', issue_type: 'epic', priority: 0, labels: ['container'] },
+  child('x-8.1', 'x-8'),
   { id: 'x-5', title: 'Done', status: 'closed', issue_type: 'epic', labels: ['owner:me@work.dev'], closed_at: daysAgo(3) },
   child('x-5.1', 'x-5', { status: 'closed', closed_at: daysAgo(4) }),
 ];
@@ -63,8 +67,12 @@ const byId = (id) => efforts.find((e) => e.id === id);
 
 console.log('what an effort is');
 
-check('an epic or a root with children is an effort; a lone task is not', () => {
-  assert.deepEqual(efforts.map((e) => e.id).sort(), ['x-1', 'x-2', 'x-3', 'x-5']);
+check('an epic, a root with children or a P0 is an effort; a lone task, a crash or a shelf is not', () => {
+  // bc-gjuje.1 changed this expectation, on purpose: x-4 is a lone P0 task, and the one
+  // rule (lib/effort.js) counts a P0 — it already had an Effort Advocate and had no card.
+  // The crash reports this page used to keep off by refusing every lone task are kept off
+  // by their `app-error` label now (x-7), and a container shelf is never an effort (x-8).
+  assert.deepEqual(efforts.map((e) => e.id).sort(), ['x-1', 'x-2', 'x-3', 'x-4', 'x-5']);
 });
 
 check('a lone task labelled effort is an effort card — how /bdcz files a root', () => {
@@ -81,6 +89,23 @@ check('a lone task labelled effort is an effort card — how /bdcz files a root'
     ].map((r) => JSON.stringify(r)).join('\n')
   );
   assert.deepEqual(effortsFrom(child, { workspace: 'ws', cfg, now: NOW }).map((e) => e.id), ['y-2'], 'a child is never its own card');
+});
+
+check('the closed record leaves out a closed lone P0, and keeps every other finished effort (bc-gjuje.8)', () => {
+  // Adam answered bc-gjuje.8 "drop": a closed top-level P0 with no children, no epic type
+  // and no effort label is not a row on the closed toggle. An open one is still a card.
+  const rec = chronicleFrom(
+    [
+    { id: 'r-1', title: 'A closed lone P0', status: 'closed', issue_type: 'task', priority: 0, closed_at: '2026-12-01T00:00:00Z' },
+    { id: 'r-2', title: 'An open lone P0', status: 'open', issue_type: 'task', priority: 0 },
+    { id: 'r-3', title: 'A closed epic', status: 'closed', issue_type: 'epic', priority: 2, closed_at: '2026-12-01T00:00:00Z' },
+    { id: 'r-4', title: 'A closed P0 with a child', status: 'closed', issue_type: 'task', priority: 0, closed_at: '2026-12-01T00:00:00Z' },
+    { id: 'r-4.1', title: 'Its child', status: 'closed', issue_type: 'task', priority: 2, closed_at: '2026-12-01T00:00:00Z', dependencies: [{ issue_id: 'r-4.1', depends_on_id: 'r-4', type: 'parent-child' }] },
+    { id: 'r-5', title: 'A closed /bdcz root', status: 'closed', issue_type: 'task', priority: 0, labels: ['effort'], closed_at: '2026-12-01T00:00:00Z' },
+  ].map((r) => JSON.stringify(r)).join('\n')
+  );
+  const ids = effortsFrom(rec, { workspace: 'ws', cfg, now: NOW }).map((e) => e.id).sort();
+  assert.deepEqual(ids, ['r-2', 'r-3', 'r-4', 'r-5']);
 });
 
 check('a childless epic is still an effort — just filed, nothing under it yet', () => {
@@ -179,7 +204,7 @@ const people = peopleFrom(efforts, {
 
 check('you first, folded across both handles; unowned last', () => {
   assert.equal(people[0].handle, 'me');
-  assert.equal(people[0].open, 1);
+  assert.equal(people[0].open, 2, 'x-1 and x-4 — a P0 is an effort since bc-gjuje.1');
   assert.equal(people[0].closed, 1);
   assert.equal(people[0].committer, true);
   assert.equal(people.at(-1).handle, UNOWNED);

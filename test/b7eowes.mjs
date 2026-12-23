@@ -96,16 +96,16 @@ console.log('\na defaulted config key with no Config row\n');
     '',
     '| key | meaning |',
     '| --- | --- |',
-    '| `advocates.flagFinishedEpics` | a row that does not count — outside the Config table |',
+    '| `advocates.flagFinishedEfforts` | a row that does not count — outside the Config table |',
   ].join('\n');
   const documented = owes.configTableRows(readmeSrc);
   check('configTableRows reads only the contiguous table under the heading', () =>
     assert.deepEqual([...documented], ['port'])
   );
 
-  const served = ['port', 'advocates.flagFinishedEpics'];
+  const served = ['port', 'advocates.flagFinishedEfforts'];
   const { missing, phantom } = owes.configGaps(served, documented);
-  check('the served-and-undocumented key is named', () => assert.deepEqual(missing, ['advocates.flagFinishedEpics']));
+  check('the served-and-undocumented key is named', () => assert.deepEqual(missing, ['advocates.flagFinishedEfforts']));
   check('a shape row covers everything under it', () => {
     const nested = owes.configGaps(['sessionWindows.card.width'], new Set(['sessionWindows.card']));
     assert.deepEqual(nested.missing, []);
@@ -175,9 +175,14 @@ await cleanupTmp(tmp);
 console.log('\nend to end, against this repo\n');
 
 {
-  const r = spawnSync(process.execPath, [BIN], { cwd: ROOT, encoding: 'utf8', timeout: 60000 });
+  // The child takes seconds alone, but under CI load (~700 suites at once) the same shape
+  // of spawn in test/b7eenroll.mjs was seen at 62s and a 60s timeout killed it. The
+  // timeout is only a hang guard: generous, but a minute under lib/gate.js
+  // DEFAULT_TIMEOUT_MS (300s, the suite's budget), so a hung child is killed here and
+  // its signal prints, rather than the gate killing the whole suite first.
+  const r = spawnSync(process.execPath, [BIN], { cwd: ROOT, encoding: 'utf8', timeout: 240000 });
   check('exits 0 (nothing owed) or 1 (something is) — never a crash', () =>
-    assert.ok(r.status === 0 || r.status === 1, `status ${r.status}\n${r.stderr}`)
+    assert.ok(r.status === 0 || r.status === 1, `status ${r.status} signal ${r.signal}\n${r.stderr}`)
   );
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('README.md') || l.startsWith('lib/evidence.js') || l.startsWith('test/pagepaths.mjs'));
   check('every finding names one of the four suites this file checks', () =>

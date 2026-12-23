@@ -1,0 +1,48 @@
+# Routes that answer before the credential check — bc-8d44l.
+#
+# lib/server.js has one request `handler`, and its `/api/` routes are `if (p === …)`
+# blocks in it. The gate is a single statement part-way down — `if (!hasToken(req, url)
+# && !sessionOf(req)) { … 401 … }` — and a route is authenticated only by *being below
+# it*. Nothing else says so: an `/api/` route written above that line, or moved above it
+# while tidying, answers anybody on the tailnet with no token at all, and every suite
+# that calls it with a token still passes.
+#
+# The WebSocket terminal is the other door. lib/termsocket.js checks the token from the
+# subprotocol and denies before `handleUpgrade`; a handleUpgrade with no such check above
+# it hands a shell to whoever asked.
+rules:
+  - id: api-route-before-auth-gate
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      This /api/ route is tested before the `hasToken` / `sessionOf` gate in the request
+      handler, so it answers without a credential. Move it below the gate, or — if it
+      must be public — add it to semgrep/allowlist.json with the reason.
+    metadata:
+      bead: bc-8d44l
+    patterns:
+      - pattern-inside: |
+          const handler = async ($REQ, $RES) => { ... }
+      - pattern-either:
+          - pattern: if (<... $P === "=~/^\/api\//" ...>) $BODY
+          - pattern: if (<... $P.startsWith("=~/^\/api\/./") ...>) $BODY
+      - pattern-not-inside: |
+          if (<... hasToken(...) ...>) $GATE
+          ...
+  - id: websocket-upgrade-without-token
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      handleUpgrade is called without a token comparison that denies first. Compare the
+      offered token with timingSafeEqual (see lib/termsocket.js onUpgrade) and return a
+      401 before upgrading.
+    metadata:
+      bead: bc-8d44l
+    patterns:
+      - pattern: $WSS.handleUpgrade(...)
+      - pattern-not-inside: |
+          if (<... timingSafeEqual(...) ...>) { ... return $DENY; }
+          ...
+      - pattern-not-inside: |
+          if (<... hasToken(...) ...>) { ... return $DENY; }
+          ...

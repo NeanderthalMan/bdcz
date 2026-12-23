@@ -182,7 +182,12 @@ check('a healthy model chip is metadata, and waits for the open card', () => {
 console.log('\nopen: nothing was lost\n');
 
 check('open, the full pill row is back with the labels, the owner and the postmark', () => {
-  const h = head(draw(question({ approval: { label: 'in-review' } }), { open: true }));
+  // Open, the pill row is drawn in the top bar beside Back (cardTopHtml's `meta`),
+  // so this reads the card from its top bar down to the brief.
+  real.cardTopHtml = (q, meta) => `<div class="card-top">${meta}</div>`;
+  const html = draw(question({ approval: { label: 'in-review' } }), { open: true });
+  delete real.cardTopHtml;
+  const h = html.slice(html.indexOf('<div class="card-top">'), html.indexOf('<div class="brief"'));
   assert.match(h, /<div class="meta">/, 'the open card lost its pill row');
   for (const m of ['MODEL', 'RULING', 'OWNER', 'QUIET']) assert.match(h, new RegExp(m), `${m} is gone from the open card`);
   assert.doesNotMatch(h, /class="meta-line"/, 'the open card says it twice');

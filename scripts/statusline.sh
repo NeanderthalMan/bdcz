@@ -15,14 +15,18 @@
 #   sid=$(printf '%s' "$input" | jq -r .session_id)
 #   printf '%s  |  %s' "$(bash …/statusline.sh --bead --session "$sid")" "$(bash …/statusline.sh --segment)"
 #
-# Renders, e.g.:   🔖 cl-4f2 · 🎫 JIRA-6721  |  ● ⏳5 (1 stuck) · #312 Gate tests 14m · ✋7 · ⚙16
+# Renders, e.g.:   🔖 cl-4f2 · 🔀 #658 · 🎫 JIRA-6721  |  ● ⏳5 (1 stuck) · #312 Gate tests 14m · ✋7 · ⚙16
 #
-# The bead part — what this session is working on:
+# The bead part — the ID block, what this session is working on (bc-d7xwx). Always
+# first, always 🔖 · 🔀 · 🎫 in that order, each left out only when it does not exist,
+# so flipping between consoles the eye finds them in the same place every time:
 #   🔖  the session's bead: the one the daemon's session row names, else the first id in
-#       the session's name that carries one of your workspaces' prefixes (so a session
-#       named "human.bc-x1y.…" or "Docs - sp-9k2 …" resolves). Absent when neither has one.
-#   🎫  the bead's JIRA key, from its external_ref (`jira-JIRA-1` or a browse URL), when
-#       it has one.
+#       the session's name or the folder's branch that carries one of your workspaces'
+#       prefixes (so "human.bc-x1y.…", "Docs - sp-9k2 …" or a bc-x1y-… branch resolves).
+#   🔀  the pull request whose head is the folder's branch (its upstream's name, when it
+#       has one), from `gh`; ✓ merged, ✗ closed. Never for main or master.
+#   🎫  the bead's JIRA key, from its external_ref (`jira-JIRA-1` or a browse URL), else
+#       the first KEY-123 in the branch or the session name.
 #
 # The daemon part — what the whole machine is doing:
 #   ●   green = up and healthy; amber = up but serving a stale or poisoned build, or a
@@ -57,7 +61,9 @@
 #   /api/questions           .summary.sessions → ⚙
 #   /api/queues              merge entries and base readings (slow)
 #   /api/sessions            session → bead
-# and one from bd: `bd show <id>` for the bead's external_ref, which is what 🎫 reads.
+# one from bd: `bd show <id>` for the bead's external_ref, which is what 🎫 reads; and
+# one from gh: `gh pr list --head <branch> --state all`, which is what 🔀 reads (cached
+# per checkout and branch, BEADCAUSE_PR_FRESH seconds, 300; BEADCAUSE_STATUS_GH names gh).
 # A failed read keeps the last good reading rather than blanking it.
 #
 # Off switch: BEADCAUSE_STATUSLINE=0 prints nothing. Needs bash, jq and curl.
@@ -67,9 +73,13 @@
 
 CFG_DIR="${BEADCAUSE_CONFIG_DIR:-$HOME/.config/beadcause}"
 CFG="$CFG_DIR/config.json"
+# Tokens are not in config.json (bc-edydr, lib/apitoken.js): this daemon's is in
+# api-token.key beside it, a remote daemon's in the file its entry's `tokenFile` names
+# (relative to this directory). An inline one from an older config is still honoured.
+key_file() { case "$1" in "") ;; /*) cat "$1" 2>/dev/null ;; *) cat "$CFG_DIR/$1" 2>/dev/null ;; esac | head -n 1 | tr -d '[:space:]'; }
 SELF="${BASH_SOURCE[0]}"
 
-MODE=paint; SID=""; BEADARG=""; CWDARG=""
+MODE=paint; SID=""; BEADARG=""; CWDARG=""; PRHEAD=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --segment)      MODE=segment ;;
@@ -78,6 +88,7 @@ while [ $# -gt 0 ]; do
     --refresh)      MODE=refresh ;;
     --refresh-bead) MODE=refresh-bead; BEADARG="${2:-}"; shift ;;
     --refresh-remote) MODE=refresh-remote; BEADARG="${2:-}"; shift ;;
+    --refresh-pr)   MODE=refresh-pr; BEADARG="${2:-}"; PRHEAD="${3:-}"; shift; shift ;;
     --cwd)          CWDARG="${2:-}"; shift ;;
   esac
   shift
@@ -86,29 +97,78 @@ done
 INPUT=""
 [ "$MODE" = paint ] && [ ! -t 0 ] && INPUT=$(cat)
 
+# The latest raw input, kept so "what does this Claude Code version send?" is one
+# `jq keys` away rather than a guess — what the Mac's hand-made statusline-cost.sh did
+# before handing off here (bc-tnd4y.4). One file for every config dir, in
+# ~/.claude/logs/, and only when that directory already exists;
+# BEADCAUSE_STATUSLINE_INPUT_LOG names another file, or 0 turns it off.
+if [ -n "$INPUT" ] && [ "${BEADCAUSE_STATUSLINE_INPUT_LOG:-}" != 0 ]; then
+  _inlog="${BEADCAUSE_STATUSLINE_INPUT_LOG:-$HOME/.claude/logs/statusline-input.json}"
+  [ -d "${_inlog%/*}" ] && printf '%s' "$INPUT" > "$_inlog" 2>/dev/null
+fi
+
+# The Mac's hand-made status line spelled three of the knobs differently; a setting
+# made for it keeps working here.
+[ -n "${CLAUDE_BC_STATUS:-}" ] && [ -z "${BEADCAUSE_STATUSLINE:-}" ] && BEADCAUSE_STATUSLINE="$CLAUDE_BC_STATUS"
+[ -n "${CLAUDE_BC_FRESH:-}" ] && [ -z "${BEADCAUSE_STATUS_FRESH:-}" ] && BEADCAUSE_STATUS_FRESH="$CLAUDE_BC_FRESH"
+[ -n "${CLAUDE_BC_DEAD:-}" ] && [ -z "${BEADCAUSE_STATUS_DEAD:-}" ] && BEADCAUSE_STATUS_DEAD="$CLAUDE_BC_DEAD"
+
 # ------------------------------------------------------------------ session lines
 #
 # As the whole command, the session's own lines come with it (bc-5req8) — what the
 # laptop's ~/.claude/statusline-cost.sh drew, folded in here so every install draws the
 # same status line rather than the beadcause segment alone:
 #
-#   📌 name  |  🔖 bead · 🎫 ticket  |  📁 cwd  |  👤 account
+#   🔖 bead · 🔀 #PR · 🎫 ticket  |  📌 name  |  📁 cwd  |  👤 account
 #   ● segment  |  model  |  💰 +$turn · $session  |  🧩 ctx/limit (%)  |  ⏱ Xm Ys  [alert]
 #   💬 "last prompt"   or   💤 idle 4m 2s · last: "…"
 #
 # Knobs: BEADCAUSE_STATUSLINE_SESSION=0 goes back to the segment alone;
-# CLAUDE_CTX_LIMIT (else 1M when the model id says 1m, else 200k);
+# CLAUDE_CTX_LIMIT (else the context_window_size Claude Code reports, else 1M when
+# the model id says 1m, else 200k);
 # CLAUDE_SOON_PCT / CLAUDE_COMPACT_PCT / CLAUDE_FRESH_PCT (65 / 80 / 90);
 # CLAUDE_LASTQ_CHARS (104); CLAUDE_IDLE_STALE_SECS (45).
 #
 # Idle: a Stop hook that writes the epoch second into $TMPDIR/claude-idle-<session_id>,
-# and a UserPromptSubmit hook that removes it, turn line 3 into "💤 idle …". Without
-# them it shows the last prompt, which is the honest reading when it cannot know.
+# and a UserPromptSubmit hook that removes it, turn line 3 into "💤 idle …" — both are
+# scripts/statusline-idle.sh, wired by install (lib/claudehooks.js). Without them it
+# shows the last prompt, which is the honest reading when it cannot know. The figure is
+# right at every paint but does not tick by itself: Claude Code repaints on state
+# changes, not on a clock (measured 2026-08-17), so an idle window shows the value from
+# its last paint until something touches it.
 #
 # /clear keeps the process but issues a new session_id, so cost and duration are
 # baselined per session_id, and the 📌 name only flies when the session record's
 # `nameSessionId` matches (a record with no stamp is trusted).
 SESSION_LINES=0
+
+# Config dir: CLAUDE_CONFIG_DIR when it reached us, else derived from the transcript
+# path (<cfgdir>/projects/<slug>/<id>.jsonl), which Claude Code builds inside it.
+# $1 is the transcript path, when there is one.
+session_cfgdir() {
+  local c="${CLAUDE_CONFIG_DIR:-}" cand
+  if [ -z "$c" ] && [ -n "${1:-}" ]; then
+    cand=$(dirname "$(dirname "$(dirname "$1")")")
+    [ -d "$cand" ] && c="$cand"
+  fi
+  printf '%s' "${c:-$HOME/.claude}"
+}
+
+# 📌 the session name, from the session record /rename writes; $1 the session id, $2
+# the config dir. Only when the record's `nameSessionId` matches (or it has none).
+session_name() {
+  local d sf nsid
+  [ -n "$1" ] || return 0
+  for d in "$2/sessions" "$HOME/.claude/sessions"; do
+    [ -d "$d" ] || continue
+    sf=$(grep -l "\"sessionId\": *\"$1\"" "$d"/*.json 2>/dev/null | head -1)
+    [ -n "$sf" ] || continue
+    nsid=$(jq -r '.nameSessionId // empty' "$sf" 2>/dev/null)
+    if [ -z "$nsid" ] || [ "$nsid" = "$1" ]; then jq -r '.name // empty' "$sf" 2>/dev/null; fi
+    return 0
+  done
+}
+
 [ "$MODE" = paint ] && [ -n "$INPUT" ] && [ "${BEADCAUSE_STATUSLINE_SESSION:-1}" != 0 ] && SESSION_LINES=1
 
 # `( … )`, not `{ … }`: a subshell, so none of this shares a variable with the segment.
@@ -129,25 +189,8 @@ session_paint() (
   TRANSCRIPT=$(j '.transcript_path // empty')
   CWD=$(j '.workspace.current_dir // .cwd // empty')
 
-  # Config dir: CLAUDE_CONFIG_DIR when it reached us, else derived from the transcript
-  # path (<cfgdir>/projects/<slug>/<id>.jsonl), which Claude Code builds inside it.
-  CFGDIR="${CLAUDE_CONFIG_DIR:-}"
-  if [ -z "$CFGDIR" ] && [ -n "$TRANSCRIPT" ]; then
-    CAND=$(dirname "$(dirname "$(dirname "$TRANSCRIPT")")")
-    [ -d "$CAND" ] && CFGDIR="$CAND"
-  fi
-  [ -z "$CFGDIR" ] && CFGDIR="$HOME/.claude"
-
-  # 📌 the session name, from the session record /rename writes.
-  SESSNAME=""
-  for SESSDIR in "$CFGDIR/sessions" "$HOME/.claude/sessions"; do
-    [ -n "$SID" ] && [ -d "$SESSDIR" ] || continue
-    SF=$(grep -l "\"sessionId\": *\"$SID\"" "$SESSDIR"/*.json 2>/dev/null | head -1)
-    [ -n "$SF" ] || continue
-    NSID=$(jq -r '.nameSessionId // empty' "$SF" 2>/dev/null)
-    if [ -z "$NSID" ] || [ "$NSID" = "$SID" ]; then SESSNAME=$(jq -r '.name // empty' "$SF" 2>/dev/null); fi
-    break
-  done
+  CFGDIR=$(session_cfgdir "$TRANSCRIPT")
+  SESSNAME=$(session_name "$SID" "$CFGDIR")
 
   # 👤 the signed-in account. The default config dir is the only one whose .claude.json
   # sits beside it, in $HOME; an API key bills elsewhere, so it says so.
@@ -201,7 +244,12 @@ session_paint() (
           | ((.input_tokens//0)+(.cache_read_input_tokens//0)+(.cache_creation_input_tokens//0))' 2>/dev/null | tail -n 1)
   fi
   [ -z "$CTX" ] && CTX=0
+  # The limit: CLAUDE_CTX_LIMIT, else the window Claude Code reports for this session
+  # (context_window.context_window_size), else a guess from the model id for an older
+  # Claude Code that does not send it (bc-4udnh).
   LIMIT="${CLAUDE_CTX_LIMIT:-}"
+  case "$LIMIT" in ''|*[!0-9]*) LIMIT="$(j '.context_window.context_window_size // empty')" ;; esac
+  case "$LIMIT" in ''|0|*[!0-9]*) LIMIT="" ;; esac
   if [ -z "$LIMIT" ]; then
     case "$MID $MODEL" in *1m*|*1M*) LIMIT=1000000 ;; *) LIMIT=200000 ;; esac
   fi
@@ -232,6 +280,8 @@ session_paint() (
   # The newest user entry a person typed — not a tool result, notification, slash-command
   # envelope or bare system-reminder, which all arrive wearing role "user". A message
   # sent mid-turn rides in the tool-result stream, so it is not seen until its turn ends.
+  # Reminders come out by split, and the text is cut before the whitespace gsub: jq's gsub
+  # on a pasted 3 MB prompt held a core for over 40s, on every repaint (bc-qx3dz).
   LASTQ=""
   if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ]; then
     LASTQ=$(reverse "$TRANSCRIPT" 2>/dev/null | jq -rR '
@@ -247,7 +297,9 @@ session_paint() (
       | select(startswith("[SYSTEM NOTIFICATION") == false)
       | select(startswith("<system-reminder>") == false)
       | select(startswith("Caveat:") == false)
-      | gsub("<system-reminder>[\\s\\S]*?</system-reminder>"; "")
+      | split("</system-reminder>")
+      | (.[:-1] | map(split("<system-reminder>") | if length > 1 then .[0] else (.[0] // "") + "</system-reminder>" end)) + .[-1:]
+      | join("") | .[0:4000]
       | gsub("\\s+"; " ")
       | select(length > 0)' 2>/dev/null | head -1)
   fi
@@ -278,7 +330,7 @@ session_paint() (
   NAMETAG=""; [ -n "$SESSNAME" ] && NAMETAG="${E}[1;95m📌 ${SESSNAME}${E}[0m  |  "
   BEADTAG=""; [ -n "$BC_BEADTAG" ] && BEADTAG="${BC_BEADTAG}  |  "
   BCTAG="";   [ -n "$BC_SEGMENT" ] && BCTAG="${BC_SEGMENT}  |  "
-  printf '%s\n' "${NAMETAG}${BEADTAG}${CWDTAG}${E}[36m👤 ${ACCOUNT}${E}[0m"
+  printf '%s\n' "${BEADTAG}${NAMETAG}${CWDTAG}${E}[36m👤 ${ACCOUNT}${E}[0m"
   printf '%s%s  |  💰 +$%s · $%.2f  |  %s  |  ⏱ %dm %ds%s' "$BCTAG" "$MODEL" "$DELTA" "$COST" "$TOK" "$MIN" "$SEC" "$ALERT"
   [ -n "$LINE3" ] && printf '\n%s' "$LINE3"
   return 0
@@ -295,7 +347,8 @@ fi
 
 PORT=$(jq -r '.port // 4318' "$CFG" 2>/dev/null); [ -z "$PORT" ] && PORT=4318
 BASE="http://127.0.0.1:$PORT"
-TOKEN_HDR="x-beadcause-token: $(jq -r '.token // ""' "$CFG" 2>/dev/null)"
+_api_tok=$(jq -r '.token // ""' "$CFG" 2>/dev/null); [ -n "$_api_tok" ] || _api_tok=$(key_file api-token.key)
+TOKEN_HDR="x-beadcause-token: $_api_tok"
 CACHE="${TMPDIR:-/tmp}/beadcause-status-$PORT.json"
 beadcache() { printf '%s/beadcause-bead-%s-%s.json' "${TMPDIR:-/tmp}" "$PORT" "$1"; }
 # GNU first: GNU `stat -f '%m' f` is *filesystem* status of two files, `%m` and f — it
@@ -548,14 +601,39 @@ refresh_bead() {
     > "$out.tmp" && mv "$out.tmp" "$out"
 }
 
+# One branch's pull request: the newest one, of any state, whose head is that branch.
+# Keyed by checkout and branch. $BEADCAUSE_STATUS_GH names the gh to run (tests).
+pr_cache() { printf '%s/beadcause-pr-%s.json' "${TMPDIR:-/tmp}" "$(printf '%s\t%s' "$1" "$2" | cksum | cut -d' ' -f1)"; }
+refresh_pr() {
+  local dir="$1" head="$2" out lock gh ans
+  [ -d "$dir" ] && [ -n "$head" ] || return 0
+  out=$(pr_cache "$dir" "$head"); lock="$out.lock"
+  take_lock "$lock" || return 0
+  trap "rmdir '$lock' 2>/dev/null" EXIT   # expanded now — see refresh()
+  gh="${BEADCAUSE_STATUS_GH:-gh}"
+  if command -v "$gh" >/dev/null 2>&1 \
+     && ans=$(cd "$dir" && "$gh" pr list --head "$head" --state all --limit 1 --json number,url,state 2>/dev/null) \
+     && printf '%s' "$ans" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    printf '%s' "$ans" | jq -c '.[0] // {}' > "$out.tmp" && mv "$out.tmp" "$out"
+  elif [ -f "$out" ]; then
+    touch "$out"            # gh missing, signed out or offline: keep the last answer, back off
+  else
+    echo '{}' > "$out"
+  fi
+}
+
 case "$MODE" in
   refresh)      refresh; exit 0 ;;
   refresh-bead) refresh_bead "$BEADARG"; exit 0 ;;
+  refresh-pr)   refresh_pr "$BEADARG" "$PRHEAD"; exit 0 ;;
   # The url and token are looked up here rather than passed, so the token is never in
   # a process listing.
   refresh-remote)
-    IFS=$'\t' read -r _url _tok < <(jq -r --arg w "$BEADARG" \
-      '.remoteWorkspaces[$w] // empty | [(.url // "" | rtrimstr("/")), (.token // "")] | @tsv' "$CFG" 2>/dev/null)
+    # Unit separator, not tab: tab is IFS whitespace, so `read` would collapse the empty
+    # token column of a tokenFile-only entry and shift the file's name into _tok.
+    IFS=$'\x1f' read -r _url _tok _tokfile < <(jq -r --arg w "$BEADARG" \
+      '.remoteWorkspaces[$w] // empty | [(.url // "" | rtrimstr("/")), (.token // ""), (.tokenFile // "")] | join("\u001f")' "$CFG" 2>/dev/null)
+    [ -n "${_tok:-}" ] || _tok=$(key_file "${_tokfile:-}")
     refresh_remote "$BEADARG" "${_url:-}" "${_tok:-}"; exit 0 ;;
 esac
 
@@ -591,27 +669,84 @@ if [ -n "$QWS" ] && [ -n "$QURL" ]; then
   [ $(( NOW - QAT )) -ge "$DEAD" ] && QCACHE=""   # too old to claim anything
 fi
 
-# The bead part. Read from the daemon cache even when it is old: which bead a session
-# is on does not go stale the way the queue does.
+# "<toplevel>\t<local branch>\t<upstream branch, remote stripped>" for a folder in a git
+# checkout; nothing outside one. A detached HEAD has no branch.
+git_heads() {
+  local top="" br="" up=""
+  command -v git >/dev/null 2>&1 && [ -d "$1" ] || return 0
+  { read -r top; read -r br; } < <(git -C "$1" rev-parse --show-toplevel --abbrev-ref HEAD 2>/dev/null)
+  [ -n "$top" ] || return 0
+  [ "$br" = HEAD ] && br=""
+  [ -n "$br" ] && up=$(git -C "$1" for-each-ref --format='%(upstream:lstrip=3)' "refs/heads/$br" 2>/dev/null)
+  printf '%s\t%s\t%s\n' "$top" "${br:--}" "${up:--}"
+}
+
+# The ID block (bc-d7xwx) — the three ids a person flips between consoles looking for,
+# always first on line 1, always in this order, always in one colour, each left out
+# only when it does not exist:
+#
+#   🔖 bc-x1y · 🔀 #658 · 🎫 JIRA-6721
+#
+#   🔖 the bead: the daemon's session row, else the first id with one of your
+#      workspaces' prefixes in the session name or the branch. The daemon cache is read
+#      even when old: which bead a session is on does not go stale the way a queue does.
+#   🔀 the pull request whose head is the folder's branch — its upstream's name when it
+#      has one, since a worktree pushes `HEAD:<pr-branch>` from a `worktree-*` branch.
+#      ✓ merged, ✗ closed. From `gh`, cached per branch, refreshed in the background
+#      every BEADCAUSE_PR_FRESH seconds (300); never on main or master.
+#   🎫 the JIRA key: the bead's external_ref, else the first KEY-123 in the branch or
+#      the session name.
 paint_bead() {
-  [ -n "$SID" ] && [ -f "$CACHE" ] || return 0
-  local id ws bc bat key jurl url out
-  IFS=$'\t' read -r id ws url < <(jq -r --arg s "$SID" '(.beads[$s] // "") as $b
-    | [ (if $b == "" then "-" else $b end), (.prefixes[($b | split("-")[0])].ws // "-"), (.url // "-") ] | @tsv' "$CACHE" 2>/dev/null)
-  [ -n "$id" ] && [ "$id" != "-" ] || return 0
-  [ "$url" = "-" ] && url="$BASE"
-  out="🔖 $id"; [ "$ws" != "-" ] && out="$(link "$url/v/$ws/$id" "🔖 $id")"
-  bc=$(beadcache "$id"); bat=0; [ -f "$bc" ] && bat=$(mtime "$bc")
-  if [ $(( NOW - bat )) -ge "$BEAD_FRESH" ] && command -v curl >/dev/null 2>&1; then
-    ( nohup bash "$SELF" --refresh-bead "$id" </dev/null >/dev/null 2>&1 & )
+  local id="-" ws="-" url="-" bc bat key="" jurl="-" out="" top br up head names pc pat num purl pst pr
+  IFS=$'\t' read -r top br up < <(git_heads "$QCWD")
+  [ "$br" = - ] && br=""; [ "$up" = - ] && up=""
+  head="${up:-$br}"
+  names="$br $up $(session_name "$SID" "$(session_cfgdir "$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null)")")"
+
+  if [ -f "$CACHE" ]; then
+    IFS=$'\t' read -r id ws url < <(jq -r --arg s "$SID" --arg n "$names" '(.prefixes // {}) as $P
+      | ((if $s == "" then null else .beads[$s]? end)
+         // ([$n | scan("(?<![A-Za-z0-9])[a-z0-9]{1,10}-[a-z0-9]{3,}(?:\\.[0-9]+)*")]
+             | map(select($P[split("-")[0]] != null)) | .[0])) as $b
+      | if $b == null then ["-", "-", "-"]
+        else [$b, ($P[$b | split("-")[0]].ws // "-"), (.url // "-")] end | @tsv' "$CACHE" 2>/dev/null)
   fi
-  if [ -f "$bc" ]; then
-    IFS=$'\t' read -r key jurl < <(jq -r '[(.jira // "-"), (.jiraUrl // "-")] | @tsv' "$bc" 2>/dev/null)
-    if [ -n "$key" ] && [ "$key" != "-" ]; then
-      if [ "$jurl" != "-" ]; then out="$out · $(link "$jurl" "🎫 $key")"; else out="$out · 🎫 $key"; fi
+  if [ -n "$id" ] && [ "$id" != "-" ]; then
+    [ "$url" = "-" ] && url="$BASE"
+    out="🔖 $id"; [ "$ws" != "-" ] && out="$(link "$url/v/$ws/$id" "🔖 $id")"
+    bc=$(beadcache "$id"); bat=0; [ -f "$bc" ] && bat=$(mtime "$bc")
+    if [ $(( NOW - bat )) -ge "$BEAD_FRESH" ] && command -v curl >/dev/null 2>&1; then
+      ( nohup bash "$SELF" --refresh-bead "$id" </dev/null >/dev/null 2>&1 & )
     fi
+    [ -f "$bc" ] && IFS=$'\t' read -r key jurl < <(jq -r '[(.jira // "-"), (.jiraUrl // "-")] | @tsv' "$bc" 2>/dev/null)
+    [ "$key" = - ] && key=""
   fi
-  printf '%s' "${E}[93m${out}${E}[0m"
+
+  case "$head" in ''|main|master) ;; *)
+    pc=$(pr_cache "$top" "$head"); pat=0; [ -f "$pc" ] && pat=$(mtime "$pc")
+    if [ $(( NOW - pat )) -ge "${BEADCAUSE_PR_FRESH:-300}" ]; then
+      ( nohup bash "$SELF" --refresh-pr "$top" "$head" </dev/null >/dev/null 2>&1 & )
+    fi
+    if [ -f "$pc" ]; then
+      IFS=$'\t' read -r num purl pst < <(jq -r '[(.number // "-"), (.url // "-"), (.state // "-")] | @tsv' "$pc" 2>/dev/null)
+      if [ -n "$num" ] && [ "$num" != - ]; then
+        pr="🔀 #$num"; [ "$purl" != - ] && pr="$(link "$purl" "$pr")"
+        case "$pst" in MERGED) pr="$pr ✓" ;; CLOSED) pr="$pr ✗" ;; esac
+        out="${out:+$out · }$pr"
+      fi
+    fi ;;
+  esac
+
+  if [ -z "$key" ]; then
+    jurl="-"
+    key=$(printf ' %s ' "$names" | grep -oE '[^A-Za-z0-9][A-Z][A-Z0-9]+-[1-9][0-9]*' | cut -c2- \
+          | grep -vE '^(UTF|SHA|ISO|RFC|CVE|HTTP|TLS|SSL|MD|AES|PR|P)-' | sed -n 1p)
+  fi
+  if [ -n "$key" ]; then
+    if [ "$jurl" != "-" ]; then out="${out:+$out · }$(link "$jurl" "🎫 $key")"; else out="${out:+$out · }🎫 $key"; fi
+  fi
+  [ -n "$out" ] && printf '%s' "${E}[93m${out}${E}[0m"
+  return 0
 }
 
 paint_daemon() {

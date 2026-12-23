@@ -303,6 +303,74 @@ await check('a refusal is never retried, lock or no lock', async () => {
   await commit('config');
 });
 
+console.log('\nthe API tokens (bc-edydr)');
+
+const API_TOKEN = 'api-token-not-a-real-one-7f3a';
+const REMOTE_TOKEN = 'remote-token-not-a-real-one-91c2';
+const API_FILE = path.join(DIR, 'api-token.key');
+
+await check('an API token written into config.json aborts the commit', async () => {
+  fs.writeFileSync(CONFIG, `${JSON.stringify({ token: API_TOKEN }, null, 2)}\n`);
+  await assert.rejects(() => commit('config'), /a beadcause API token/, 'the commit has to refuse, and say which secret');
+  assert.equal(raw('diff', '--cached', '--name-only').trim(), '', 'and leave nothing staged');
+  // A remote daemon's token, nested, is the same field.
+  fs.writeFileSync(CONFIG, `${JSON.stringify({ remoteWorkspaces: { bc: { url: 'http://studio:4318', token: REMOTE_TOKEN } } }, null, 2)}\n`);
+  await assert.rejects(() => commit('config'), /a beadcause API token/);
+});
+
+await check('but `tokenFile`, and "token" in any file but config.json, do not', async () => {
+  fs.writeFileSync(CONFIG, `${JSON.stringify({ remoteWorkspaces: { bc: { url: 'http://studio:4318', tokenFile: 'remote-studio-4318.key' } } }, null, 2)}\n`);
+  fs.mkdirSync(path.join(DIR, 'consoles'), { recursive: true });
+  fs.writeFileSync(path.join(DIR, 'consoles', 'quoted.json'), `${JSON.stringify({ said: 'x', token: 'a word in a chat' })}\n`);
+  await commit('config');
+  assert.equal(raw('status', '--porcelain'), '', 'both have to be committed');
+});
+
+await check('loadConfig moves both kinds of token into .key files', async () => {
+  // An install upgrading: the loads earlier in this file already generated a key file,
+  // which a config that still carries its token inline would never have beside it.
+  fs.rmSync(API_FILE, { force: true });
+  fs.writeFileSync(
+    CONFIG,
+    `${JSON.stringify({ token: API_TOKEN, remoteWorkspaces: { a: { url: 'http://studio:4318', token: REMOTE_TOKEN }, b: { url: 'http://studio:4318/', token: REMOTE_TOKEN } } }, null, 2)}\n`
+  );
+  const cfg = loadConfig();
+  assert.equal(cfg.token, API_TOKEN, 'the running config keeps the token every paired phone holds');
+  assert.equal(cfg.remoteWorkspaces.a.token, REMOTE_TOKEN, 'and the remote token, for lib/remotews.js');
+  const onDisk = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+  assert.equal('token' in onDisk, false, 'the API token has to be gone from the file');
+  assert.equal('token' in onDisk.remoteWorkspaces.a, false, 'and the remote one');
+  assert.equal(onDisk.remoteWorkspaces.a.tokenFile, 'remote-studio-4318.key', 'which says where it went instead');
+  assert.equal(onDisk.remoteWorkspaces.b.tokenFile, 'remote-studio-4318.key', 'two entries for one daemon share one file');
+  assert.equal(fs.readFileSync(API_FILE, 'utf8').trim(), API_TOKEN);
+  assert.equal(fs.statSync(API_FILE).mode & 0o777, 0o600, 'at 0600');
+  assert.equal(fs.readFileSync(path.join(DIR, 'remote-studio-4318.key'), 'utf8').trim(), REMOTE_TOKEN);
+  await flush();
+  assert.ok(!raw('show', 'HEAD:config.json').includes(API_TOKEN), 'and the committed config carries neither');
+  assert.ok(!raw('show', 'HEAD:config.json').includes(REMOTE_TOKEN));
+});
+
+await check('a different API token put back inline loses to the file', async () => {
+  // What an older checkout does: it finds no token, generates one and saves it inline.
+  const onDisk = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+  fs.writeFileSync(CONFIG, `${JSON.stringify({ ...onDisk, token: 'fabricated-by-an-old-checkout' }, null, 2)}\n`);
+  const cfg = loadConfig();
+  assert.equal(cfg.token, API_TOKEN, 'every paired phone must keep working');
+  assert.equal('token' in JSON.parse(fs.readFileSync(CONFIG, 'utf8')), false, 'and the stray copy is dropped');
+});
+
+await check('a remote token set at runtime is saved to its file, not the config', async () => {
+  const { saveConfig } = await import(LIB('config.js'));
+  const cfg = loadConfig();
+  cfg.remoteWorkspaces.c = { url: 'http://laptop:4318', token: 'laptop-token-not-a-real-one' };
+  saveConfig(cfg);
+  const onDisk = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+  assert.equal('token' in onDisk.remoteWorkspaces.c, false);
+  assert.equal(fs.readFileSync(path.join(DIR, onDisk.remoteWorkspaces.c.tokenFile), 'utf8').trim(), 'laptop-token-not-a-real-one');
+  assert.equal(loadConfig().remoteWorkspaces.c.token, 'laptop-token-not-a-real-one', 'and read back on the next load');
+  await flush();
+});
+
 await check('the history scan says nothing when nothing got in', async () => {
   const { commits, findings } = await scanHistory();
   assert.ok(commits > 0, 'there has to be a history to have scanned');

@@ -36,21 +36,36 @@ import { liveSessions, workspaceFor } from '../lib/claude.js';
 import { bootAt } from '../lib/rebootresume.js';
 import { loadRegister, renderSessions, sessionRows } from '../lib/sessionregister.js';
 import { transcriptFile } from '../lib/transcript.js';
+import { ARCHIVE_USAGE, isArchiveQuery, runArchive } from '../lib/sessiongrep.js';
 
 const argv = process.argv.slice(2);
 
 const USAGE = `usage: b7e-sessions [--json | --watch]
+       b7e-sessions <bead-id> | grep <words...>   search the archive of earlier sessions (see below)
 
 Prints every Claude Code session this Mac knows about — live now, written in the register
 while the Mac was up, or decided about by the last reboot pass — with its name, directory,
 bead, status and the age of its last transcript write. Read-only: no token, no daemon.
 
   --json    the rows as one object instead of the table
-  --watch   the live view instead (beadcause-top): busy/idle, context, cpu, memory, redrawn until q`;
+  --watch   the live view instead (beadcause-top): busy/idle, context, cpu, memory, redrawn until q
+
+${ARCHIVE_USAGE}`;
 
 if (argv.includes('--help') || argv.includes('-h')) {
   console.log(USAGE);
   process.exit(0);
+}
+
+// bc-ll2ic.1: a bead id or words search the archive of earlier sessions instead of listing
+// the live ones. Checked before the table's own flags, which take no positional argument.
+if (isArchiveQuery(argv) && !argv.includes('--help') && !argv.includes('-h')) {
+  try {
+    process.exit(await runArchive(argv));
+  } catch (e) {
+    console.error(`b7e-sessions: ${e.message}`);
+    process.exit(2);
+  }
 }
 const unknown = argv.filter((a) => a !== '--json' && a !== '--watch');
 if (unknown.length) {

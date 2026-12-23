@@ -357,7 +357,7 @@ console.log('\nevery sentence matched is one lib/advocate.js writes');
     ['gone, slot freed', 'its window is gone — the slot is free'],
     ['a window opening', 'opened a session on ${bead.id}'],
     ['a conversation resumed', ' rather than briefing a new session'],
-    ["an epic's planner opening", 're-opened the Effort Advocate on ${epic.id} — '],
+    ["an epic's planner opening", 're-opened the Effort Advocate on ${effort.id} — '],
     ['iTerm refusing', 'could not open a session on ${bead.id} — '],
     ['the park line', "${bringBack ? 'parked' : 'closed'} ${rec.kind} ${what} — ${said}"],
   ];

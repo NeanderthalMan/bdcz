@@ -757,8 +757,11 @@ check('opening an effort preloads its first two questions; opening a card preloa
   assert.match(APP, /if \(want\) p0Preload\(p0OpenCard\(\)\);/);
   assert.match(fnBody('function p0Preload('), /n = 2/);
   assert.match(fnBody('async function p0OpenQuestion(key) {'), /p0Preload\(card, \[[^\]]+\], 1\)/);
-  // A prefetch writes into the object `expand` reads, so the tap skips its own fetch.
-  assert.match(fnBody('async function p0Prefetch(key) {'), /\/api\/question\?/);
+  // A prefetch writes into the object `expand` reads, so the tap skips its own fetch —
+  // through the shared `fetchDetail` since bc-qu3rb, so a tap mid-prefetch waits on it.
+  assert.match(fnBody('function p0Prefetch(key) {'), /prefetchCard\(key\)/);
+  assert.match(fnBody('function prefetchCard(key) {'), /fetchDetail\(key, q\)/);
+  assert.match(fnBody('function fetchDetail(key, q,'), /\/api\/question\?/);
 });
 
 check('answering a card from the tree opens the next; a comment ends the chain', () => {

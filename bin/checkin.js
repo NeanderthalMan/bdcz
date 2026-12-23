@@ -14,7 +14,7 @@
  * A file rather than an HTTP call, and the same file the done marker is: the reply
  * comes minutes after the question, from a process the daemon does not own, possibly
  * across a restart of the daemon. Nothing has to be listening for a file to arrive.
- * See `checkinFileFor` in lib/advocate.js — imported rather than recomputed, because a
+ * See `checkinFileFor` in lib/advocatefiles.js — imported rather than recomputed, because a
  * check-in written a directory away from where it is read is the worst failure
  * available here: the session answered, and lost its slot anyway.
  */

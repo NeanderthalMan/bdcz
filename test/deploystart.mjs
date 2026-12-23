@@ -55,6 +55,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 import { boundPort } from './helpers/net.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -163,15 +164,17 @@ await check('a refused deploy announces nothing', async () => {
 
 /* --------------------------------------------------- the other four start the same way */
 
-await check('every start in lib/server.js goes through the one place that emits', () => {
-  const src = read('lib/server.js');
+await check('every start in the daemon goes through the one place that emits', () => {
+  // The daemon (lib/server.js and the modules split out of it) plus lib/deploy.js, which
+  // is where `beginDeploy` lives now, beside `startDeploy` (bc-xhswd).
+  const src = `${daemonSource()}\n\n${read('lib/deploy.js')}`;
   const calls = src.match(/(?<!function )\bstartDeploy\(/g) || [];
   // One: inside `beginDeploy`. Everything else — the PR board's Ship, the release
   // queue's, the delivery card's, POST /api/deploy, the auto-ship — calls that.
   assert.equal(
     calls.length,
     1,
-    `lib/server.js starts a deploy in ${calls.length} places; every one but beginDeploy's is a deploy nothing is told about`
+    `the daemon starts a deploy in ${calls.length} places; every one but beginDeploy's is a deploy nothing is told about`
   );
   const at = src.indexOf('function beginDeploy(');
   assert.ok(at > 0, 'beginDeploy is gone');
@@ -187,7 +190,7 @@ await check('every start in lib/server.js goes through the one place that emits'
 });
 
 await check('the start and the settle are the same event type, so no list of names had to grow', () => {
-  const src = read('lib/server.js');
+  const src = `${daemonSource()}\n\n${read('lib/deploy.js')}`;
   const emits = src.match(/type: 'deploy[^']*'/g) || [];
   assert.deepEqual([...new Set(emits)], ["type: 'deploy'"], 'a second deploy event type appeared');
   assert.equal(emits.length, 2, `expected exactly two deploy emits (the start and the settle), got ${emits.length}`);

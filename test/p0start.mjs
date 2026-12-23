@@ -424,6 +424,10 @@ const BEADS = [
   mineP0('zz-crash', { labels: [`owner:${ME}`, 'app-error'], title: 'TypeError: cannot read properties of null' }),
   row('zz-theirs', { priority: 0, issue_type: 'epic', labels: ['owner:bob@example.com'] }),
   row('zz-p2', { priority: 2, labels: [`owner:${ME}`] }),
+  // bc-gjuje.2: what `/bdcz` files — a top-level P2 task carrying the `effort` label. It is
+  // an effort by lib/effort.js's rule, so the board offers it and the door takes it, where
+  // `zz-p2` beside it (the same row without the label) is still refused.
+  row('zz-bdcz', { priority: 2, labels: [`owner:${ME}`, 'effort'], title: 'A root /bdcz filed' }),
 ];
 
 const WS = [{ name: 'alpha', dir: path.join(tmp, 'alpha', '.beads') }];
@@ -534,7 +538,7 @@ try {
   await check('THE LIST IS EXACTLY THE P0S OF YOURS THAT ARE OPEN AND NOT STARTED', () => {
     assert.deepEqual(
       (warm.rootboard.startable || []).map((c) => c.id),
-      ['zz-next', 'zz-small'],
+      ['zz-next', 'zz-small', 'zz-bdcz'],
       'the picker would offer a bead the door refuses, or miss one it takes'
     );
   });
@@ -640,7 +644,7 @@ try {
     ['one the tracker says is blocked', '/api/bead/start', 'zz-blocked', 409, /blocked, not open/],
     ['one that has closed', '/api/bead/start', 'zz-shut', 409, /closed/],
     ['somebody else’s P0', '/api/bead/start', 'zz-theirs', 409, /not yours to put on My Efforts/],
-    ['a bead that is neither an epic nor a P0', '/api/bead/start', 'zz-p2', 409, /not an epic or a P0/],
+    ['a bead that is not an effort', '/api/bead/start', 'zz-p2', 409, /not an effort/],
     ['a bead that does not exist', '/api/bead/start', 'zz-ghost', 404, /no such bead/],
     ['a P0 that is not on the board', '/api/bead/unstart', 'zz-next', 409, /not on My Efforts/],
   ];
@@ -654,6 +658,16 @@ try {
       assert.match(out.body.error || '', new RegExp(id));
     });
   }
+
+  await check('A /BDCZ TASK ROOT CAN BE PUT ON MY EFFORTS, AND TAKEN OFF (bc-gjuje.2)', async () => {
+    // The same gate as the Effort Advocate's (lib/effortadvocate.js `isAdvocatableEffort`):
+    // a P2 task is an effort because it carries the `effort` label and hangs from nothing.
+    const on = await post('/api/bead/start', { workspace: 'alpha', id: 'zz-bdcz' });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    assert.equal(on.body.started, true);
+    const off = await post('/api/bead/unstart', { workspace: 'alpha', id: 'zz-bdcz' });
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+  });
 
   await check('an id that is not an id is a 400 before anything is read', async () => {
     const before = bdLog().length;
@@ -679,6 +693,8 @@ try {
     assert.deepEqual(writes.map((l) => l.split(' ').slice(0, 4).join(' ')), [
       'update zz-small --status in_progress',
       'update zz-small --status open',
+      'update zz-bdcz --status in_progress',
+      'update zz-bdcz --status open',
     ]);
   });
 } finally {

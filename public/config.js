@@ -797,6 +797,7 @@
     advocate: { icon: '📣', title: 'Advocate', term: 'advocate' },
     repos: { icon: '📦', title: 'Repos in this space' },
     notifications: { icon: '🔔', title: 'Notifications' },
+    appearance: { icon: '🎨', title: 'Appearance' },
     machine: { icon: '💻', title: 'This machine' },
     pairing: { icon: '📱', title: 'Pair a device' },
     all: { icon: place('allSettings').icon, title: place('allSettings').label },
@@ -890,6 +891,7 @@
         pageRow('advocate', 'Capacity, pause, reclaim, and its full status'),
         pageRow('repos', reposSub()),
       ])}
+      ${group('', [pageRow('appearance', appearanceSub())])}
       ${group('', [pageRow('notifications', account?.nativeNotifications?.() ? 'Android channels, quiet hours, sounds' : 'Quiet hours, push detail, sounds')])}
       ${group('', [
         pageRow('machine', account?.who ? `Admin, Foundations, Terminal · ${account.who()}` : 'Admin, account, Foundations, Terminal'),
@@ -922,8 +924,12 @@
 
   function notificationsHtml() {
     const account = window.beadcause?.account;
+    const desk = window.beadcause?.desknotify;
     const name = spaceName();
     return group('', [
+      // What the menu bar icon used to post, from this window instead (bc-s8o5m). Only in
+      // a browser that can notify: the Android app has the channels row below.
+      desk?.supported?.() ? actionRow('🖥️', 'Desktop notifications', desk.describe(), ' data-desk-notify') : '',
       account?.nativeNotifications?.()
         ? actionRow('📱', 'Android notification settings', 'Sound and importance per channel, in the phone’s own settings', ' data-native-notify')
         : noteRow('📱', 'Android notification channels', 'Only in the Android app — a browser has no per-channel settings to open'),
@@ -1653,10 +1659,197 @@
       window.beadcause?.account?.openNotifications?.();
       return true;
     }
+    if (e.target.closest('[data-desk-notify]')) {
+      e.preventDefault();
+      // Inside the click, because Chrome asks for permission only in answer to one.
+      Promise.resolve(window.beadcause?.desknotify?.toggle?.()).finally(render);
+      return true;
+    }
     return false;
   }
 
   /** Whatever the address names: the list, or one page of it. */
+  /* --------------------------------------------------------------- Appearance
+
+     bc-pezzm. The colour palette, per device: follow the phone, light, dark, or a custom
+     palette built on either. The mechanism is public/theme.js, which runs in every page's
+     <head>; this is only its editor. A colour input repaints the whole app as it moves
+     (theme.js writes the token on <html>), so the page you are on is the preview. */
+
+  const THEME_TOKENS = [
+    ['bg', 'Page background'],
+    ['surface', 'Cards and panels'],
+    ['surface-2', 'Raised and pressed'],
+    ['line', 'Hairlines and borders'],
+    ['text', 'Text'],
+    ['prose', 'Long-form text'],
+    ['muted', 'Secondary text'],
+    ['accent', 'Accent'],
+    ['accent-ink', 'Text on accent'],
+  ];
+  /** The pairs that have to be read, and what each is drawn as. */
+  const THEME_PAIRS = [
+    ['text', 'bg', 'Text on the page'],
+    ['prose', 'surface', 'Long-form text on a card'],
+    ['muted', 'surface', 'Secondary text on a card'],
+    ['accent-ink', 'accent', 'Text on an accent button'],
+    ['accent', 'surface', 'Accent links on a card'],
+  ];
+
+  function lum(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return null;
+    const c = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function contrast(a, b) {
+    const la = lum(a);
+    const lb = lum(b);
+    if (la == null || lb == null) return null;
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+  /** What a token is right now on this page — the override, else the sheet's own value. */
+  const tokenNow = (t) => getComputedStyle(document.documentElement).getPropertyValue(`--${t}`).trim();
+
+  function contrastHtml() {
+    return THEME_PAIRS.map(([fg, bg, label]) => {
+      const r = contrast(tokenNow(fg), tokenNow(bg));
+      const ok = r != null && r >= 4.5;
+      return `<li><div class="settings-row settings-row-note theme-pair" data-pair="${fg}:${bg}">
+        <span class="theme-sample" style="background:var(--${bg});color:var(--${fg})" aria-hidden="true">Aa</span>
+        <span class="settings-label"><span class="settings-name">${esc(label)}</span></span>
+        <span class="theme-ratio ${ok ? 'ok' : 'low'}">${r == null ? '—' : `${r.toFixed(1)}:1`}${ok ? '' : ' · low'}</span>
+      </div></li>`;
+    }).join('');
+  }
+
+  function appearanceHtml() {
+    const theme = window.beadcause?.theme;
+    if (!theme) return '<p class="subtitle">This build of the page has no palette switch — reload to pick it up.</p>';
+    const now = theme.get();
+    const choice = (id, icon, title, sub) =>
+      `<li><button type="button" class="settings-row" data-theme-pick="${id}" aria-pressed="${now === id}">
+        <span class="settings-icon" aria-hidden="true">${icon}</span>
+        <span class="settings-label"><span class="settings-name">${esc(title)}</span><span class="settings-sub">${esc(sub)}</span></span>
+        <span class="theme-check" aria-hidden="true">${now === id ? '✓' : ''}</span>
+      </button></li>`;
+    const head = `${group('Palette · this device', [
+      choice('auto', '🌗', 'Automatic', 'Follow the phone’s light or dark setting'),
+      choice('light', '☀️', 'Light', 'Dark text on a light page, whatever the phone says'),
+      choice('dark', '🌙', 'Dark', 'Light text on a dark page, whatever the phone says'),
+      choice('custom', '🎨', 'Custom', 'Your own colours, on a light or dark base'),
+    ])}`;
+    const checks = `<section class="settings-group"><h3>Readability</h3><ul>${contrastHtml()}</ul>
+      <p class="subtitle theme-note">4.5:1 is the floor for reading text comfortably. Every page of the app uses these colours.</p></section>`;
+    if (now !== 'custom') return head + checks;
+
+    const c = theme.custom();
+    const presets = theme.presets();
+    const start = `<section class="settings-group"><h3>Start from</h3>
+      <div class="theme-presets">${Object.entries(presets)
+        .map(
+          ([id, p]) =>
+            `<button type="button" class="theme-preset" data-theme-preset="${id}">
+              <span class="theme-preset-sw" style="background:${p.tokens.bg};color:${p.tokens.text};border-color:${p.tokens.line}">Aa<i style="background:${p.tokens.accent}"></i></span>
+              <span>${esc(p.label)}</span></button>`
+        )
+        .join('')}
+        <button type="button" class="theme-preset" data-theme-preset="@light"><span class="theme-preset-sw" style="background:#f6f7f9;color:#16202b;border-color:#d9e0e8">Aa<i style="background:#0f766e"></i></span><span>Plain light</span></button>
+        <button type="button" class="theme-preset" data-theme-preset="@dark"><span class="theme-preset-sw" style="background:#0b0f14;color:#e6edf5;border-color:#263140">Aa<i style="background:#5eead4"></i></span><span>Plain dark</span></button>
+      </div></section>`;
+    const base = `${group('Base', [
+      `<li><div class="settings-row settings-row-note">
+        <span class="settings-icon" aria-hidden="true">◐</span>
+        <span class="settings-label"><span class="settings-name">Built on</span><span class="settings-sub">Status colours, diagrams and the terminal follow the base</span></span>
+        <span class="theme-seg">
+          <button type="button" data-theme-base="light" aria-pressed="${c.base === 'light'}">Light</button>
+          <button type="button" data-theme-base="dark" aria-pressed="${c.base === 'dark'}">Dark</button>
+        </span>
+      </div></li>`,
+    ])}`;
+    const colours = `<section class="settings-group"><h3>Colours</h3><ul>${THEME_TOKENS.map(([t, label]) => {
+      const set = Boolean(c.tokens[t]);
+      const v = c.tokens[t] || theme.baseToken(t, c.base) || '#000000';
+      return `<li><label class="settings-row theme-token">
+        <input type="color" value="${esc(v)}" data-theme-token="${t}" aria-label="${esc(label)}">
+        <span class="settings-label"><span class="settings-name">${esc(label)}</span><span class="settings-sub" data-theme-hex="${t}">${esc(v)}${set ? '' : ' · from the base'}</span></span>
+        ${set ? `<button type="button" class="theme-reset" data-theme-reset="${t}">Reset</button>` : ''}
+      </label></li>`;
+    }).join('')}</ul></section>`;
+    return head + start + base + colours + checks;
+  }
+
+  /** The clicks this page owns; true when it took one. */
+  function appearanceClick(e) {
+    const theme = window.beadcause?.theme;
+    if (!theme) return false;
+    const pick = e.target.closest('[data-theme-pick]');
+    if (pick) {
+      e.preventDefault();
+      theme.set(pick.dataset.themePick);
+      render();
+      return true;
+    }
+    const preset = e.target.closest('[data-theme-preset]');
+    if (preset) {
+      e.preventDefault();
+      const id = preset.dataset.themePreset;
+      const p = id === '@light' ? { base: 'light', tokens: {} } : id === '@dark' ? { base: 'dark', tokens: {} } : theme.presets()[id];
+      if (p) theme.setCustom(p);
+      render();
+      return true;
+    }
+    const base = e.target.closest('[data-theme-base]');
+    if (base) {
+      e.preventDefault();
+      theme.setCustom({ ...theme.custom(), base: base.dataset.themeBase });
+      render();
+      return true;
+    }
+    const reset = e.target.closest('[data-theme-reset]');
+    if (reset) {
+      e.preventDefault();
+      const c = theme.custom();
+      delete c.tokens[reset.dataset.themeReset];
+      theme.setCustom(c);
+      render();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * A colour input moving. Repaints by writing the token, and updates only this row's hex
+   * and the readability lines in place: a full render would rebuild the input under the
+   * finger and close the picker.
+   */
+  function appearanceInput(e) {
+    const box = e.target.closest('[data-theme-token]');
+    const theme = window.beadcause?.theme;
+    if (!box || !theme) return false;
+    const t = box.dataset.themeToken;
+    const c = theme.custom();
+    c.tokens[t] = box.value;
+    theme.setCustom(c);
+    const hex = out?.querySelector(`[data-theme-hex="${CSS.escape(t)}"]`);
+    if (hex) hex.textContent = box.value;
+    for (const li of out?.querySelectorAll('.theme-pair') || []) {
+      const [fg, bg] = li.dataset.pair.split(':');
+      const r = contrast(tokenNow(fg), tokenNow(bg));
+      const ratio = li.querySelector('.theme-ratio');
+      const ok = r != null && r >= 4.5;
+      ratio.className = `theme-ratio ${ok ? 'ok' : 'low'}`;
+      ratio.textContent = r == null ? '—' : `${r.toFixed(1)}:1${ok ? '' : ' · low'}`;
+    }
+    return true;
+  }
+
+  function appearanceSub() {
+    const t = window.beadcause?.theme;
+    const now = t ? t.get() : 'auto';
+    return { auto: 'Automatic — follows the phone', light: 'Light', dark: 'Dark', custom: `Custom, on ${t ? t.custom().base : 'dark'}` }[now] || 'Light, dark or your own colours';
+  }
+
   function pageHtml(p) {
     if (!p) return rootHtml();
     const body =
@@ -1668,6 +1861,8 @@
             ? advocateHtml()
             : p === 'notifications'
               ? notificationsHtml()
+              : p === 'appearance'
+                ? appearanceHtml()
               : p === 'machine'
                 ? machineHtml()
                 : p === 'pairing'
@@ -1843,6 +2038,7 @@
   const field = (id) => document.getElementById(id);
 
   const onClick = (e) => {
+    if (appearanceClick(e)) return;
     // The space's own settings first: they carry their field on themselves, where the
     // repo rows below carry a workspace as well.
     const set = e.target.closest('[data-space-set]');
@@ -1940,6 +2136,7 @@
      pressed after a Mute would otherwise find the input rebuilt and the id gone. The
      limit steppers on the console get the same treatment for the same reason. */
   const onInput = (e) => {
+    if (appearanceInput(e)) return;
     if (allInput(e)) return;
     const box = e.target.closest('input.repo-base');
     if (box) {

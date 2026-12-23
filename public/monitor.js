@@ -178,6 +178,10 @@
    */
   const state = {
     work: null,
+    /** Adam's own windows idle over a day (bc-i4mr3) — `/api/idle-windows`' rows. */
+    idle: [],
+    /** pid → 'closing' | error sentence, for the row's own line. */
+    idleSaid: new Map(),
     proposals: new Map(), // workspace → [question]
     logs: new Map(), // workspace → { lines, running }
     archives: new Map(), // workspace → { bead, ref, sessions } or { text }
@@ -362,7 +366,7 @@
     if (a.surveying) return { text: 'surveying for work worth proposing', tone: 'live' };
     // Coders against `limit`, because that is the only pair the daemon actually rations
     // together. An EffortAdvocate is counted in its own section's summary and comes out of
-    // `epicLimit`; adding it here would make the head chip say `2 of 1 sessions`.
+    // `effortLimit`; adding it here would make the head chip say `2 of 1 sessions`.
     if (codersOf(a).length)
       return { text: `${codersOf(a).length} of ${plural(a.limit, 'session')}`, tone: 'live' };
     if (plannersOf(a).length)
@@ -859,7 +863,7 @@
    *
    * A planning window and a coding window are both rows in `workers`, and since
    * bc-xl7n.8.1 they come out of different budgets: `limit` rations coders,
-   * `epicLimit` rations planners, and stepping one leaves the other alone. So every
+   * `effortLimit` rations planners, and stepping one leaves the other alone. So every
    * number on this card that quotes `limit` has to count coders only — `2 of 2 sessions`
    * over a repo whose second window is a planner is a card claiming the repo is full
    * when it has a slot free.
@@ -1032,7 +1036,7 @@
           <span class="tag dim">${esc(codersOf(a).length)} of ${esc(a.limit)} sessions</span>
           <span class="tag dim" title="EffortAdvocates come out of their own budget (maxEffortAdvocates). Stepping the session limit above does not change this number.">${esc(
             plannersOf(a).length
-          )} of ${esc(a.epicLimit ?? 0)} EffortAdvocates</span>
+          )} of ${esc(a.effortLimit ?? a.epicLimit ?? 0)} EffortAdvocates</span>
           ${held}
         </span>
       </span>
@@ -1145,7 +1149,7 @@
     // pair has not changed, only where it is: a card that can be paused has to be
     // pausable from the part of it you can see when it is shut.
     const controls =
-      `<button class="adv-btn" data-epic="${e.paused ? 'epicResume' : 'epicPause'}" data-ws="${esc(
+      `<button class="adv-btn" data-epic="${e.paused ? 'effortResume' : 'effortPause'}" data-ws="${esc(
         key
       )}" data-id="${esc(e.id)}" title="${esc(
         e.paused
@@ -1711,6 +1715,15 @@
     const live = (w.sessions || []).length;
     const parked = Number(w.parkedTabs) || 0;
     const said = state.tabsSaid.get(key);
+    // Under `sessionWindows.groupBy: account` the repo's window is its account's
+    // (bc-ot55d): Consolidate then gathers every repo of that account, so it counts them
+    // all and says whose window it is.
+    const group = w.windowGroup && w.windowGroup !== key ? String(w.windowGroup).replace(/ \(account\)$/, '') : null;
+    const groupLive = group
+      ? (state.work?.workspaces || [])
+          .filter((x) => x.windowGroup === w.windowGroup)
+          .reduce((n, x) => n + (x.sessions || []).length, 0)
+      : live;
     if (!live && !parked && !said) return '';
     const busy = state.tabsBusy === key;
     const armed = state.armedTabs === key;
@@ -1725,7 +1738,11 @@
       : '';
     return `<div class="tab-ctl" data-ws="${esc(key)}">
       <span class="tab-ctl-label">iTerm tabs</span>
-      <button class="adv-btn" data-tabs="consolidate" data-ws="${esc(key)}"${off(live)} title="Gather this workspace's Claude tabs into its one home window. Moved live through iTerm's Python API when it is set up (busy sessions too); otherwise each idle tab outside it is closed and resumed there.">Consolidate (${live})</button>
+      ${
+        group
+          ? `<button class="adv-btn" data-tabs="consolidate" data-ws="${esc(key)}"${off(groupLive)} title="Gather every ${esc(group)} workspace's Claude tabs into the one ${esc(group)} window, leaving other accounts' windows alone. Moved live through iTerm's Python API when it is set up (busy sessions too); otherwise each idle tab outside it is closed and resumed there.">Merge ${esc(group)} windows (${groupLive})</button>`
+          : `<button class="adv-btn" data-tabs="consolidate" data-ws="${esc(key)}"${off(live)} title="Gather this workspace's Claude tabs into its one home window. Moved live through iTerm's Python API when it is set up (busy sessions too); otherwise each idle tab outside it is closed and resumed there.">Consolidate (${live})</button>`
+      }
       <button class="adv-btn${armed ? ' armed' : ''}" data-tabs="close" data-ws="${esc(key)}"${off(live)} title="Close every idle Claude tab of this workspace, remembering each so Reopen can bring it back. Busy sessions are never closed.">${
         armed ? `Close ${live} — sure?` : `Close all (${live})`
       }</button>
@@ -1885,7 +1902,7 @@
       // the count used to be `1 + epicsOf(a).length` and the epics used to be folds under
       // it, which is exactly what bc-henk took apart. What stays here is the pair of
       // numbers the daemon rations against — coders against `limit`, planners against
-      // `epicLimit` — because those are facts about *this* advocate.
+      // `effortLimit` — because those are facts about *this* advocate.
       section(`${key}:advocates`, 'The repo advocate', '', advocatesHtml(a), {
         tone: a.paused || a.error ? 'warn' : 'live',
       }),
@@ -2334,6 +2351,17 @@
     if (!data) return;
 
     /*
+      Not until the space picker knows what is selected. Before its first payload,
+      `matches()` answers yes to every repo (public/spacebar.js), so a warm boot or a
+      first `/api/work` that landed ahead of the filter drew every space's advocates and
+      then took all but one away a beat later. The first adopt — `/api/spaces`, the
+      shell's poll, or this page's own inbox sweep in `load()` — notifies, and the
+      `onChange` listener below renders then. `=== false`, not `!known`: a picker that
+      predates the getter, or none at all, means no filter to wait for.
+    */
+    if (window.beadcause?.space?.known === false) return;
+
+    /*
       Don't yank the field out from under a thumb mid-sentence (bc-yjekg.5).
 
       New on this page, and new because of the shared proposal card: until then there
@@ -2402,7 +2430,8 @@
         .join('') +
       orphans.map((n) => runFor(null, advocates.get(n), state.proposals.get(n) || [], roster.get(n))).join('') +
       without.map((w) => plainCard(w, roster.get(w.name))).join('') +
-      elsewhereHtml(data.elsewhere || []);
+      elsewhereHtml(data.elsewhere || []) +
+      idleHtml();
 
     // Above every card, including the "nothing configured" case: a daemon serving the
     // wrong program is the one thing you want said before anything it goes on to say
@@ -2479,6 +2508,73 @@
     </article>`;
   }
 
+  /** `26h`, `3d 4h` — how long a window has had no turn. */
+  function idleFor(ms) {
+    const h = Math.floor(Number(ms) / 3600000);
+    if (!Number.isFinite(h) || h < 0) return '';
+    return h < 48 ? `${h}h` : `${Math.floor(h / 24)}d ${h % 24}h`;
+  }
+
+  /**
+   * Your own windows, quiet for over a day (bc-i4mr3).
+   *
+   * beadcause never closes a window Adam opened — so this only lists them, idlest first,
+   * and the Close on each row is the one way one gets closed: one press, SIGTERM, and the
+   * conversation is still there for `/resume`. The server re-checks the row at the press
+   * (lib/idlewindows.js), so a window typed into since the list was drawn stays open.
+   */
+  function idleHtml() {
+    const rows = (state.idle || []).filter((r) => inSpace(r.workspace || ''));
+    if (!rows.length) return '';
+    const row = (r) => {
+      const said = state.idleSaid.get(r.pid);
+      const closing = said === 'closing';
+      return `<div class="work-row idle-row">
+      <a class="work-main" href="${esc(sessionUrl(r.pid))}" aria-label="${esc(r.name || `pid ${r.pid}`)} — what it is doing">
+        <span class="work-title">${esc(r.name || '(unnamed session)')}</span>
+        <span class="work-sub">${esc(r.project || r.cwd)} · idle ${esc(idleFor(r.idleMs))} · pid ${esc(r.pid)}</span>
+        ${said && !closing ? `<span class="work-sub bad">${esc(said)}</span>` : ''}
+      </a>
+      <button class="adv-btn" data-idle-close="${esc(r.pid)}" data-session="${esc(r.sessionId)}"${
+        closing ? ' disabled' : ''
+      } title="Close this window (SIGTERM). The conversation stays resumable with /resume.">${closing ? 'Closing…' : 'Close'}</button>
+    </div>`;
+    };
+    return `<article class="card work-card mon-card plain">
+      <div class="work-head"><h2>Your idle windows</h2><span class="mon-state dim">${esc(
+        plural(rows.length, 'window')
+      )} you opened, idle over a day</span></div>
+      ${rows.map(row).join('')}
+    </article>`;
+  }
+
+  /** Not awaited by `load`: a slow transcript read must never hold up the advocates. */
+  async function loadIdle() {
+    try {
+      const got = await api('/api/idle-windows');
+      state.idle = Array.isArray(got.rows) ? got.rows : [];
+      render();
+    } catch {
+      // A daemon that predates the route, or one that failed the read: keep what we had.
+    }
+  }
+
+  async function closeIdle(pid, sessionId) {
+    const want = Number(pid);
+    if (!want || state.idleSaid.get(want) === 'closing') return;
+    state.idleSaid.set(want, 'closing');
+    render();
+    try {
+      await api('/api/idle-windows/close', { method: 'POST', body: JSON.stringify({ pid: want, sessionId }) });
+      state.idle = state.idle.filter((r) => r.pid !== want);
+      state.idleSaid.delete(want);
+    } catch (err) {
+      state.idleSaid.set(want, err.message);
+    }
+    render();
+    loadIdle();
+  }
+
   /* --------------------------------------------------------------------- load */
 
   /**
@@ -2552,6 +2648,7 @@
       // sweep per repo before drawing an advocate would be a slower page for a number
       // that is usually zero.
       loadBoard();
+      loadIdle();
       pumpLogs().finally(scheduleLogs);
       // Only from a request that came back: warming behind a refused credential would
       // be four more refusals. See public/warm.js.
@@ -2947,6 +3044,14 @@
     if (shipBtn) {
       e.preventDefault();
       ship(shipBtn.dataset.ship);
+      return;
+    }
+
+    // Close one of Adam's idle windows (bc-i4mr3). One press, by design: it is resumable.
+    const idleBtn = e.target.closest('[data-idle-close]');
+    if (idleBtn) {
+      e.preventDefault();
+      closeIdle(idleBtn.dataset.idleClose, idleBtn.dataset.session);
       return;
     }
 

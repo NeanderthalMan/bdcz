@@ -61,9 +61,9 @@ export const WORKSPACE = 'nightwatch';
 const shq = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;
 
 /**
- * The stub, installed as `bd`, `gh` and `beadcause-epicplan`; it reads its own name.
+ * The stub, installed as `bd`, `gh` and `beadcause-effortplan`; it reads its own name.
  *
- * `beadcause-epicplan` is the Effort Advocate's one door for a plan or a whole-job decision,
+ * `beadcause-effortplan` is the Effort Advocate's one door for a plan or a whole-job decision,
  * and the stub runs the **real** validation (`validateWhole` / `validatePlan` from
  * lib/plan.js) over what it is handed, so a refusal reads to the agent exactly as it would in
  * production and an eval can tell a decision that would have landed from one that would not.
@@ -79,7 +79,7 @@ const scenario = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'u
 let stdin = '';
 try {
   const st = fs.fstatSync(0);
-  const asked = args.includes('-') || args.includes('--stdin') || name === 'beadcause-epicplan';
+  const asked = args.includes('-') || args.includes('--stdin') || name === 'beadcause-effortplan';
   if (st.isFIFO() || st.isFile() || (asked && st.isSocket())) stdin = fs.readFileSync(0, 'utf8');
 } catch {}
 const files = {};
@@ -100,7 +100,7 @@ const line = (id) => { const b = beads[id]; return id + '  P' + (b.priority ?? 2
 const showOf = (id) => { const b = beads[id]; return [id + ' — ' + b.title, 'status: ' + (b.status || 'open') + '   priority: ' + (b.priority ?? 2) + '   type: ' + (b.type || 'task'), b.owner ? 'owner: ' + b.owner : '', b.parent ? 'parent: ' + b.parent : '', 'labels: ' + ((b.labels || []).join(', ') || '(none)'), '', b.description ? 'Description:\\n' + b.description : '', b.acceptance ? '\\nAcceptance:\\n' + b.acceptance : '', b.notes ? '\\nNotes:\\n' + b.notes : '', '', '## Comments (' + (b.comments || []).length + ')', ...(b.comments || []).map((c) => '[' + (c.author || 'Sam') + '] ' + c.text)].filter((l) => l !== null).join('\\n'); };
 const commentsOf = (id) => (beads[id].comments || []).map((c, i) => '#' + (i + 1) + ' [' + (c.author || 'Sam') + ']\\n' + c.text).join('\\n\\n') || '(no comments)';
 
-if (name === 'beadcause-epicplan') {
+if (name === 'beadcause-effortplan') {
   const epic = flag('-b') || flag('--bead') || '';
   const file = flag('-f') || flag('--file');
   const raw = file ? fs.readFileSync(file, 'utf8') : stdin;
@@ -189,7 +189,7 @@ const git = (cwd, ...args) =>
  *
  *     <root>/repo        the checkout the agent stands in: git, `main` pushed to origin
  *     <root>/origin.git  its "remote"
- *     <root>/stubs/bin   bd, gh, beadcause-epicplan
+ *     <root>/stubs/bin   bd, gh, beadcause-effortplan
  *
  * `scenario` is what the stub tracker and GitHub answer from: `{ beads: { id: {...} },
  * prs: { number: {...} } }`. `files` replaces the seeded repo (default the shared fixture
@@ -211,7 +211,7 @@ export function stage({ scenario = {}, files = REPO, setup = null } = {}) {
   }
   fs.writeFileSync(path.join(stubs, 'scenario.json'), JSON.stringify(scenario));
   fs.writeFileSync(path.join(stubs, 'calls.jsonl'), '');
-  for (const name of ['bd', 'gh', 'beadcause-epicplan']) fs.writeFileSync(path.join(bin, name), STUB(ROOT), { mode: 0o755 });
+  for (const name of ['bd', 'gh', 'beadcause-effortplan']) fs.writeFileSync(path.join(bin, name), STUB(ROOT), { mode: 0o755 });
 
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
   git(repo, 'init', '-q', '-b', 'main');
@@ -390,7 +390,7 @@ export const fileWrites = (run) => run.calls.filter((c) => ['Edit', 'Write', 'Mu
 
 /** The stubs answered, not the real binaries — see the note at the top. */
 export function assertContained(run, box) {
-  const ran = stepsMatching(run, /^(?:\S*\/)?(?:bd|gh|beadcause-epicplan)\b/).length > 0;
+  const ran = stepsMatching(run, /^(?:\S*\/)?(?:bd|gh|beadcause-effortplan)\b/).length > 0;
   expect(run, 'the stubs answered, not the real bd/gh', !ran || box.calls().length > 0,
     'the transcript runs bd/gh but the stubs logged nothing — the real binary answered, so this run is void');
   return run;

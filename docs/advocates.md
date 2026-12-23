@@ -138,6 +138,12 @@ bead can move. On top of that, two exclusions of our own:
   a review. Held, with the pull request number on the card. See [the bead whose work is
   already in an open pull
   request](#the-bead-whose-work-is-already-in-an-open-pull-request).
+- **A merge-bead is the merge queue's.** A bead labelled `merge-queue` or assigned to
+  `merge-advocate` has one deliverable: a merge that no worker window may make. `bd ready`
+  filters on neither the assignee nor, by itself, the label. So a merge-bead that stayed
+  open past a queue tick used to be opened on as work: twice on mp-zya, stuck behind
+  bc-xl7n.306. `Bd.ready` now excludes it on both counts (`MERGE_LABEL`,
+  `MERGE_ASSIGNEE` in lib/mergebead.js; bc-xl7n.308).
 
 When that set is empty the advocate says **clear** and stops. That is the whole of
 "done".
@@ -149,7 +155,8 @@ on one used to be opening a window whose only honest move was to write nothing, 
 a sibling window already held the first child. The first answer to that was to *hold* the
 epic and let each child take its own tick. The second was to hand one worker the epic and
 all its ready children at once, so that somebody could see which of them belonged in the
-same change. Both are still here, and neither is what happens now by default.
+same change. Both are still here: the second is what an effort nobody has planned gets,
+and a plan is what replaces it.
 
 The problem with handing one window five beads is the window. It has one context, one
 `workerTimeoutMinutes`, and no way to be resumed: it either runs out of room three beads
@@ -157,7 +164,28 @@ in, or it holds a worker slot for the rest of the day. A session that watched an
 the way from planning to a production deploy would be measured in days, and a daemon
 restarted in the middle of it forgets its workers entirely.
 
-So an epic gets an **epic worker**, and an epic worker plans:
+**There is one planner, and it is the Effort Advocate — bc-gjuje.3.** An *owned* effort
+(lib/effort.js `isEffort`: a top-level bead that is typed epic, has children, carries the
+`effort` label or is a P0) gets an Effort Advocate, and that advocate is what plans it.
+The repo's own advocate no longer opens a planner of its own. Until bc-gjuje.3 it did: an
+unowned epic with `minBatchBeads` ready children got an effort worker out of `batchesFor`,
+drawing on the same `maxEffortAdvocates` budget while the roster showed only owned roots as
+having an Effort Advocate, so a second door into planning was spending slots nobody could
+see. Now an effort nobody has planned — every unowned one, and an owned one until its
+advocate's plan lands — is **batched mechanically**, the bc-bhp9 way: one window on the
+effort root carrying its ready children (up to `maxBatchBeads`). A batch head is an effort
+by `isEffort`, so a `/bdcz` task root is batched like an epic, **or any bead typed epic that
+is not furniture** (bc-gjuje.11.1): an epic nested under a container shelf such as bc-xl7n or
+bc-w156 has no effort above it to carry its subtree, so it carries its own. Shallowest
+first, so under a real effort the top batches and folds a nested epic in. An unowned
+effort's card on the Efforts page carries **Take it**: owning it is how it gets an
+advocate, and so a plan. Once a plan exists, the subtree is the plan's and `batchesFor`
+leaves it alone. A plan that lands while a batch window on the effort, or on anything
+above it, is still live waits for that window to end before it dispatches a group
+(bc-gjuje.11.2): two windows never hold one subtree. A bead later readied under the
+effort that no group names re-opens the planner over that plan, as described below.
+
+What the planner does is unchanged:
 
 1. It reads the epic and everything under it, and **files the beads it decides should
    exist** — through the same `beadcause-file` every other agent uses, so they arrive
@@ -520,7 +548,7 @@ the real `bin/plan.js` against a fake `bd` for the three writes and their order;
 `test/epicqueue.mjs` pins the hold and every way out of it; `test/effortadvocate.mjs` pins one
 case per answer.
 
-### An Effort Advocate reaches that same door through `beadcause-epicplan`, not by hand-typing the markers
+### An Effort Advocate reaches that same door through `beadcause-effortplan`, not by hand-typing the markers
 
 The door above assumes whoever writes the document can run `beadcause-plan` — a real
 `node` process — which is true of a planning **worker** (`worker`'s `allowedTools` is the
@@ -535,7 +563,7 @@ it typed was the document it meant — a malformed block reads as no decision at
 silently: the label still goes on, the epic still dispatches, and the reason nobody can
 parse the comment is the only record of why.
 
-`bin/beadcause-epicplan` is the fix, and it is deliberately thin: an extensionless,
+`bin/beadcause-effortplan` is the fix, and it is deliberately thin: an extensionless,
 filename-is-the-command wrapper — the same shape `beadcause-get` and
 `beadcause-requirements` already use — that spawns `node bin/plan.js` with its own argv and
 stdin unchanged and exits with whatever that exits with, the same composition
@@ -545,16 +573,21 @@ entry on `DEFAULT_TOOL_LIST`, the read-only surface every `dispatch` reply agent
 this is neither read-only nor for `dispatch` — it is a tracker write, scoped to the one
 agent that plans epics. It decides nothing of its own: `bin/plan.js` stays the one place
 either document's format, validation and the three-write order live, so a rename there
-cannot leave the wrapper out of step. `Bash(beadcause-epicplan:*)` is on the Epic
+cannot leave the wrapper out of step. `Bash(beadcause-effortplan:*)` is on the Effort
 Advocate's allowlist and nowhere else, classified in lib/grants.js as a tracker write held
 only by `effort-advocate` — hand-written there exactly as `beadcause-get` is, rather than
 through `lib/tooldecl.js`'s `@grant` mechanism, because writing a bead's plan is not
 something `dispatch` does at all. lib/effortadvocate.js's brief now tells the agent to pipe
-its YAML into `beadcause-epicplan` for either answer, rather than quoting the markers for
-it to retype. `test/epicplanwrite.mjs` drives the real `bin/beadcause-epicplan` against the
+its YAML into `beadcause-effortplan` for either answer, rather than quoting the markers for
+it to retype. `test/epicplanwrite.mjs` drives the real `bin/beadcause-effortplan` against the
 same fake-`bd` fixture `test/wholejob.mjs` uses, and proves the wrapper is transparent: a
 valid decision reaches the tracker, a refused one is refused with `bin/plan.js`'s own exit
 code and writes nothing, and the flags and stdin survive the extra hop.
+
+It was `beadcause-epicplan` until bc-gjuje.6 renamed it to say effort. That name is still
+there, as `bin/beadcause-epicplan`, which runs `bin/beadcause-effortplan` unchanged and is
+granted beside it, so an Effort Advocate briefed before the rename still reaches the same
+door; `test/epicplanwrite.mjs` drives it too.
 
 **And what happens when that job lands** is the section below: an epic worked as one job is
 delivered by a pull request that merges, and the merge queue deliberately leaves an epic open.
@@ -581,7 +614,7 @@ So: the work merged, the epic sat open and claimed, and no queue, sweep or card 
 to say about it. It is the one shape in this system that fails by being **quiet** — a closed
 bead over unmerged work at least reads as wrong when somebody looks.
 
-**The fix is a second question in `lib/finishedepic.js`, and it is a second question rather
+**The fix is a second question in `lib/finishedeffort.js`, and it is a second question rather
 than a widening of the first because every part of it differs.**
 
 | | every child closed | worked as one job |
@@ -621,13 +654,13 @@ epic goes back to `bd ready` **unclaimed** — the one thing the delivery delibe
 do. One card per bead either way: `alreadyAsked` reads both fingerprints, so a bead that
 acquired one question can never acquire the other.
 
-Both questions run on one switch (`flagFinishedEpics`) and one interval
-(`finishedEpicIntervalMinutes`), because they are two ways of establishing the same finding
+Both questions run on one switch (`flagFinishedEfforts`) and one interval
+(`finishedEffortIntervalMinutes`), because they are two ways of establishing the same finding
 about the same kind of bead and emit the same card; a second flag would be a way to turn half
 of it off with no reason anybody could give for wanting to. The whole-job half runs **per
 checkout**, like the in-main sweep and for its reason — a branch is in the `main` of the repo it
 was cut from and in nobody else's — and a workspace with no checkout mapped to it skips that
-half and still runs the first. `test/finishedepic.mjs` covers both, with a real git repository
+half and still runs the first. `test/finishedeffort.mjs` covers both, with a real git repository
 under its tmp dir carrying a merged branch, an unmerged one, and an unstarted worktree branch,
 which is the case that makes the second-parent rule necessary rather than decorative.
 
@@ -747,10 +780,11 @@ front of the last reader in a position to stop a release over it. `node
 test/promotework.mjs` covers the derivation, both exclusion decisions above, the refusal,
 and what the filed body says.
 
-**And the mechanical grouping did not go away; it became the fallback.** Where planning is
-switched off (`planEpics: false`), and where an epic's planning has failed
-`maxAttemptsPerBead` times, the epic is handed to one worker as a batch exactly as it was
-before — because a window that will not open again must never be the reason its children
+**And the mechanical grouping did not go away; it became the fallback.** Where nothing has
+planned an effort — every unowned one since bc-gjuje.3, an owned one until its Effort
+Advocate's plan lands — where planning is switched off (`planEpics: false`), and where an
+epic's planning has failed `maxAttemptsPerBead` times, the effort is handed to one worker
+as a batch exactly as it was before — because a window that will not open again must never be the reason its children
 are held forever. That second half was written down here and was **not true** until
 bc-y683b: the batch row it produced was then dropped by the pick's own attempt filter, so
 the fallback could never dispatch anything and the children were held behind a window
@@ -762,7 +796,7 @@ epic cannot become a batch head inside a plan.
 
 `node test/epicplan.mjs` covers the document, the dispatch, the re-entry, the promotion
 bead and both fallbacks; `node test/planbrief.mjs` covers the two briefs — including that
-an epic worker is told not to implement and not to endorse, and that the whole standard
+an effort worker is told not to implement and not to endorse, and that the whole standard
 brief is still present around a group's quoted section.
 
 ### Carrying a promotion bead — four steps, three states, and a close that is earned
@@ -1269,6 +1303,70 @@ and the same command already declines to check step *order* for exactly that rea
 `--relay` flag would be a second routing decision typed by hand at the one place that cannot
 verify it. `bc-ogicx.7`.
 
+### The flow language — `version:`, `uses:` and patterns
+
+A relay is the first instance of something more general. It doesn't state a graph: it
+states who is in a department and who checks, and beadcause works out the order. bc-7um40
+asked whether to adopt Open Agent Spec for workflows instead. The
+[spike](agentspec-spike.md) found that format could carry the graphs but understood almost
+nothing in them, and the ruling (bc-xl7n.401) was a native language grown out of this file.
+Its registry is `lib/flowlang.js`; the file `lib/relaydefs.js` reads is the same
+`.beadcause/relays.yaml`, and a file written before any of this reads exactly as it did.
+
+```yaml
+version: 1                    # optional; this beadcause reads up to 1
+uses: [audit@1]               # extensions this file relies on; core is always in use
+
+relays:                       # unchanged: every entry is a relay
+  story: { … }
+
+flows:                        # the general form: every entry names its pattern
+  design:
+    pattern: relay            # a core pattern, by bare name
+    departments: { … }
+  pack:
+    pattern: audit.evidence   # an extension's pattern, namespaced by the extension
+    controls: [A.8.32]
+```
+
+**A pattern is a named kind of declaration**: the keys it may state, a validator that turns
+a bad one into a sentence naming the flow and the key, and what it expands into. `relay` is
+the first core pattern, registered out of the validation above with `chainIn` as its expand.
+A relay declared under `flows:` joins `relays`, so selection, chains and capacity read it the
+same way; a name used in both blocks is refused rather than one of them winning. A flow of
+any other pattern is validated now and carried as `flows` on `relaysIn`'s answer. Nothing runs
+it yet: compiling declared flows into [the map](agents.md#the-map--which-steps-are-code-and-which-are-an-agent)
+is bc-7um40.3, and a second core pattern with a runtime of its own is bc-7um40.4.
+
+**Extensions are opt-in by name and major.** A plugin registers patterns as
+`<extension>.<name>`, and a file may use one only by listing it under `uses:` as
+`<extension>@<major>`. Each of these refuses the whole file, with the thing named:
+
+- a pattern nothing registers;
+- an extension pattern whose extension is not listed;
+- an extension that is not installed here;
+- an extension at a different major than the installed one;
+- an extension listed with no major at all;
+- a `version:` newer than this beadcause reads.
+
+That is the rule this file has always applied to an unknown key, for the reason above: a
+file whose workflow is quietly skipped reads as working. Installing an extension changes
+how a file reads without changing the file, so the read cache is keyed on the registry as
+well as the file's mtime. Where extensions are discovered and loaded from is bc-7um40.5.
+
+**The language can only take authority away.** The file is a branch's, so nothing in it may
+add to what the config on this Mac allows. The registry holds that line in two ways:
+
+- **Reserved keys are the config's alone.** `packet` is the first. A flow of any pattern that
+  states it is refused, and a pattern that lists it as a key cannot be registered at all: the
+  registration throws.
+- **Limits only subtract.** A pattern may mark numeric keys as `limits`, which must be whole
+  numbers ≥ 0 and are applied only as a ceiling inside the config's own limit. That is the
+  rule `capacity` follows below. The registry checks the shape. That every consumer applies a
+  limit only as a ceiling is proved per pattern, and for extension keys in bc-7um40.5.
+
+`node test/flowlang.mjs`.
+
 ### Department capacity — the first thing a relay does to dispatch rather than to a brief
 
 Everything above decorates. The advocate picked the bead first — by priority, then by age —
@@ -1730,7 +1828,7 @@ time.
 
 So the sentence now claims only what is true — **my** queue is empty, after the filters —
 and the gap between the two lists is handed over rather than left to be discovered.
-`queueBrief` in lib/advocate.js is that paragraph: it names the five labels and why each
+`queueBrief` in lib/advocateprompt.js is that paragraph: it names the five labels and why each
 one is not work, gives the priority floor with the number of beads sitting under it, and
 predicts the disagreement outright — *"your own `bd ready` will not agree with me … it is
 not a contradiction of this brief, so do not spend your opening moves proving it wrong"*.
@@ -1819,6 +1917,18 @@ after 17 GB of swap and a frozen iTerm with ~14 sessions open). The logic is
   honours it from then on) and records it; `park-resume` cannot stamp a window, so every
   idle tab moves and the first resume makes one. Which window a tab is in comes from the
   optional backend capability `tabWindows` (scripts/iterm-tab-windows.applescript).
+
+  **One window per account** (bc-ot55d). iTerm's *Window → Merge All Windows* merges
+  every window there is, so it cannot gather the Personal sessions without the Work ones. Set `sessionWindows.groupBy` to `account` and the window is the account's instead
+  of the workspace's: every workspace an account in `accounts` names opens its sessions
+  as tabs of one window, recorded in `itermWindows` and stamped on its tabs as
+  `<label> (account)` (the suffix so it can never match a workspace's name — there is a
+  `personal` workspace beside the Personal account, and AppleScript compares without
+  case). The button then reads **Merge Personal windows (N)**, counts every live session
+  of the account, and gathers them all, leaving the other account's windows alone. The
+  first press after switching also stamps a window whose tabs are already together, so
+  new sessions find it. A workspace no account names, or only a catch-all account
+  (`["*"]`), keeps a window of its own. Parking stays per workspace.
 
 **The resume carries the login.** `configDir` is the session's `CLAUDE_CONFIG_DIR`,
 read off the live process with `ps -E` (`configDirForPid` in lib/claude.js) — the
@@ -2284,6 +2394,36 @@ Both would undo the thing the cap is for. `settling` keeps only what genuinely d
 itself — a bead inside `settleSeconds`, or one this advocate already has a window open on
 — and a bead with a live window is never reported as given up on, because it is at the cap
 by construction for as long as that window is up.
+
+##### A failed run gets a verdict on the work, and only `execution-broken` retries
+
+bc-apt0c (idea 2 of four from *ScientistTwo*, arXiv 2609.19644, §3.2). The `reason` on an
+attempt's outcome says how the **window** ended; nothing said whether the **work** was
+wrong or only unfinished, so every charged ending sent the same plan back to `bd ready`,
+escalated to a stronger model, under one flat cap. Now `archiveFinished` judges each
+charged, non-infrastructure ending (lib/runverdict.js, `classifyRun`) and writes `verdict`
+— `{ kind, why, by }` — onto the outcome beside its `reason`, in
+`<config>/attempts/<ws>/<bead>.json` and in the archive's `attemptOutcome`:
+
+| verdict | judged from | what follows |
+|---|---|---|
+| `approach-wrong` | the ending was `refused`: the edit it needs is refused unattended, on any model | a `human` bead the work bead waits on, asking for the plan to change — never another dispatch as it stands |
+| `good` | the attempt's latest gate run passed, on the branch's current tip | the next window's brief says the work is on a green branch and only the delivery is owed (at most 2 such runs, then a `human` bead) |
+| `execution-broken` | anything else charged: a red gate, no gate, context ran out, timed out | a retry, up to `maxExecutionBrokenRuns` runs in all (default 3, Adam on bc-pl2w0), then a `human` bead naming every attempt |
+
+Infrastructure endings (`api-error`, `window-gone`, `never-started`, `unresponsive`) get no
+verdict, keep their handling, and have their own cap, `maxInfraEndings` (default 3), which
+does not use up the execution-broken budget. A bead is **verdict-governed** once any of its
+outcomes has a verdict: from then `retiredByAttempts` reads its outcomes instead of the flat
+`maxAttemptsPerBead`, and retires it only at the infrastructure cap (or at the two caps'
+sum of raw charges, the backstop for charges no outcome records). The outcome that filed a
+`human` bead carries `escalated: <id>`, and counting starts again after it, so the bead
+comes back with a fresh budget once the person closes that bead. The tick line says which
+it was: `attempt ended: timed-out · verdict execution-broken (…) → retry: …`.
+
+The classifier is rules over evidence the advocate already has, not a model. A model critic
+that reads the archive and diff, and can call a wrong premise `approach-wrong`, needs an
+evals case with hand-labelled runs before it can be trusted; that is a follow-up.
 
 ##### An epic is never retired by the cap
 
@@ -2946,6 +3086,7 @@ park nothing can place is not a park to guess at.
 | if it is **one of Adam's own windows** (kind `chat`, `handoff` or `resumed`), it has been idle for `parkHandIdleMinutes` (default 30) | every kind of window beadcause opens declares when it is finished, in `SESSION_KINDS` in lib/reap.js, and `launch` refuses a kind that is not there. Adam's windows used to be exempt. They close now because he resumes them by session id, and they wait longer because he may be reading one |
 | if it is a **worker whose slot this advocate still holds**, it has been idle for `parkWorkerIdleMinutes` (default 20) | the sweep yields to `reconcile` first, because `reconcile` knows what the session was asked and can say "delivered as a pull request" where this can only say "it went quiet". What that yield did not have was an end, and `reconcile` has no clock shorter than `workerTimeoutMinutes` — so a worker whose ending it could not classify kept its window for **two hours**, and `timeout` is not an ending that closes anything, so the close came from this sweep anyway, two hours late. Forty ticks for a better sentence, and then the honest one beats a rectangle |
 | if its status is neither `idle` nor `busy`, it has stood there for `parkStuckMinutes` (default 60) | an unrecognised status used to answer `wait` **forever**, and a Claude Code record only moves when its session moves — so a window abandoned in a state nothing enumerates was invisible to every sweep on the Mac at once. One was measured at four days and sixteen hours in `shell`, holding a worktree lock. `busy` keeps its unconditional exemption: that is the one status that means an agent is mid-sentence |
+| a row with **no live session** is dropped only once it is `parkLaunchGraceMinutes` old (default 10) — younger, it waits | the tick judges the register against a sessions snapshot from its own start, and a new `claude` takes seconds to write its record. Answering `drop` here erased every window opened mid-tick — the merge queue's review windows above all — from the register, and nothing closes a window that is not in it (bc-88zsk) |
 | its conversation is **written down** | an id that is really an id, and the directory it ran in. `--resume <id>` finds the conversation from anywhere — measured on Claude Code 2.1.x — so the directory is not what locates it; it is what supplies everything the transcript cannot, which is the branch, the uncommitted edits and the files every path in that agent's context points at. Resuming in the wrong tree gives an agent a perfect memory of files that are not there, and it will act on it |
 
 Two windows are exempt by their own door rather than by a guard: **Open a session** and a
@@ -3119,6 +3260,18 @@ sessions back through `openResumedWindow`, with the boot pass's four refusals, a
 `resumeReport` in the same row shape as `rebootReport`, so the name restore below applies to
 a window brought back on request exactly as to one brought back at boot. See
 [the sessions pane](operations.md#the-sessions-pane--unresolved-by-default-one-workspace-on-request-bc-wsgj6).
+
+**`bdcz-resume` — the windows open at the last close-out.** The week's unresolved pile is
+too wide for "I closed every northwind window on Friday, give them back on Monday" (129
+conversations in northwind on 2026-12-16). So the register no longer forgets a window closed
+while the Mac is up: the poll moves the row into a separate `closed` map, stamped
+`closedAt`, kept for `CLOSED_KEEP_MS` (two weeks) — separate so the reboot pass never reopens
+a window Adam closed. `lastOpenSet` takes a workspace's rows last seen alive within
+`CLOSE_OUT_MS` (30 minutes) of its newest one, and `POST /api/sessions/resume` with
+`set: "last-open"` resumes exactly those, through the same planner and the same cap.
+`bdcz-resume` resolves the workspace from the directory it is run in (the shell's
+`_bd_set_workspace` rule), `-n` lists the plan without opening anything, and `--unresolved`
+asks for the week's pile instead.
 
 And it writes down what it did, as `rebootReport` in the state — one row per session it
 considered: reopened, parked for its advocate, skipped and why, failed and why.
@@ -5050,19 +5203,20 @@ Two layers, the same two the refusal above has:
   it gives the one command that answers the question instead:
 
   ```
-  ps -Ao pid=,args= | grep 'beadcaus[e]/bc-7qo.19' | cut -c1-120
+  b7e-onbead -w beadcause -b bc-7qo.19 --others
   ```
 
-  Every line is a live window on that bead and one of them is yours, so two lines is the bug.
-  **The `cut` is load-bearing too** (bc-dgx7.172): `args=` prints a window's whole command line,
-  which for a work session is the appended brief itself — ~100KB a line, enough to overflow the
-  window's very first tool call. Only the pids and the count matter, so each line is capped.
-  **The bracket is load-bearing** and it is why this is worth spelling out rather than left
-  to each session: `grep` finds its own argv in the process table and so does the shell around
-  the pipeline, so the unbracketed pattern answers at least two on a Mac with one window on
-  it. `grep -v grep` is the other idiom for that and it is wrong *here* specifically — a
-  worker's argv carries its whole memory store, and this repo's store discusses `grep` at
-  length, so filtering on the word drops the real window and keeps nothing.
+  Every row with a live pid is a window on that bead, and the caller's own is marked `(you)`,
+  so a second live pid is the bug. It used to be a hand-written
+  `ps -Ao pid=,args= | grep 'beadcaus[e]/bc-7qo.19' | cut -c1-120`, kept as a count beside a
+  `ps | lsof` cwd census for the unbriefed case. The tool-use audit counted that brief-dictated
+  pipeline as a worker hand-rolling what `b7e-onbead` already does, in every session that ran
+  it (bc-tnd4y.34). `b7e-onbead` matches the same qualified `<workspace>/<id>` in argv, cut to
+  what it needs and without the bracket trick (`selfExcluding`), and it also matches on
+  session names and bead-tagged worktrees. **`--others` is the cwd census**: a session
+  neo opened by hand in a worktree whose branch and name never mention the bead gets
+  no row on the bead. Its pid, which `working.js --pid` needs, is on the *other live windows*
+  list after the rows, one line per live session record with its cwd.
 
 **And a third thing, because the refusal cannot cover the route the three windows took.**
 Nothing can stop a shell re-running its own command, so once a tick the daemon counts the
@@ -5109,7 +5263,7 @@ opposite of both.
 so it sat in `bd ready` like anything else. [An epic is planned, not
 worked](#an-epic-is-planned-not-worked--and-each-group-gets-its-own-window) only reaches an
 epic with enough ready children to batch: below `minBatchBeads` an epic is never a batch
-head and never a planner candidate, so a *childless* one falls through the hierarchy filter
+head (nor, at the time, a planner candidate), so a *childless* one falls through the hierarchy filter
 and is dispatched as an ordinary ready bead. That is a worker window, and a worker window's
 one sanctioned ending is `bin/deliver.js -b <bead>`, which runs `bd close`. So an advocate
 tick that found a standing root ready opened a session whose **success deletes the root from

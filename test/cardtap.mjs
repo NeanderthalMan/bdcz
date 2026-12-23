@@ -156,7 +156,9 @@ vm.runInContext(
   [
     lift(APP, 'const esc = ('),
     lift(APP, 'const shutCardAct = ('),
-    lift(APP, 'function cardTopHtml(q)'),
+    lift(APP, 'function menuHtml(key)'),
+    lift(APP, 'function kebabHtml(key'),
+    lift(APP, 'function cardTopHtml(q, meta'),
     lift(APP, 'function agentCardHtml(q)'),
     lift(APP, 'function cardHtml(q)'),
     lift(APP, 'const CARD_BODY_KEEPS_TAP'),

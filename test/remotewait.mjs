@@ -157,11 +157,12 @@ await check('a waiting handoff is opened once, attached to its window, with the 
   const seen = new Set();
   const got = await rw.pollRemoteWaiting({ cfg, seen, ...deps });
   assert.equal(got.length, 1);
-  assert.equal(calls.fetched[0].url, `${URL_}/api/waiting`);
+  assert.equal(calls.fetched[0].url.split("?")[0], `${URL_}/api/waiting`);
   assert.equal(calls.fetched[0].token, 'theirs');
   assert.equal(calls.opened.length, 1);
-  assert.match(calls.opened[0], /^ssh -t 'studio' 'tmux new-session -t '\\''bc-delmar'\\'' -s '\\''view-aaaaaaaa'\\''/);
-  assert.match(calls.opened[0], /select-window -t '\\''view-aaaaaaaa:@365'\\''/);
+  // A tab of the workspace's -CC watch, opened on that window (bc-su2xm), not an attach of its own.
+  assert.match(calls.opened[0], /^ssh -t 'studio' 'tmux -CC new-session -t '\\''bc-delmar'\\'' -s '\\''watch-bc-delmar'\\''/);
+  assert.match(calls.opened[0], /select-window -t '\\''watch-bc-delmar:@365'\\''/);
   assert.match(calls.notified[0].title, /dv-x1 is waiting on you/);
   await rw.pollRemoteWaiting({ cfg, seen, ...deps });
   assert.equal(calls.opened.length, 1, 'the same quiet spell is not opened twice');
@@ -177,15 +178,25 @@ await check('answered, then waiting again, is a new spell and opens again', asyn
   assert.equal(seen.size, 1, 'the old spell was dropped once the daemon stopped listing it');
 });
 
-await check('a viewer still open is not opened again — after a restart or a new spell (bc-dr874)', async () => {
+await check('a watch still open is not opened again — after a restart or a new spell (bc-dr874)', async () => {
+  // bc-su2xm shows a waiting row as a tab of its workspace's -CC watch, so the view to ask
+  // about is that watch: when it is up, its tab is selected and no second window opens.
   const { calls, deps } = harness({ body: { host: 'studio', rows: [row()] } });
   const asked = [];
-  const got = await rw.pollRemoteWaiting({ cfg, seen: new Set(), ...deps, attached: async (t, r) => (asked.push(rw.waitViewName(r)), true) });
-  assert.deepEqual(asked, ['view-aaaaaaaa'], 'tmux is asked about the very view the window would make');
+  const selected = [];
+  const got = await rw.pollRemoteWaiting({
+    cfg,
+    seen: new Set(),
+    ...deps,
+    attached: async (t, session) => (asked.push(session), true),
+    select: async (argv) => (selected.push(argv), true),
+    raise: async () => true,
+  });
+  assert.deepEqual(asked, ['bc-delmar'], "tmux is asked about the workspace's watch");
   assert.equal(calls.opened.length, 0, 'no second window to die on "duplicate session"');
+  assert.equal(selected.length, 1, 'its tab is brought to the front instead');
   assert.equal(calls.notified.length, 1, 'still told it is waiting');
-  assert.match(calls.notified[0].message, /already open/);
-  assert.equal(got[0].already, true);
+  assert.equal(got[0].how, 'selected');
 });
 
 await check('a viewer whose window was closed opens again', async () => {
@@ -194,7 +205,7 @@ await check('a viewer whose window was closed opens again', async () => {
   assert.equal(calls.opened.length, 1);
 });
 
-await check('the view check asks has-session for the wait view by name, not the watch name', async () => {
+await check('the view check asks has-session for a named view, or the watch by default', async () => {
   const c = wa.hasViewCommand({ ssh: 'studio', session: 'bc-delmar', view: 'view-aaaaaaaa' });
   assert.deepEqual(c.slice(0, 4), ['ssh', '-o', 'BatchMode=yes', 'studio']);
   assert.equal(c[4], `tmux has-session -t '=view-aaaaaaaa'`);
@@ -313,18 +324,78 @@ await check('the watcher runs on the active backend only', () => {
   assert.match(src, /if \(remoteWait\) clearInterval\(remoteWait\);\s*remoteWait = null/, 'stopped on stand-down');
 });
 
-await check('the remote notification comes from the attached window, after it is opened', async () => {
+await check('the remote notification comes after the tab is shown, and names no view (a -CC tab has no tty)', async () => {
   const { calls, deps } = harness({ body: { host: 'studio', socket: null, rows: [row()] } });
   const order = [];
   const open = async (cmd) => (order.push('open'), calls.opened.push(cmd), true);
   const notify = async (n) => (order.push('notify'), calls.notified.push(n), true);
   await rw.pollRemoteWaiting({ cfg, seen: new Set(), ...deps, open, notify });
   assert.deepEqual(order, ['open', 'notify']);
-  assert.match(calls.notified[0].view, /^view-/, 'names the view so the iTerm session can be found');
+  assert.equal(calls.notified[0].view, null, 'no OSC 9 into the -CC gateway: display notification instead');
   let asked = 0;
   const fellBack = await rw.notifyRemote({ title: 't', message: 'm', view: 'view-abc' }, { tries: 2, gapMs: 1, find: async () => (asked++, null) });
   assert.equal(asked, 2, 'looked for the window twice');
   assert.equal(fellBack, process.platform === 'darwin' ? fellBack : false, 'then fell back to display notification');
+});
+
+/* ------------------------------- a window chosen in the terminal sheet — bc-9z15f */
+
+const { createShowQueue, CONNECTED_MS, PENDING_MS, validHostName } = await import(path.join(ROOT, 'lib', 'showqueue.js'));
+
+await check('the poll names this host, so that daemon can list it', async () => {
+  const { calls, deps } = harness({ body: { rows: [] } });
+  await rw.pollRemoteWaiting({ cfg, seen: new Set(), ...deps, me: 'adams-macbook-pro-m4', platform: 'darwin' });
+  const u = new URL(calls.fetched[0].url);
+  assert.equal(u.searchParams.get('host'), 'adams-macbook-pro-m4');
+  assert.equal(u.searchParams.get('platform'), 'darwin');
+});
+
+await check('a requested window is shown once, on the target that answered, and said so', async () => {
+  const show = { workspace: 'delmar', session: 'bc-delmar', window: '@400', socket: null, title: 'dv-x2 · the thing', bead: 'dv-x2' };
+  const { calls, deps } = harness((i) => ({ body: { host: 'studio', rows: [], shows: i === 0 ? [show] : [] } }));
+  const got = await rw.pollRemoteWaiting({ cfg, seen: new Set(), ...deps });
+  assert.equal(got.length, 1);
+  assert.equal(got[0].requested, true);
+  assert.match(calls.opened[0], /select-window -t '\\''watch-bc-delmar:@400'\\''/);
+  assert.match(calls.notified[0].title, /Terminal on dv-x2/);
+  await rw.pollRemoteWaiting({ cfg, seen: new Set(), ...deps });
+  assert.equal(calls.opened.length, 1, 'the daemon handed it over once; the next poll has nothing');
+});
+
+await check('a show with no tmux place is skipped, not opened blind', async () => {
+  const { calls, deps } = harness({ body: { rows: [], shows: [{ workspace: 'delmar', session: 'bc-delmar' }] } });
+  assert.equal((await rw.pollRemoteWaiting({ cfg, seen: new Set(), ...deps })).length, 0);
+  assert.equal(calls.opened.length, 0);
+});
+
+await check('the queue: connected is a recent poll, never this host, newest first', () => {
+  let t = 1_000_000;
+  const q = createShowQueue({ now: () => t });
+  assert.equal(q.note('Not A Host'), false, 'a name with spaces or capitals is not recorded');
+  q.note('mac');
+  t += 1000;
+  q.note('adams-macbook-pro-m4', { platform: 'darwin' });
+  q.note('neo-studio');
+  assert.deepEqual(q.connected({ except: 'neo-studio' }).map((h) => h.host), ['adams-macbook-pro-m4', 'mac']);
+  assert.equal(q.isConnected('mac'), true);
+  t += CONNECTED_MS - 500;
+  assert.equal(q.isConnected('mac'), false, 'two minutes without a poll is gone');
+  assert.deepEqual(q.connected().map((h) => h.host).sort(), ['adams-macbook-pro-m4', 'neo-studio']);
+});
+
+await check('the queue: a request is taken once, by its own host, and goes stale', () => {
+  let t = 0;
+  const q = createShowQueue({ now: () => t });
+  assert.equal(q.enqueue('../etc', { window: '@1' }), false);
+  q.enqueue('mac', { window: '@1' });
+  q.enqueue('mac', { window: '@2' });
+  assert.deepEqual(q.take('m4'), [], 'another host gets nothing');
+  assert.deepEqual(q.take('mac').map((x) => x.window), ['@1', '@2']);
+  assert.deepEqual(q.take('mac'), [], 'handed over once');
+  q.enqueue('mac', { window: '@3' });
+  t += PENDING_MS;
+  assert.deepEqual(q.take('mac'), [], 'nobody collected it in ten minutes');
+  assert.equal(validHostName('neo-neo'), true);
 });
 
 console.log(`\n${ran - failures} passed${failures ? `, ${failures} FAILED` : ''}`);

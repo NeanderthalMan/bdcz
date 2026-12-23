@@ -47,7 +47,7 @@ import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.js';
 import { Bd } from '../lib/bd.js';
 import { take, describeTake } from '../lib/take.js';
-import { relaysIn } from '../lib/relaydefs.js';
+import { relaysIn, replacesConfig } from '../lib/relaydefs.js';
 import { relayFor } from '../lib/relay.js';
 
 const argv = process.argv.slice(2);
@@ -126,7 +126,7 @@ try {
   // same precedence lib/relaydefs.js's `relayDefFor` keeps.
   const root = repoRoot();
   const read = relaysIn(root);
-  const relays = read.defined ? Object.values(read.relays) : [relayFor(cfg, ws.name)].filter(Boolean);
+  const relays = replacesConfig(read) ? Object.values(read.relays) : [relayFor(cfg, ws.name)].filter(Boolean);
   result = await take(bd, ws, beadId, { release: RELEASE, dryRun: DRY_RUN, root, relays });
 } catch (err) {
   console.error(`b7e-take: ${beadId} — ${String(err?.message || err).split('\n')[0]}`);

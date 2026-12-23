@@ -49,7 +49,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-reviewwindow-'));
 process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
-const { resolveFor, reset, restart } = await import(LIB('resolvers.js'));
+const { answerFor, remember, resolveFor, reset, restart } = await import(LIB('resolvers.js'));
 const { sweepMergeQueue } = await import(LIB('mergequeue.js'));
 const { MERGE_ASSIGNEE, MERGE_LABEL, mergeBeadBody, nextReviewRound, reviewState, withReviewBlock } = await import(
   LIB('mergebead.js')
@@ -136,8 +136,10 @@ const resolve = async () => ({ unit: { key: 'demo/widgets' }, dir: '/tmp/widgets
  * wanted, and the real registry decides whether a window may open for it.
  */
 function daemon(state, { term = 'iterm-1', now = Date.parse('2026-08-18T13:45:00Z') } = {}) {
+  // The answer door goes through `answerFor` and the reviewer's door tags its window
+  // `review`, exactly as lib/server.js does (bc-xl7n.412) — pinned against the source below.
   const through = (kind) => async (entry, dir, outcome) => {
-    const out = await resolveFor(
+    const out = await (kind === 'answer' ? answerFor : resolveFor)(
       'demo/widgets',
       entry.spec.number,
       async () => {
@@ -155,6 +157,7 @@ function daemon(state, { term = 'iterm-1', now = Date.parse('2026-08-18T13:45:00
         branch: entry.spec.branch,
         owner: 'Adam',
         now,
+        kind,
         say: async (handle, text) => {
           state.said.push({ handle, text });
           return 'sent';
@@ -162,6 +165,7 @@ function daemon(state, { term = 'iterm-1', now = Date.parse('2026-08-18T13:45:00
       }
     );
     if (out?.error) return false;
+    if (out?.busy) return 'busy';
     return Boolean(out?.opened || out?.queued || out?.reused);
   };
   return { openReview: through('review'), openAnswer: through('answer') };
@@ -204,23 +208,51 @@ await check('AND A SECOND TICK OPENS NOTHING — ONE WINDOW PER PULL REQUEST', a
   assert.deepEqual(out.reviewing, ['zz-merge']);
 });
 
-await check('and the worker’s door cannot open one either while a reviewer holds it', async () => {
-  // The case a per-door registry would have missed entirely: an author editing the diff
-  // underneath the reviewer reading it. One window per pull request, whichever door.
+/**
+ * bc-xl7n.412, and the opposite of what this case used to assert. The answer door is only
+ * asked once a verdict is on the block (`reviewOutcome`, lib/reviewgate.js), so a reviewer
+ * still holding the pull request has finished reading — and when that window absorbed the
+ * door, #698 sat "waiting on the worker" for every sweep while its reviewer was told,
+ * fifteen times, that Adam had pressed Resolve conflicts.
+ */
+const CHANGES = {
+  round: 1,
+  verdict: 'changes',
+  reviewedSha: HEAD,
+  comments: [{ id: 'c1', body: 'this leaks a handle', severity: 'blocking' }],
+};
+
+await check('A CHANGES VERDICT OPENS THE WORKER EVEN WHILE THE REVIEWER’S WINDOW IS STILL UP', async () => {
   const state = fresh();
   await tick(fakeBd({ round: 0 }), state);
-  const answering = fakeBd({
-    round: 1,
-    verdict: 'changes',
-    reviewedSha: HEAD,
-    comments: [{ id: 'c1', body: 'this leaks a handle' }],
-  });
-  await tick(answering, state, { now: Date.parse('2026-08-18T13:50:00Z') });
+  const out = await tick(fakeBd(CHANGES), state, { now: Date.parse('2026-08-18T13:50:00Z') });
   assert.deepEqual(
     state.opened.map((o) => o.kind),
-    ['review'],
-    'the worker was opened on a branch a reviewer is reading'
+    ['review', 'answer'],
+    'the reviewer that wrote the verdict absorbed the worker’s door'
   );
+  assert.deepEqual(out.answering, ['zz-merge']);
+  assert.equal(state.said.length, 0, 'the reviewer was typed at instead of the worker being opened');
+});
+
+await check('AND A SECOND TICK NUDGES THE WORKER TRUTHFULLY — NOBODY PRESSED ANYTHING', async () => {
+  const state = fresh();
+  await tick(fakeBd({ round: 0 }), state);
+  await tick(fakeBd(CHANGES), state, { now: Date.parse('2026-08-18T13:50:00Z') });
+  await tick(fakeBd(CHANGES), state, { now: Date.parse('2026-08-18T13:51:00Z') });
+  assert.equal(state.opened.length, 2, 'a second worker was opened on the same review');
+  assert.equal(state.said.length, 1);
+  assert.doesNotMatch(state.said[0].text, /pressed Resolve conflicts/, 'the worker was told a press nobody made');
+  assert.match(state.said[0].text, /Nobody pressed anything/);
+});
+
+await check('and a conflict resolver on the pull request is waited for, not typed at', async () => {
+  const state = fresh();
+  remember('demo/widgets', 42, { branch: 'work-a', term: 'iterm-resolver' }, new Date('2026-08-18T13:44:00Z'));
+  const out = await tick(fakeBd(CHANGES), state);
+  assert.equal(state.opened.length, 0, 'a worker was opened underneath a resolver mid-merge');
+  assert.equal(state.said.length, 0, 'the resolver was told about review comments it cannot answer');
+  assert.deepEqual(out.answering, [], 'counted as answering when nobody is');
 });
 
 await check('A DAEMON RESTART DOES NOT OPEN A SECOND ONE EITHER', async () => {
@@ -298,7 +330,7 @@ await check('AND A SECOND ROUND IS HANDED THE COMMENTS AS THE BLOCK ACTUALLY STO
  * for its reason: a window opened without `agent` runs with the *worker's* reach, `bd close`
  * and `gh pr merge` both in it, over somebody else's branch.
  */
-check('the daemon reaches the reviewer’s door, through the registry, and honours openSessions', () => {
+await check('the daemon reaches the reviewer’s door, through the registry, and honours openSessions', () => {
   const src = fs.readFileSync(path.join(HERE, '..', 'lib', 'server.js'), 'utf8');
   const from = src.indexOf('openReview: async (entry, dir, outcome)');
   assert.ok(from > 0, 'the merge queue no longer wires a reviewer — re-point this check');
@@ -309,7 +341,7 @@ check('the daemon reaches the reviewer’s door, through the registry, and honou
   assert.match(body, /nextReviewRound\(/, 'a second round is opened under the round that has already finished');
 });
 
-check('AND THAT DOOR OPENS IT AS ITSELF, WHICH IS THE WHOLE ARGUMENT FOR THE KIND', () => {
+await check('AND THAT DOOR OPENS IT AS ITSELF, WHICH IS THE WHOLE ARGUMENT FOR THE KIND', () => {
   const src = fs.readFileSync(path.join(HERE, '..', 'lib', 'session.js'), 'utf8');
   const from = src.indexOf('export async function openReviewAdvocateSession');
   assert.ok(from > 0, 'openReviewAdvocateSession has been renamed — re-point this check');
@@ -317,6 +349,17 @@ check('AND THAT DOOR OPENS IT AS ITSELF, WHICH IS THE WHOLE ARGUMENT FOR THE KIN
   assert.match(body, /agent: REVIEW_ADVOCATE, bead: issue\.id/, 'the reviewer runs with a reach the foundation does not give it');
   assert.match(body, /reviewAdvocatePrompt\(/, 'and with a brief that is not its own');
   assert.match(body, /notesFor\(where, REVIEW_ADVOCATE,/, 'it is handed the worker’s notes — the defendant’s own file on the case');
+});
+
+await check('the daemon’s answer door goes through answerFor, and the reviewer’s window says what it is', () => {
+  const src = fs.readFileSync(path.join(HERE, '..', 'lib', 'server.js'), 'utf8');
+  const from = src.indexOf('openAnswer: async (entry, dir)');
+  assert.ok(from > 0, 'the merge queue no longer wires an answer door — re-point this check');
+  const body = src.slice(from, from + 1600);
+  assert.match(body, /await answerFor\(/, 'the answer door is back on a plain resolveFor, which a reviewer’s window absorbs');
+  assert.match(body, /outcome\?\.busy\) return 'busy'/, 'a busy pull request is reported as a worker on it');
+  const review = src.slice(src.indexOf('openReview: async (entry, dir, outcome)'), src.indexOf('openVeto: async'));
+  assert.match(review, /kind: 'review'/, 'the reviewer’s window is not tagged, so the answer door cannot tell it from the worker');
 });
 
 cleanupTmp(tmp);

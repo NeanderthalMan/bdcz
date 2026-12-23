@@ -118,7 +118,7 @@ const FOR = { lib: 'lib/prbase.js', app: 'p0RelayHtml', tick: 'lib/advocate.js',
 
 const tree = sandbox();
 for (const kind of KINDS) {
-  const answer = harness(ROOT, { kind, target: FOR[kind] });
+  const answer = harness(ROOT, { suites: SUITES, kind, target: FOR[kind] });
   const file = path.join(tree, 'test', `${answer.stem}.mjs`);
   fs.writeFileSync(file, answer.text);
 
@@ -145,15 +145,15 @@ for (const kind of KINDS) {
 
 check(
   'and the completion pass stays bounded — it repairs a shape, it does not assemble one',
-  KINDS.every((kind) => harness(ROOT, { kind, target: FOR[kind] }).added.length <= 8),
-  KINDS.map((kind) => `${kind}: ${harness(ROOT, { kind, target: FOR[kind] }).added.join(', ')}`).join('\n      ')
+  KINDS.every((kind) => harness(ROOT, { suites: SUITES, kind, target: FOR[kind] }).added.length <= 8),
+  KINDS.map((kind) => `${kind}: ${harness(ROOT, { suites: SUITES, kind, target: FOR[kind] }).added.join(', ')}`).join('\n      ')
 );
 
 {
   // The specific repair it exists for, and where it has to put it. `check` delegates to
   // `ok`/`bad` in most of this repo and they are declared beside it, not up in the preamble
   // — a three-line helper split across two sections of the file is worse than no helper.
-  const lib = harness(ROOT, { kind: 'lib', target: 'lib/prbase.js' });
+  const lib = harness(ROOT, { suites: SUITES, kind: 'lib', target: 'lib/prbase.js' });
   const usesOk = /\bok\(/.test(lib.text);
   const declaresOk = /^const ok = /m.test(lib.text);
   check('a helper the check helper calls is pulled in rather than left dangling', !usesOk || declaresOk, lib.added.join(', '));
@@ -340,8 +340,8 @@ check(
 
 check(
   'and it reaches the generated file, where it will be read before the suite is written',
-  ['p0card.mjs', 'p0bead.mjs', 'p0start.mjs'].every((f) => harness(ROOT, { kind: 'app', target: 'p0RelayHtml' }).text.includes(`test/${f}`)),
-  harness(ROOT, { kind: 'app', target: 'p0RelayHtml' }).text.split('\n').slice(0, 40).join('\n      ')
+  ['p0card.mjs', 'p0bead.mjs', 'p0start.mjs'].every((f) => harness(ROOT, { suites: SUITES, kind: 'app', target: 'p0RelayHtml' }).text.includes(`test/${f}`)),
+  harness(ROOT, { suites: SUITES, kind: 'app', target: 'p0RelayHtml' }).text.split('\n').slice(0, 40).join('\n      ')
 );
 
 {
@@ -351,8 +351,8 @@ check(
   check('a symbol the file does not declare is reported as unknown, not as clear', !unknown.known && unknown.suites.length === 0);
   check(
     'and the generated file says so rather than staying silent',
-    harness(ROOT, { kind: 'app', target: 'p0NoSuchThingHtml' }).text.includes('does not declare'),
-    harness(ROOT, { kind: 'app', target: 'p0NoSuchThingHtml' }).text.split('\n').slice(0, 30).join('\n      ')
+    harness(ROOT, { suites: SUITES, kind: 'app', target: 'p0NoSuchThingHtml' }).text.includes('does not declare'),
+    harness(ROOT, { suites: SUITES, kind: 'app', target: 'p0NoSuchThingHtml' }).text.split('\n').slice(0, 30).join('\n      ')
   );
 }
 
@@ -511,11 +511,11 @@ check('--like naming a suite that is not there is refused', run(['--like', 'test
   check('--name overrides the stem the target implies', run(['--kind', 'lib', '--for', 'lib/prbase.js', '--name', 'chosen']).out.includes('node test/chosen.mjs'));
 }
 
-throws('harness() refuses a kind it does not have', () => harness(ROOT, { kind: 'nonesuch' }));
-throws('and a --like that names nothing', () => harness(ROOT, { like: 'test/nosuchsuite.mjs' }));
+throws('harness() refuses a kind it does not have', () => harness(ROOT, { suites: SUITES, kind: 'nonesuch' }));
+throws('and a --like that names nothing', () => harness(ROOT, { suites: SUITES, like: 'test/nosuchsuite.mjs' }));
 
 {
-  const like = harness(ROOT, { like: 'test/plandispatch.mjs', target: 'lib/beadfiles.js' });
+  const like = harness(ROOT, { suites: SUITES, like: 'test/plandispatch.mjs', target: 'lib/beadfiles.js' });
   check('--like copies one suite slot by slot rather than voting', like.shape.basis === 'like' && like.shape.like === 'plandispatch.mjs');
   check(
     'and it is that suite, not the majority — its own ending, its own check helper',

@@ -594,12 +594,12 @@ const PROBE = `(() => {
      and is nobody's duplicate, which is why the notice is asked of the top bar only. */
   const spare = homes.find((a) => a.closest('.topbar'));
   /* The route to /admin. It was a row in the menu behind the mark (bc-khoe.5); since
-     bc-qzng7.1 it is a row of Settings → This machine, and Settings is the ⚙ button
-     beside the space picker (public/spacebar.js, since bc-qzng7.13). So the door to ask
-     about is that button. */
+     bc-qzng7.1 it is a row of Settings → This machine, and Settings is a row of the
+     mark's menu (public/accountbar.js, since bc-sw7x5; a ⚙ beside the space picker
+     before that). So the door to ask about is that row. */
   const chip = document.querySelector('#account-chip');
   const picker = document.querySelector('#space-pick');
-  const settingsDoor = document.querySelector('#space-settings');
+  const settingsDoor = document.querySelector('#open-settings');
   const hoisted = document.querySelector('#account-actions a[href="/admin"], #account-actions a[href="/admin.html"]');
   const plus = document.querySelector('#compose');
   const out = {

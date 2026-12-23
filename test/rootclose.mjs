@@ -34,6 +34,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -390,7 +391,7 @@ console.log('\nnothing here throws, and nothing here is silent\n');
 console.log('\nwired into the poll cycle, and reported when it breaks\n');
 
 {
-  const server = read('lib/server.js');
+  const server = daemonSource();
   check('the watcher is built once, beside the epic watch', /const strandWatch = createStrandWatch\(\{ bd \}\)/.test(server));
   check('and hung on the app, which is how the cycle reaches it', /^\s*strandWatch,$/m.test(server));
   check('the cycle calls it', /await sweepStranded\(\);/.test(server));

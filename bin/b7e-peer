@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+/**
+ * `b7e-peer` — read files, Claude settings and the pmset log off the other machine,
+ * read-only, into a per-session scratch dir: the one way in that five bc-tnd4y sessions
+ * each built for themselves.
+ *
+ *     b7e-peer [<host>] <path...> [--settings] [--log pmset --since <iso> --until <iso>]
+ *              [--out <dir>] [--json]
+ *     b7e-peer laptop ~/.claude/hooks --settings
+ *
+ * `<host>` is an ssh alias (`peerHost` in the config, default `laptop`); it is the first
+ * argument only when it is not a path. A `~/…` path typed here is the PEER's, not this
+ * machine's. Each path is copied (symlinks followed, so you get the content) under
+ * `<scratch>/<host>/<path>`, and one line per file gives size, mtime and the symlink target.
+ * `--settings` reads every `~/.claude*` settings.json on the peer and prints one row per
+ * statusLine and per hook command; `--log pmset` prints Sleep/Wake/Display events inside the
+ * window, converted to UTC.
+ *
+ * bc-tnd4y.21; the work is in lib/peer.js. Nothing is written on the peer, and nothing
+ * outside the scratch dir here.
+ *
+ * Exit codes: `0` ok. `2` refused — bad usage. `3` the peer could not be reached, each with
+ * its own line: `unreachable`, `host-key`, `auth`, `timeout`, `ssh-failed`, `remote-failed`,
+ * `copy-failed`. `4` a named path does not exist on the peer.
+ *
+ *     * @grant read
+ *
+ * reads files and settings off the peer over ssh into a scratch dir; writes nothing on the peer
+ *
+ * @grant read
+ */
+import '../lib/skillcall.js';
+import { loadConfig } from '../lib/config.js';
+import {
+  PeerError,
+  validHost,
+  listFiles,
+  copyFiles,
+  readSettings,
+  readPmset,
+  scratchDir,
+  localPath,
+} from '../lib/peer.js';
+
+const USAGE = `usage: b7e-peer [<host>] <path...> [--settings] [--log pmset --since <iso> --until <iso>] [--out <dir>] [--json]
+  <host>               an ssh alias (default: peerHost in the config, "laptop"); never an IP
+  <path...>            peer paths to copy into the scratch dir ("~/" is the peer's home)
+  --settings           statusLine and hooks rows from every ~/.claude* settings.json on the peer
+  --log pmset          Sleep/Wake/Display events from the peer's pmset log, in UTC
+  --since/--until <iso>  the window for --log (an offset-less time is read as UTC)
+  --out <dir>          scratch root (default: a per-session dir under the temp dir)
+  --json               the machine-readable form
+  -h, --help           this text`;
+
+function fail(msg, code) {
+  console.error(`b7e-peer: ${msg}`);
+  process.exit(code);
+}
+
+const args = process.argv.slice(2);
+if (args.includes('-h') || args.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const o = { settings: false, log: null, since: null, until: null, out: null, json: false };
+const pos = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  const val = () => {
+    if (i + 1 >= args.length) fail(`${a} needs a value\n${USAGE}`, 2);
+    return args[++i];
+  };
+  if (a === '--settings') o.settings = true;
+  else if (a === '--json') o.json = true;
+  else if (a === '--log') o.log = val();
+  else if (a === '--since') o.since = val();
+  else if (a === '--until') o.until = val();
+  else if (a === '--out') o.out = val();
+  else if (a.startsWith('-') && a !== '-') fail(`unknown option ${a}\n${USAGE}`, 2);
+  else pos.push(a);
+}
+
+const cfg = loadConfig();
+let host = cfg.peerHost || 'laptop';
+// The first word is a host unless it looks like a path.
+if (pos.length && !/[/~]/.test(pos[0]) && !pos[0].startsWith('.')) host = pos.shift();
+const paths = pos;
+
+if (!validHost(host)) fail(`${JSON.stringify(host)} is not an ssh alias (use a Host from ~/.ssh/config, not an address)`, 2);
+if (o.log && o.log !== 'pmset') fail(`--log knows only "pmset", not ${JSON.stringify(o.log)}`, 2);
+if (!paths.length && !o.settings && !o.log) fail(`nothing to read: give a path, --settings or --log pmset\n${USAGE}`, 2);
+
+const parseTime = (label, s) => {
+  if (!s) return null;
+  const d = new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(s) ? s : `${s}Z`);
+  if (Number.isNaN(d.getTime())) fail(`${label} ${JSON.stringify(s)} is not an ISO time`, 2);
+  return d;
+};
+const since = parseTime('--since', o.since);
+const until = parseTime('--until', o.until);
+
+const scratch = o.out || scratchDir();
+const result = { host, scratch, files: [], settings: null, pmset: null };
+let missing = 0;
+
+try {
+  if (paths.length) {
+    result.files = await listFiles(host, paths);
+    await copyFiles(host, result.files, scratch);
+    missing = result.files.filter((f) => f.kind === 'missing').length;
+    for (const f of result.files) f.local = f.kind === 'missing' || !f.readable ? null : localPath(scratch, host, f.path);
+  }
+  if (o.settings) result.settings = (await readSettings(host, scratch)).rows;
+  if (o.log) result.pmset = await readPmset(host, since, until);
+} catch (e) {
+  if (e instanceof PeerError) fail(`${e.kind}: ${host}: ${e.detail}`, 3);
+  throw e;
+}
+
+if (o.json) {
+  console.log(JSON.stringify(result, null, 2));
+} else {
+  console.log(`scratch: ${scratch}/${host}`);
+  for (const f of result.files) {
+    if (f.kind === 'missing') console.log(`missing  ${f.path}`);
+    else console.log(`${String(f.size).padStart(8)}  ${f.mtime || '-'}  ${f.path}${f.target ? ` -> ${f.target}` : ''}${f.readable ? '' : '  (dangling, not copied)'}`);
+  }
+  if (result.settings) {
+    console.log('settings:');
+    if (!result.settings.length) console.log('  (no statusLine or hooks found)');
+    for (const r of result.settings) {
+      const link = r.linkedTo ? ` [settings.json -> ${r.linkedTo}]` : '';
+      console.log(`  ${r.dir}  ${r.kind}  ${r.event}  ${r.matcher}  ${r.command}${link}`);
+    }
+  }
+  if (result.pmset) {
+    console.log('pmset (UTC):');
+    if (!result.pmset.length) console.log('  (no events in the window)');
+    for (const e of result.pmset) console.log(`  ${e.utc}  ${e.text}`);
+  }
+}
+process.exit(missing ? 4 : 0);

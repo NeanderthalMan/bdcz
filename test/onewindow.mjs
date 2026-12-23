@@ -180,16 +180,19 @@ await check('a resumed conversation is refused too — the park record says noth
 
 /* ------------------------------------------------------------------- the brief */
 
-await check('the brief tells a window how to find out it is not the only one', async () => {
+await check('the brief tells a window how to find out it is not the only one — b7e-onbead, not a hand-rolled ps', async () => {
   const text = workPromptFor('demo', openRow('zz-1'), 1, null, 'Adam', {});
-  assert.match(text, /ps -Ao pid=,args=/, 'the command that answers it, spelled out');
-  assert.match(text, /dem\[o\]\/zz-1/, 'the qualified id, in a pattern that cannot match the command itself');
-  // A window's argv is the whole brief (~100KB), and `args=` prints all of it: uncapped, the
-  // one-window check alone overflows the very first tool call (bc-dgx7.172).
-  assert.match(text, /grep 'dem\[o\]\/zz-1' \| cut -c1-\d+\n/, 'each line it prints is capped, so two windows stay readable');
+  // bc-tnd4y.34: the tool-use audit read a brief-dictated `ps | grep` count as a worker
+  // hand-rolling what b7e-onbead already does, so the brief names the tool for both halves.
+  assert.match(text, /b7e-onbead -w demo -b zz-1 --others\n/, 'one call: the windows on the bead, then every other live window by cwd');
+  assert.doesNotMatch(text, /ps -Ao/, 'no hand-rolled process census left to count');
+  assert.doesNotMatch(text, /xargs -n1 lsof/);
+  assert.match(text, /\(you\)/, 'it says how a window tells its own row apart');
+  assert.match(text, /`no live process` is a dead tree/, 'and that a dead branch row is not the live writer');
+  assert.match(text, /--pid <its pid>/, 'and the unbriefed writer still gets held by pid');
 });
 
-await check('and the pattern it gives cannot match the command line carrying it', () => {
+await check('selfExcluding cannot match the command line carrying it', () => {
   // The whole value of the check is that one window answers "1". `grep` finds its own
   // argv in the process table and so does the shell around the pipeline, so an unbracketed
   // pattern answers at least two on a Mac with one window open — and a window told to stop

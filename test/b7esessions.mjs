@@ -44,8 +44,10 @@ const iso = (ms) => new Date(ms).toISOString();
 
 fs.writeFileSync(
   path.join(config, 'config.json'),
-  JSON.stringify({ token: 'x', claudeSessionsDir: sessions, claudeProjectsDir: projects, ntfy: { enabled: false } }, null, 2)
+  JSON.stringify({ claudeSessionsDir: sessions, claudeProjectsDir: projects, ntfy: { enabled: false } }, null, 2)
 );
+// The token beside the config, never in it (bc-edydr) — inline, the first load would move it.
+fs.writeFileSync(path.join(config, 'api-token.key'), 'x\n', { mode: 0o600 });
 // Live: a record whose pid is ours.
 fs.writeFileSync(
   path.join(sessions, `${process.pid}.json`),

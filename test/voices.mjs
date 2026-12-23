@@ -32,6 +32,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -204,7 +205,7 @@ check('and lib/news.js takes the side from here rather than deciding again', /de
 // was first written against threw `bus is not defined` on the first deploy the daemon
 // settled (bc-gdub). What the check is *about* is the `rec.status === 'ok'` half — that an
 // unconfirmed ending clears nothing — and that half is untouched.
-const SERVER = read('lib/server.js');
+const SERVER = daemonSource();
 check('an unconfirmed deploy does not clear a previous failure', /rec\.status === 'ok'\) app\.bus\.emit\(deployClearEvent\(rec\)\)/.test(SERVER));
 
 check('a question is class 1', voiceOf('pushQuestion') === ANSWER);

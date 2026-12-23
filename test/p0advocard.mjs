@@ -25,7 +25,7 @@
  *    over a live window, and lib/reenter.js's sweep is what re-opens an idle one — so a
  *    button here whose only outcome is a 409 or a duplicate is worse than no button.
  *
- * 3. **Finished offers the close.** lib/finishedepic.js has already asked, on the bead,
+ * 3. **Finished offers the close.** lib/finishedeffort.js has already asked, on the bead,
  *    with a `decision` block; the only thing owed is the way in to the card it wrote, and
  *    that is `expand` — the inbox card with its options, its arm-then-confirm and its
  *    submit queue, never a second answer surface. Where the payload has no row for it —
@@ -421,7 +421,7 @@ check('per child, what ran on it — the live window and the archive', () => {
 
 check('ONE LEVEL, which is what "per child" means and what a `git log` each costs', () => {
   // A whole subtree would be one `/api/session-archive` — one `git log` — per descendant on
-  // one tap. lib/finishedepic.js asks the tracker the same one-level question for the same
+  // one tap. lib/finishedeffort.js asks the tracker the same one-level question for the same
   // reason, so the two can never disagree about what a child is.
   const c = card({ assigned: true, by: 'label' });
   c.tree.push(kid('bc-r2b5.2.1', { parent: 'bc-r2b5.2', depth: 2 }));

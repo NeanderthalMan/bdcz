@@ -436,8 +436,7 @@ await check('AND THE FIELD SAYS WHICH CREATE, which is what public/app.js branch
     // obvious next thing; the epic create went with the board, one pill to the right.
     home: 'bead',
     epics: 'epic',
-    // Still `chat` in the table, but no screen draws it since bc-qzng7.3: a `session`
-    // selection lands on Work, whose ＋ panel starts a chat as its first row.
+    // The Chats pill's ＋ starts a chat (a pill again since bc-vdfan).
     session: 'chat',
     // `bead` said `chat` for as long as that is what ＋ did there, and became `bead` the
     // day bc-khoe.27.3 put a form behind it. Promising a create nobody wrote is the
@@ -448,7 +447,9 @@ await check('AND THE FIELD SAYS WHICH CREATE, which is what public/app.js branch
   filter.set([]);
   assert.equal(filter.creates(), 'bead', 'the screen you land on stopped naming its create');
   filter.set(['session']);
-  assert.equal(filter.current(), 'epics', 'Chats did not land on Work');
+  assert.equal(filter.current(), 'session', 'Chats did not land on Chats');
+  assert.equal(filter.creates(), 'chat', 'Chats\' ＋ does not start a chat');
+  filter.set(['epics']);
   assert.equal(filter.creates(), 'epic', 'Work\'s ＋ is not the panel that starts a chat or an effort');
   // And nothing at all where there is no button, rather than a word a caller could act on.
   filter.set(['question']);
@@ -463,10 +464,8 @@ await check('＋ follows the lit pill, and the two queues have none', () => {
   assert.equal(filter.composes(), true, 'the default screen lost ＋');
   for (const id of SLICES) {
     filter.set([id]);
-    // `session` lands on Work since bc-qzng7.3 — see `set` in public/inboxfilter.js.
-    const lit = id === 'session' ? 'epics' : id;
-    assert.equal(filter.current(), lit, `${id} is not the lit pill after selecting it`);
-    assert.equal(filter.composes(), COMPOSE.includes(lit), `＋ is wrong on ${id}`);
+    assert.equal(filter.current(), id, `${id} is not the lit pill after selecting it`);
+    assert.equal(filter.composes(), COMPOSE.includes(id), `＋ is wrong on ${id}`);
   }
   // And back: a create that does not come back when you widen is a button you lose for
   // the rest of the session by having tapped Questions once.
@@ -486,8 +485,7 @@ await check('＋ and what it creates are one field, so they cannot disagree on a
   assert.equal(filter.creates(), 'bead', 'the screen you land on stopped naming its create');
   for (const id of SLICES) {
     filter.set([id]);
-    const lit = id === 'session' ? 'epics' : id;
-    assert.equal(filter.creates(), WHAT[lit] || '', `＋ creates the wrong thing on ${id}`);
+    assert.equal(filter.creates(), WHAT[id] || '', `＋ creates the wrong thing on ${id}`);
     assert.equal(filter.composes(), Boolean(filter.creates()), `＋ and its create disagree on ${id}`);
   }
 });
@@ -1748,18 +1746,22 @@ const MERGED = ['history', 'bead'];
  */
 const FILTERED = ['question', 'pr'];
 /**
- * The kind that is Work's since bc-qzng7.3: chats are drawn under the board, so the Chats
- * pill is gone and the Work pill stays lit under a `session` selection (`kinds`).
+ * The row's order since bc-vdfan, which Adam picked on the site map: Inbox, Chats, Work,
+ * the advocate console, Beads. Not the table's order — the table is the Kind filter's
+ * order too, and Chats there sits with the other rows Home holds from outside `bd`.
  */
-const WORKED = ['session'];
+const ROW = ['home', 'session', 'epics', 'advocates', 'beads'];
 
-await check('the row draws the six kinds, in the table’s order — two of them as one Beads pill', () => {
+await check('the row draws its kinds as pills, in the order Adam picked — two of them as one Beads pill', () => {
   // The copy, checked. viewbar.js is loaded on ten pages and inboxfilter.js on one,
   // so the row cannot read the table at paint time — which makes this the only thing
   // standing between "one place that knows" and two lists that drift.
   const drawn = rowPills();
-  const own = PILLS.filter((id) => !MERGED.includes(id) && !FILTERED.includes(id) && !WORKED.includes(id));
-  assert.deepEqual(drawn.slice(0, own.length + 1), [...own, 'beads'], `the row draws ${drawn.join(', ')}`);
+  assert.deepEqual(drawn.slice(0, ROW.length), ROW, `the row draws ${drawn.join(', ')}`);
+  // Every kind the row draws as a pill of its own is a kind in the table.
+  for (const id of ROW.filter((r) => r !== 'advocates' && r !== 'beads')) assert.ok(PILLS.includes(id), `${id} is not a kind`);
+  // And every kind in the table is somewhere on the row: its own pill, or one that took it in.
+  for (const id of PILLS) assert.ok(ROW.includes(id) || MERGED.includes(id) || FILTERED.includes(id), `${id} has no pill`);
   const at = VIEWBAR.indexOf("{ id: 'beads'");
   const row = VIEWBAR.slice(at, VIEWBAR.indexOf('\n', at));
   assert.ok(row.includes("views: ['history']"), 'the Beads pill is not lit on the ledger');
@@ -1769,8 +1771,8 @@ await check('the row draws the six kinds, in the table’s order — two of them
   assert.ok(home.includes("kinds: ['question', 'pr']"), 'Inbox is not lit under a Kind narrowing');
   const wat = VIEWBAR.indexOf("{ id: 'epics'");
   const workPill = VIEWBAR.slice(wat, VIEWBAR.indexOf('\n', wat));
-  assert.ok(workPill.includes("kinds: ['session']"), 'Work is not lit under an old Chats selection');
-  assert.ok(workPill.includes("views: ['advocates', 'releases', 'efforts']"), 'Work is not lit on its details panes');
+  assert.ok(!workPill.includes("kinds: ['session']"), 'Work is still lit under a Chats selection');
+  assert.ok(workPill.includes("views: ['releases', 'efforts', 'prs']"), 'Work is not lit on its details panes');
 });
 
 /**
@@ -1808,7 +1810,7 @@ await check('one pill carries a count, and it is Inbox', () => {
 
 await check('and every kind’s label is the same word in both files', () => {
   for (const k of list(model.KINDS)) {
-    if (MERGED.includes(k.id) || FILTERED.includes(k.id) || WORKED.includes(k.id)) continue;
+    if (MERGED.includes(k.id) || FILTERED.includes(k.id)) continue;
     const at = VIEWBAR.indexOf(`id: '${k.id}', kind: '${k.id}'`);
     assert.notEqual(at, -1, `${k.id} is in the table and not on the row`);
     const row = VIEWBAR.slice(at, VIEWBAR.indexOf('\n', at));
@@ -1825,7 +1827,7 @@ await check('no kind with a pill of its own leaves Home', () => {
     const at = VIEWBAR.indexOf(`id: '${k.id}', kind: '${k.id}'`);
     // The ledger left with its pill (bc-yjekg.3): the Beads pill's Closed and All sides
     // are where it is now, and what they link to is `aim` in viewbar.js, not this table.
-    if (MERGED.includes(k.id) || WORKED.includes(k.id)) continue;
+    if (MERGED.includes(k.id)) continue;
     const row = VIEWBAR.slice(at, VIEWBAR.indexOf('\n', at));
     assert.ok(!row.includes('href:'), `${k.id} navigates away from Home`);
   }
@@ -2004,10 +2006,11 @@ await check('and it outranks what is on disk, which is the whole point of the li
   assert.deepEqual(list(filter.selected()), ['pr'], 'the link landed on the last thing looked at');
 });
 
-await check('an old Chats link lands on Work, where the chats are', () => {
+await check('a Chats link lands on the Chats pill, the chats alone (bc-vdfan)', () => {
   const store = new Map([['beadcause.kinds', JSON.stringify(['question'])]]);
   const { filter } = load({ store, search: '?kind=session' });
-  assert.equal(filter.current(), 'epics', 'a Chats link landed on an Inbox narrowed to chats');
+  assert.equal(filter.current(), 'session', 'a Chats link did not land on Chats');
+  assert.equal(filter.creates(), 'chat', 'Chats\' ＋ does not start a chat');
 });
 
 await check('?kind=home is an unnarrowed Home, not a selection of nothing-matches', () => {

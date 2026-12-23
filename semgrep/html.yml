@@ -1,0 +1,45 @@
+# Markdown or a diagram turned into HTML and written into the page without DOMPurify —
+# bc-8d44l.
+#
+# `marked` does not sanitise: a bead description, a comment, an agent's reply or a doc in
+# a checkout is markdown somebody else wrote, and `<img src=x onerror=…>` in it is HTML
+# that runs on this origin, which holds the token. Every page that renders markdown here
+# runs it through `DOMPurify.sanitize` first (public/app.js `renderMarkdown`, mirror.js,
+# console.js …); this holds the next one to the same.
+#
+# Mermaid is a source too. Its own `securityLevel: 'strict'` sanitises the SVG it returns,
+# so a render under strict is allowlisted with that reason rather than wrapped twice.
+rules:
+  - id: markdown-html-unsanitised
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      HTML from marked or mermaid reaches innerHTML / outerHTML / insertAdjacentHTML
+      without DOMPurify.sanitize. Sanitise it, or — if the renderer already sanitises
+      (mermaid under securityLevel 'strict') — add it to semgrep/allowlist.json with
+      the reason.
+    metadata:
+      bead: bc-8d44l
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: marked.parse(...)
+          - pattern: marked.parseInline(...)
+          - pattern: marked(...)
+          - pattern: $W.marked.parse(...)
+          - pattern: $W.marked.parseInline(...)
+          - pattern: mermaid.render(...)
+          - pattern: $W.mermaid.render(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: DOMPurify.sanitize(...)
+          - pattern: $W.DOMPurify.sanitize(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $E.innerHTML = $HTML
+              - pattern: $E.outerHTML = $HTML
+              - pattern: $E.insertAdjacentHTML($POS, $HTML)
+              - pattern: $E.setHTMLUnsafe($HTML)
+              - pattern: document.write($HTML)
+          - focus-metavariable: $HTML

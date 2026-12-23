@@ -167,7 +167,10 @@ console.log('\nbehind local main is named, and fails the run\n');
   const r = run(wt, ['--check']);
   check('exits 1', r.status === 1, `status ${r.status}\n${r.stdout}\n${r.stderr}`);
   check('says it is behind local main', /behind local main/.test(r.stdout + r.stderr), r.stdout + r.stderr);
-  check('names git reset --hard main as the fix, without running it itself', /git reset --hard main/.test(r.stdout + r.stderr));
+  const said = r.stdout + r.stderr;
+  check('names git -C <this worktree> reset --hard main as the fix, without running it itself',
+    said.includes(`git -C ${fs.realpathSync(wt)} reset --hard main`) || said.includes(`git -C ${wt} reset --hard main`), said);
+  check('never the bare `git reset --hard main` that bash-guard denies', !/git reset --hard main/.test(said), said);
   check('main has not been reset out from under the worktree', git(wt, 'log', '--oneline', '-1').trim() !== git(main, 'log', '--oneline', '-1').trim());
 }
 

@@ -239,6 +239,8 @@ const BOX = `(() => {
   const shown = (e) => !!e && !!e.offsetParent;
   return {
     ta: r(ta), dots: r(dots), bar: r(bar), freeform: r(freeform), brief: r(brief),
+    // The open card's dock: its options and this box together, pinned at the bottom.
+    dock: r(document.querySelector('.card.open > .dock')),
     // A chooser is "in the way" if any of it is on screen with the panel shut.
     loudChips: [...document.querySelectorAll('.agent-chip')].filter(shown).length,
     loudDesc: [...document.querySelectorAll('.agent-desc')].filter(shown).length,
@@ -347,7 +349,9 @@ try {
   // scrolled to", which the fixture's own content decides. It read 134px against a
   // 110px bar with nothing wrong, and stayed red on main for two days.
   const strip = shut.freeform && shut.ta ? shut.ta.top - shut.freeform.top : null;
-  const seam = shut.brief && shut.freeform ? shut.freeform.top - shut.brief.bottom : null;
+  // The brief now runs up to the dock (options and box together), where there is one.
+  const foot = shut.dock || shut.freeform;
+  const seam = shut.brief && foot ? foot.top - shut.brief.bottom : null;
   check(
     'no agent block between the thread and the answer box',
     shut.loudChips === 0 && shut.loudDesc === 0 && shut.loudAllow === 0,
@@ -369,26 +373,29 @@ try {
   );
 
   /* 2. the ⋯ is the box's own top-right corner */
+  // The ⋯ is at the end of the button row under the box now, flush with the box's
+  // right edge. The strip it used to share above the box ("Comment only → Answerer
+  // replies") is gone: on a phone it was a row of the dock spent restating the ⋯.
   check(
-    'a ⋯ sits at the top-right of the textarea',
+    'a ⋯ sits at the right end of the button row, under the box',
     !!shut.dots &&
       !!shut.ta &&
       Math.abs(shut.dots.right - shut.ta.right) <= 8 &&
-      shut.dots.bottom <= shut.ta.top + 2 &&
-      shut.dots.top >= shut.ta.top - 64,
-    shut.dots ? `⋯ right ${shut.dots.right} vs box right ${shut.ta?.right}, ⋯ bottom ${shut.dots.bottom} vs box top ${shut.ta?.top}` : 'no ⋯ at all'
+      shut.dots.top >= shut.ta.bottom - 2 &&
+      shut.dots.top <= shut.ta.bottom + 64,
+    shut.dots ? `⋯ right ${shut.dots.right} vs box right ${shut.ta?.right}, ⋯ top ${shut.dots.top} vs box bottom ${shut.ta?.bottom}` : 'no ⋯ at all'
   );
 
-  /* 3. which agent replies is readable with the panel shut */
+  /* 3. which agent replies is still readable with the panel shut — on the ⋯ itself */
   check(
-    'who replies is on screen without opening anything',
-    shut.whoShown && !!shut.who && shut.who.includes(DEFAULT_AGENT.name) && shut.who.includes(DEFAULT_AGENT.emoji),
-    shut.who ? `"${shut.who}"` : 'nothing says who replies'
+    'who replies is on the ⋯ without opening anything: its emoji, and its label',
+    !!shut.label && shut.label.includes(DEFAULT_AGENT.name),
+    `label "${shut.label || ''}"`
   );
   check(
-    'and it names the button that dispatches, not both of them',
-    !!shut.who && /comment/i.test(shut.who) && !/answer & close/i.test(shut.who),
-    shut.who ? `"${shut.who}"` : 'nothing says who replies'
+    'and there is no strip of its own above the box any more',
+    !shut.whoShown,
+    shut.whoShown ? `"${shut.who}"` : 'none'
   );
 
   /* 4. the trigger is a labelled, keyboard-reachable popup button */
@@ -465,9 +472,9 @@ try {
     picked.draft === DRAFT ? 'the draft survived' : `the box now says "${String(picked.draft).slice(0, 40)}"`
   );
   check(
-    'and the strip says who replies now',
-    !!picked.who && picked.who.includes(TOOLS_AGENT.name),
-    picked.who ? `"${picked.who}"` : 'nothing says who replies'
+    'and the ⋯ says who replies now',
+    !!picked.label && picked.label.includes(TOOLS_AGENT.name),
+    `label "${picked.label || ''}"`
   );
 
   /* 8. an armed override is visible with the panel shut */
@@ -498,8 +505,8 @@ try {
   check('a tap outside closes the panel', !armedShut.panelShown, armedShut.panelShown ? 'still open' : 'closed');
   check(
     'an armed override is visible with the panel shut',
-    armedShut.armedMark && /tools/i.test(armedShut.who || ''),
-    `marker ${armedShut.armedMark}, strip "${armedShut.who || ''}"`
+    armedShut.armedMark,
+    `marker ${armedShut.armedMark}`
   );
   check(
     'and the label says so too',

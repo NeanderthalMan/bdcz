@@ -395,7 +395,7 @@ await check('a window that is not a coding window at all — a planner, a resolv
     ready: [bead('bc-1')],
     globalMaxWorkers: 1,
     psLines: async () => [
-      { pid: 2, args: 'claude -- You are the **epic worker** for **alpha/bc-998**, opened automatically' },
+      { pid: 2, args: 'claude -- You are the **effort worker** for **alpha/bc-998**, opened automatically' },
       { pid: 3, args: 'claude -- You are the Effort Advocate for **alpha/bc-997** in `alpha`' },
       { pid: 4, args: 'claude -- You are the MergeAdvocate for **alpha/bc-996** in `alpha`: pull request #1' },
     ],

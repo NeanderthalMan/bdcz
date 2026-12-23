@@ -1646,7 +1646,7 @@ facts, none of them a new read:
 | `session` | the board's one sessions snapshot | whatever `advocate` says, passed through rather than recomputed, so the two cannot disagree |
 | `lastAt` | `advocated[id].at` in `advocates.json` | when a window last ran. "Idle since 09:40" and "idle since a fortnight ago" are the same card without it |
 | `hold` / `heldAt` | the re-entry sweep's own record | why no window is opening right now, **in the sweep's own words**, and when it decided that |
-| `finished` | either of `lib/finishedepic.js`'s two ask markers | whether the sweep has already asked Adam if the theme is done |
+| `finished` | either of `lib/finishedeffort.js`'s two ask markers | whether the sweep has already asked Adam if the theme is done |
 
 `hold` is **reported, not re-derived**, and that is the one decision in here worth stating.
 Three of the five reasons a window is held — the tick's one-window budget, a worker this
@@ -1671,7 +1671,7 @@ epic's own tab and the advocate sheet cannot disagree about which state an epic 
 | opening | a disabled button. There is no pid to link to for the minute before a window names itself, and the honest thing to do with a control that would 409 is say why it is not offered |
 | **assigned, idle** | who has it, **when its last window ran** — "last looked 3h ago" — and why one is not up right now if something is holding it. **Not** an offer to open a second one |
 | live | the anchor into `/session?pid=…`, unchanged, with the way into its history beside it |
-| **done** | `lib/finishedepic.js` has already asked whether this epic is finished — every child closed, or [worked as one job and that work is in `main`](advocates.md#an-epic-worked-as-one-job-comes-back-as-a-card-that-says-it-is-done-with-close-as-the-tap) — so the card offers the close rather than leaving it to be found in the inbox |
+| **done** | `lib/finishedeffort.js` has already asked whether this epic is finished — every child closed, or [worked as one job and that work is in `main`](advocates.md#an-epic-worked-as-one-job-comes-back-as-a-card-that-says-it-is-done-with-close-as-the-tap) — so the card offers the close rather than leaving it to be found in the inbox |
 
 "Advocated" on its own is the same card whether the advocate looked twenty minutes ago or a
 fortnight ago, and only one of those is a problem — so the time is not decoration, it is the
@@ -1679,7 +1679,7 @@ half that makes idle readable. An epic assigned but never opened says *that* rat
 borrowing a time from a record that does not exist.
 
 The done state's close is `expand(key)` and nothing else: the inbox card that
-`lib/finishedepic.js` already wrote, with its parsed options, its arm-then-confirm and its
+`lib/finishedeffort.js` already wrote, with its parsed options, its arm-then-confirm and its
 submit queue. A second answer surface would be a second copy of the hardest screen in the
 app. Where this page's payload has no row for the epic — `/api/questions?scope=agent` sweeps
 none — it says where the close is instead of offering a tap that would do nothing.
@@ -1695,7 +1695,7 @@ child what ran on that child.
 Three fetches on that tap and they cost three different things: `/api/bead` for the epic (a
 `bd show`, and where the plan comment is), `/api/session-archive` for the epic (one `git
 log`), and one more per **direct child**. One level, which is what "per child" means and is
-the same question `lib/finishedepic.js` asks — a whole subtree would be a `git log` per
+the same question `lib/finishedeffort.js` asks — a whole subtree would be a `git log` per
 descendant on a single tap.
 
 Every source in there has a third state and each is drawn as itself: the plan is absent,
@@ -1855,7 +1855,7 @@ because neither of them holds it.
 | | what happens |
 |---|---|
 | the re-entry sweep | opens no advocate window on that P0. The snapshot of what moved is **kept**, not pruned, so the window opened after the resume is briefed on everything that happened while it was paused — dropping the record would make the resume a *first sight*, which is silent by design |
-| the queue | `withoutPausedEpics` takes every ready bead in the subtree out of the survey — the P0 itself included, since a leaf P0 is workable in its own right — and says so as `heldByPause`, a pill on the card and a line in the note. It runs **innermost of the seven filters**: a bead under a paused epic reported as "another Mac has claimed it" would be true and would be the wrong sentence, sending you to look at a machine when what holds it is a button on this screen |
+| the queue | `withoutPausedEfforts` takes every ready bead in the subtree out of the survey — the P0 itself included, since a leaf P0 is workable in its own right — and says so as `heldByPause`, a pill on the card and a line in the note. It runs **innermost of the seven filters**: a bead under a paused epic reported as "another Mac has claimed it" would be true and would be the wrong sentence, sending you to look at a machine when what holds it is a button on this screen |
 | the launch door | `openEffortAdvocateSession` refuses with a 409 naming the pause, so the 🧭 button cannot get round a pause the sweep respects |
 | **the windows already open** | **nothing.** They keep their slots, keep their claims, and finish on their own briefs. A pause that killed them would lose exactly the half-finished work it was pressed to protect |
 

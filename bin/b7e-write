@@ -69,6 +69,7 @@ import '../lib/skillcall.js';
 import fs from 'node:fs';
 import { loadConfig } from '../lib/config.js';
 import { Bd, BD_TIMEOUT } from '../lib/bd.js';
+import { assertEdgeTargets } from '../lib/edgetarget.js';
 
 const READ_VERBS = ['show', 'comments', 'list', 'ready', 'search'];
 const WRITE_VERBS = ['comment', 'update', 'close', 'claim', 'unclaim', 'label', 'dep'];
@@ -222,6 +223,19 @@ function buildArgs() {
     case 'label':
       return ['label', sub, id, ...tail];
     case 'dep':
+      // bc-xl7n.447: a dep target is one clean token, never captured command output.
+      if (sub === 'add') {
+        try {
+          // --blocked-by=<id> and --depends-on=<id> are the positional target by another spelling.
+          const targets = tail
+            .map((t) => (/^--(blocked-by|depends-on)=/.test(t) ? t.slice(t.indexOf('=') + 1) : t))
+            .filter((t) => !t.startsWith('-'));
+          assertEdgeTargets(id, ...targets);
+        } catch (err) {
+          console.error(`b7e-write: ${err.message}`);
+          process.exit(1);
+        }
+      }
       return ['dep', sub, id, ...tail];
     default:
       throw new Error(`unreachable verb ${verb}`);

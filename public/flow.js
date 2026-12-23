@@ -255,8 +255,9 @@
         return `
   :root { --k-${k.id}-bg: ${bg}; --k-${k.id}-line: ${line}; --k-${k.id}-fg: ${fg}; }
   @media (prefers-color-scheme: dark) {
-    :root { --k-${k.id}-bg: ${dbg}; --k-${k.id}-line: ${dline}; --k-${k.id}-fg: ${dfg}; }
+    :root:not([data-theme="light"]) { --k-${k.id}-bg: ${dbg}; --k-${k.id}-line: ${dline}; --k-${k.id}-fg: ${dfg}; }
   }
+  :root[data-theme="dark"] { --k-${k.id}-bg: ${dbg}; --k-${k.id}-line: ${dline}; --k-${k.id}-fg: ${dfg}; }
   .k-${k.id}-swatch { background: var(--k-${k.id}-bg); border-color: var(--k-${k.id}-line); color: var(--k-${k.id}-fg); }
   .fc-detail[data-kind="${k.id}"] { border-left-color: var(--k-${k.id}-line); }
   .fc-detail[data-kind="${k.id}"] .fc-kind { background: var(--k-${k.id}-bg); border-color: var(--k-${k.id}-line); color: var(--k-${k.id}-fg); }
@@ -611,7 +612,7 @@
     const box = root.querySelector(`.fc-diagram[data-flow="${CSS.escape(flow.id)}"]`);
     if (!box || !window.mermaid) return;
     try {
-      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      const dark = window.beadcause?.theme ? window.beadcause.theme.dark() : matchMedia('(prefers-color-scheme: dark)').matches;
       window.mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',

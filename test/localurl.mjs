@@ -75,13 +75,14 @@ check('always http, never https', localBaseUrl({ port: 4318 }).startsWith('http:
 console.log('\nthe lines a person reads in a terminal here');
 
 {
-  const server = read('lib/server.js');
+  // These lines are printed by the poll cycle, which moved to lib/poller.js (bc-xhswd).
+  const server = read('lib/poller.js');
   const waiting = server.match(/^.*question\(s\) already waiting — see .*$/m)?.[0] || '';
   const foundation = server.match(/^.*foundation request\(s\) waiting on you — see .*$/m)?.[0] || '';
   check('the waiting-questions line uses localBaseUrl', /localBaseUrl\(cfg\)/.test(waiting), waiting.trim());
   check('and so does the foundation-requests line', /localBaseUrl\(cfg\)/.test(foundation), foundation.trim());
   check('neither still names cfg.baseUrl', !/cfg\.baseUrl/.test(waiting + foundation), (waiting + foundation).trim());
-  check('and server.js imports it rather than rebuilding the string', /^import \{[^}]*\blocalBaseUrl\b[^}]*\} from '[^']+';$/m.test(server), 'no import statement names localBaseUrl');
+  check('and poller.js imports it rather than rebuilding the string', /^import \{[^}]*\blocalBaseUrl\b[^}]*\} from '[^']+';$/m.test(server), 'no import statement names localBaseUrl');
 }
 
 {

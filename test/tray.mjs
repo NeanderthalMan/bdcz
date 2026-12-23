@@ -146,5 +146,31 @@ function runTray(name, codes, { edit = false } = {}) {
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
+
+// The activity HUD (bc-4jcpe). No Swift toolchain here, so these read the source for the
+// contracts that would otherwise break silently: which click opens what, which endpoints
+// it reads, and that the dump still covers it so a Mac can check it without a click.
+console.log('\nthe activity HUD');
+{
+  const s = fs.readFileSync(path.join(ROOT, 'macos', 'BeadcauseTray.swift'), 'utf8');
+  check('the status item has no standing menu, so a left click can be the HUD', !/item\.menu = menu\n\s*render\(\)/.test(s) && /button\.sendAction\(on: \[\.leftMouseUp, \.rightMouseUp\]\)/.test(s));
+  check('right click or ⌃/⌥-click is the menu; anything else toggles the HUD', /rightMouseUp \|\| alt \{ showMenu\(\) \} else \{ toggleHud\(\) \}/.test(s));
+  check('the menu is detached again when it closes', /func menuDidClose[\s\S]{0,200}item\.menu = nil/.test(s));
+  check('it reads /api/work and /api/queues', /get\(inst, "\/api\/work"/.test(s) && /get\(inst, "\/api\/queues"/.test(s));
+  check('the fast poll stops once the popover is gone', /if !self\.popover\.isShown \{ self\.hudTimer\?\.invalidate\(\)/.test(s));
+  check('released and merged-awaiting-release rows are folded, not listed', /if row\.stageId == "live" \{ continue \}/.test(s) && /awaiting\[ws, default: 0\] \+= 1/.test(s));
+  check('a bead opens as #<workspace>/<id> on its own daemon, the token in the query before the fragment', /instance\(o\)\.page\("\/"\) \+ "#" \+ key/.test(s));
+  check('the dump prints the HUD for every daemon', /=== HUD: /.test(s) && /Activity\(\)\)\.lines\(\)/.test(s));
+  check('the bus is long-polled without making the daemon sweep bd for us', /"\/api\/poll\?want=presence&wait=25"/.test(s));
+  check('presence alone does not wake an activity refresh', /filter \{ \(\$0\["type"\] as\? String\) != "presence" \}/.test(s));
+  check('a failed long poll backs off rather than spinning', /asyncAfter\(deadline: \.now\(\) \+ 15\) \{ self\.longPoll/.test(s));
+  check('transcript tails are read with peek=1, and only while the HUD is open', /session-log\?pid=\\\(pid\)&peek=1/.test(s) && /if self\.popover\.isShown && self\.shown\.contains/.test(s));
+  check('notifications come from diffing two pictures, and never from the dump', /changes\(from: old, to: new\)/.test(s) && /if notifyOn && !Env\.dump/.test(s));
+  check('the first picture and a stale one notify nothing', /guard old\.known, old\.ok, new\.ok else \{ return \[\] \}/.test(s));
+  check('the Swift self-test is reachable (BEADCAUSE_TRAY_SELFTEST, run on a Mac)', /if Env\.selfTest \{ exit\(selfTest\(\)\) \}/.test(s));
+  const server = fs.readFileSync(path.join(ROOT, 'lib', 'server.js'), 'utf8');
+  check('the server skips the focus touch on a peek', /if \(url\.searchParams\.get\('peek'\) !== '1'\) touchFocus\(pid\);/.test(server));
+}
+
 console.log(failed ? `\n${failed} failed` : '\nall good');
 process.exit(failed ? 1 : 0);

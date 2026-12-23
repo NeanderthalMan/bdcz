@@ -1156,7 +1156,7 @@ the same line in the same place with `effective(dir, agent)`.
 #### The Effort Advocate gets the same push, and it is the kind that most needed it
 
 Three doors now read the store and put the result in a brief: `openWorkSession` for a
-worker, `openPlanSession` for the epic worker, and `openEffortAdvocateSession` for the P0
+worker, `openPlanSession` for the effort worker, and `openEffortAdvocateSession` for the P0
 advocate (`effortAdvocatePrompt`, `lib/effortadvocate.js`). The third arrived last and had
 the strongest case, because of what that agent *is*: it is re-entrant on purpose — it
 takes stock of one P0, writes a sentence into the bead's notes and exits, and is opened
@@ -1173,7 +1173,7 @@ with no index is several thousand tokens of undifferentiated dump the window has
 to ask for and then read through, to reach the four lines that are about this P0.
 
 **Selection is against the P0 alone, not the P0 plus its open children**, following the
-epic worker's precedent rather than re-deciding it. A supervisor's subject genuinely is
+effort worker's precedent rather than re-deciding it. A supervisor's subject genuinely is
 the subtree, so folding the children in is the tempting move — and it is what turns the
 section into noise. Twenty beads' vocabulary matches nearly everything in the store
 above the floor: on a P0 whose children are about `public/sw.js`, adding their titles
@@ -1884,7 +1884,7 @@ functions the daemon asks when it decides:
 | every delivery to a card, or only held ones | `workspaceAnswer(…, 'autoMerge')` |
 | the reviewer's verdict, or nothing | `workspaceAnswer(…, 'reviewRequired')` |
 | Ship it and promotion — taps, or unattended | `workspaceAnswer(…, 'autoShip')` |
-| the ready filter's markers, the queue's attempts | `UNENDORSED`, `SHIP_LABEL`, `CONTAINER`, `HUMAN_LABEL`, `MAX_ATTEMPTS` |
+| the ready filter's markers, the queue's attempts | `UNENDORSED`, `SHIP_LABEL`, `CONTAINER`, `MERGE_LABEL`, `HUMAN_LABEL`, `MAX_ATTEMPTS` |
 | a gate only a person closes, with its labels | `approvalPipeline(cfg, ws)` |
 | each department's chain, and the packet's labels | `chainIn` over the checkout's `.beadcause/relays.yaml`, `packetFor` |
 

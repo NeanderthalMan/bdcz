@@ -5,8 +5,8 @@
  *     npm test
  *     node test/pollerbus.mjs
  *
- * `startPoller(cfg, app)` is a top-level function in lib/server.js and it shares that
- * file with `createApp`, which is one enormous closure holding `bus`, `bd`, `advocates`,
+ * `startPoller(cfg, app)` used to share lib/server.js with `createApp` (it is in
+ * lib/poller.js since bc-xhswd, and the hazard moved with it). `createApp` is one enormous closure holding `bus`, `bd`, `advocates`,
  * `syncer` and the rest as plain locals. So a line that is correct three thousand lines
  * up — `bus.emit(…)` — is a `ReferenceError` down here, where the same object is only
  * reachable as `app.bus`. Nothing catches that at parse time and nothing catches it at
@@ -278,7 +278,8 @@ const SINGLETONS = [
   'runMergeQueueFor',
 ];
 
-const SERVER = fs.readFileSync(LIB('server.js'), 'utf8');
+// startPoller moved out of lib/server.js into lib/poller.js (bc-xhswd); the check is the same.
+const SERVER = fs.readFileSync(LIB('poller.js'), 'utf8');
 const blanked = blank(SERVER);
 const from = blanked.indexOf('export function startPoller(cfg, app) {');
 // The function ends at the first line that is exactly `}` — every top-level declaration
@@ -288,7 +289,7 @@ const poller = from === -1 ? '' : blanked.slice(from, to);
 const lineAt = (off) => SERVER.slice(0, off).split('\n').length;
 
 check('the poller is where this suite thinks it is', () => {
-  assert.notEqual(from, -1, 'startPoller(cfg, app) is declared in lib/server.js');
+  assert.notEqual(from, -1, 'startPoller(cfg, app) is declared in lib/poller.js');
   assert.ok(to > from, 'and its body has an end');
   assert.ok(poller.includes('const settleDeploys'), 'and settleDeploys is inside it');
 });
@@ -300,7 +301,7 @@ check('no daemon singleton is named bare inside startPoller — it is only reach
     let m;
     while ((m = re.exec(poller))) {
       const off = from + m.index + m[1].length;
-      bare.push(`${name} at lib/server.js:${lineAt(off)} — ${SERVER.split('\n')[lineAt(off) - 1].trim().slice(0, 80)}`);
+      bare.push(`${name} at lib/poller.js:${lineAt(off)} — ${SERVER.split('\n')[lineAt(off) - 1].trim().slice(0, 80)}`);
     }
   }
   // `ok` rather than `deepEqual` so the sites are the whole of the message: an assertion

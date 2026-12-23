@@ -352,6 +352,33 @@ await check('a window whose process is gone is dropped from the open register', 
 });
 
 /**
+ * bc-88zsk: a window opened mid-tick is not a window that is gone.
+ *
+ * The tick reads `~/.claude/sessions` once at its start and the merge queue opens review
+ * windows during it, so the register routinely holds a row younger than the snapshot —
+ * or younger than the `claude` writing its record. That absence used to be `drop`, and a
+ * dropped row is a window nothing ever closes: fifteen idle review windows on studio.
+ */
+await check('a window registered moments ago with no session record yet stays in the register', async () => {
+  const { state } = await tick({
+    opened: {
+      [DEAD_ID]: openRow(DEAD_ID, { pr: '661', kind: 'review-advocate', title: 'review 661 alpha', at: new Date(minutesAgo(1)).toISOString() }),
+    },
+  });
+  assert.ok(state.opened[DEAD_ID], 'kept, so the sweep can park it once it is seen and goes quiet');
+  assert.equal(state.parked[prKey('alpha', '661')], undefined, 'and nothing was parked for a window not yet seen');
+});
+
+await check('past the launch grace, an unseen row is dropped as before', async () => {
+  const { state } = await tick({
+    opened: {
+      [DEAD_ID]: openRow(DEAD_ID, { pr: '661', kind: 'review-advocate', at: new Date(minutesAgo(11)).toISOString() }),
+    },
+  });
+  assert.equal(state.opened[DEAD_ID], undefined);
+});
+
+/**
  * The same window, the same absence, and the opposite answer — bc-5to5r.
  *
  * Nothing about the row changes: no live session with that id, exactly as above. What

@@ -21,7 +21,7 @@ daemon-opened session starts with, the same signal `isWorkerLine` in `lib/claude
 | kind | first line |
 |---|---|
 | `effort-advocate` | `You are the Effort Advocate for **<id>** in …` |
-| `epic-worker` | `You are the **epic worker** for **<ws>/<id>**` (the planner) |
+| `effort-worker` | `You are the **effort worker** for **<ws>/<id>**` (the planner; `epic worker` before bc-gjuje.6, and `--kind epic-worker` still selects it) |
 | `worker` | `You are working bead/epic **<ws>/<id>**` |
 | `conflict-resolve` | `Get **#<pr>** mergeable again in …` (`openConflictSession`) |
 | `merge-advocate` / `review-advocate` | `You are the MergeAdvocate/ReviewAdvocate for …` |

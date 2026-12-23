@@ -9,8 +9,11 @@ import '../lib/logstamp.js';
 import { loadConfig, loadState, saveState, reconcileBaseUrl, workspaceRoots, CONFIG_PATH, OBSERVING } from '../lib/config.js';
 import { refreshSkills } from '../lib/claudeskills.js';
 import { refreshHooks } from '../lib/claudehooks.js';
+import { refreshScripts } from '../lib/claudescripts.js';
+import { refreshClaudeMd } from '../lib/claudemd.js';
 import { createApp, startPoller, listen } from '../lib/server.js';
-import { advocatedWorkspaces, workerLimit, globalWorkerCap } from '../lib/advocate.js';
+import { advocatedWorkspaces, hostOnlyWorkspaces, workerLimit, globalWorkerCap } from '../lib/advocate.js';
+import { applyHostTags, hostNames } from '../lib/hostbound.js';
 import { buildStamp } from '../lib/build.js';
 import { orphanClock } from '../lib/orphanguard.js';
 import { beginShutdown, installCrashHandlers } from '../lib/crash.js';
@@ -34,8 +37,17 @@ import { openCommandWindow, openResumedWindow } from '../lib/session.js';
 import { liveSessions } from '../lib/claude.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { enable as enableSpawnHost } from '../lib/spawnhost.js';
+
+// Child processes are forked by a small helper rather than by this one (bc-mqf3b): a
+// fork from a process this size blocked the event loop for nearly half of a profiled
+// minute. lib/spawnhost.js has the numbers. `BEADCAUSE_SPAWNHOST=0` is the way back.
+if (process.env.BEADCAUSE_SPAWNHOST !== '0') enableSpawnHost();
 
 const cfg = loadConfig();
+// `hostTags` (bc-ue0c3) into BEADCAUSE_HOST_TAGS before anything reads `hostNames()` —
+// `bd.ready()` and the host-only advocates both do, and so do the windows it opens.
+applyHostTags(cfg);
 
 /**
  * This process may be the one the phone talks to, or the understudy.
@@ -235,8 +247,22 @@ const linkNewSkills = () => {
  * rules — main checkout only, additions only, never throws — are `refreshHooks`'s.
  */
 const wireNewHooks = () => {
+  const unrecorded = new Set();
   for (const r of refreshHooks({ root: ROOT })) {
     console.log(`[beadcause] wired a Claude Code hook into ${r.real}: ${r.command}`);
+    if (r.ledgerError) unrecorded.add(`${r.real}: ${r.ledgerError}`);
+  }
+  // bc-tnd4y.26.1: the hook landed, but uninstall will not know install added it.
+  for (const u of unrecorded) console.log(`[beadcause] warn: ${u}`);
+  // And rename-session.sh / session-title.sh, linked into ~/.claude where missing
+  // (bc-tnd4y.2) — `refreshScripts`'s rules, the same narrow ones.
+  for (const r of refreshScripts({ root: ROOT })) {
+    console.log(`[beadcause] linked ${r.name} → ${r.dest}`);
+  }
+  // And the import of claude/beadcause-rules.md in the global CLAUDE.md, where missing
+  // (bc-tnd4y.3) — additions only, the same narrow rules.
+  for (const r of refreshClaudeMd({ root: ROOT })) {
+    console.log(`[beadcause] imported beadcause's workflow rules into ${r.file}`);
   }
 };
 const bringBackAfterBoot = () => {
@@ -606,6 +632,13 @@ console.log(
       : '(none — advocates.workspaces is empty)'
   }`
 );
+// And the workspaces served elsewhere that this machine still takes its own `host:` beads
+// from (bc-ue0c3) — said beside the list above, because "why did the Mac open a window in a host-only
+// workspace" has its answer here.
+const hostOnly = hostOnlyWorkspaces(cfg).map((w) => w.name);
+if (hostOnly.length) {
+  console.log(`[beadcause] host-bound  ${hostOnly.join(', ')} — only beads labelled host:${[...hostNames()].join('|host:')}`);
+}
 console.log(`[beadcause] ntfy topic  ${cfg.ntfy.enabled ? cfg.ntfy.topic : '(disabled)'}`);
 // The other delivery surface, said in the same block and for the same reason: a
 // half-configured one — enabled with a bot token and no app token — posts questions

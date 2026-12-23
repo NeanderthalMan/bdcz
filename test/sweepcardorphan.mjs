@@ -44,6 +44,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (f) => path.join(HERE, '..', 'lib', f);
@@ -331,7 +332,7 @@ check('so the next cycle tries the close again', bd.calls.some((c) => c.kind ===
 
 console.log('\nand the wiring nothing else can see');
 
-const server = fs.readFileSync(LIB('server.js'), 'utf8');
+const server = daemonSource();
 check('the daemon runs the recovery', /recoverSweepCards\(/.test(server), 'nothing ever recovers an orphan');
 /**
  * In front of the follow-up and not behind it. `followSweepCards` reads the record file

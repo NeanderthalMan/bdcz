@@ -589,6 +589,34 @@ console.log('\n--branch: delivering onto a pull request branch this worktree doe
   check('a malformed --branch is refused', odd.code !== 0 && /not a branch name/.test(odd.err), `${odd.code} ${odd.err}`);
 }
 
+/* ------------------------------------------- an --also bead that is the lead's child */
+
+console.log('\nan --also bead that is a child of -b (bc-tnd4y.31)\n');
+
+{
+  reset([
+    issue('zz-a'),
+    issue('zz-a.1', { status: 'open', parent: 'zz-a', dependencies: [{ id: 'zz-a', dependency_type: 'parent-child' }] }),
+    // Adopted: the id shape says nothing, only the parent edge does.
+    issue('zz-adopted', { status: 'open', dependencies: [{ id: 'zz-a', dependency_type: 'parent-child' }] }),
+    issue('zz-plain', { status: 'open' }),
+  ]);
+  branchOff('work-child-also');
+
+  const r = deliver(['-b', 'zz-a', '--also', 'zz-a.1', '--also', 'zz-adopted', '--also', 'zz-plain']);
+  const w = world();
+  check('it queues', /^queued #\d+ /.test(r.out), `${r.out} | ${r.err}`);
+  check('no error is printed for a child of the lead', !/could not draw/.test(r.err), r.err);
+  for (const id of ['zz-a.1', 'zz-adopted']) {
+    check(`${id}: marked, with no blocks edge drawn`, (w.issues[id].labels || []).includes('superseded-by:zz-a') && !bdCalls().some((a) => a[0] === 'dep' && a.includes(id)), JSON.stringify(bdCalls().filter((a) => a[0] === 'dep')));
+  }
+  check(
+    'a non-child --also keeps its blocks edge exactly as before',
+    (w.issues['zz-plain'].dependencies || []).some((d) => d.id === 'zz-a' && d.dependency_type === 'blocks'),
+    JSON.stringify(w.issues['zz-plain'].dependencies)
+  );
+}
+
 await cleanupTmp(tmp);
 
 console.log(failures ? `\n\x1b[31m${failures} failed\x1b[0m\n` : '\n\x1b[32mall checks passed\x1b[0m\n');

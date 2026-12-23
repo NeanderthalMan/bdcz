@@ -116,10 +116,11 @@ await check('beadcause-ask --blocks <sub-epic> files the question under the effo
   assert.ok(blockedBy(sub).includes(r.id), `the park went in: ${r.stderr}`);
 });
 
-await check('beadcause-ask --blocks <task> goes under the task’s nearest epic', () => {
+await check('beadcause-ask --blocks <task> goes under the task’s effort, the top-level epic', () => {
   const r = ask(['--blocks', task]);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(show(r.id).parent, sub);
+  // Changed by bc-gjuje.1: was `sub`, the nearest epic. bc-gjuje.1: only a top-level bead is an effort, so a nested epic is not one and the question goes to the top.
+  assert.equal(show(r.id).parent, effort);
   assert.ok(blockedBy(task).includes(r.id));
 });
 
@@ -150,7 +151,8 @@ await check('beadcause-ask with nothing to say what it is for refuses, and files
 await check('the daemon’s Bd.create files a card about a bead under that bead’s effort', async () => {
   const bd = new Bd({ bin: 'bd', actor: 'beadcause-test' });
   const id = await bd.create({ name: 'qh', dir }, { title: 'Merge it?', body: 'x', about: [task] });
-  assert.equal(show(id).parent, sub);
+  // Changed by bc-gjuje.1: was `sub`. bc-gjuje.1: only a top-level bead is an effort, so a nested epic is not one and the question goes to the top.
+  assert.equal(show(id).parent, effort);
 });
 
 await check('a bead relabelled human is adopted under the effort its park points at', async () => {
@@ -158,7 +160,8 @@ await check('a bead relabelled human is adopted under the effort its park points
   const card = made(['create', '--title', 'Merge #7?']);
   assert.equal(bdRun(['dep', 'add', task, card]).status, 0);
   await bd.update({ name: 'qh', dir }, card, { addLabels: ['human'] });
-  assert.equal(show(card).parent, sub, 'above the parked task, at its nearest epic');
+  // Changed by bc-gjuje.1: was `sub`. bc-gjuje.1: only a top-level bead is an effort, so a nested epic is not one and the question goes to the top.
+  assert.equal(show(card).parent, effort, 'above the parked task, at its effort');
 });
 
 console.log(`\n${failures ? `${failures} of ${ran} failed` : `${ran} passed`}\n`);

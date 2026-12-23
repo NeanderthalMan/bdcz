@@ -44,6 +44,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = (f) => path.join(HERE, '..', 'lib', f);
@@ -733,7 +734,7 @@ console.log('\nand the wiring nothing else can see');
 
 const mergesweep = fs.readFileSync(LIB('mergesweep.js'), 'utf8');
 check('a sweep that ran files the card', /fileSweepCard/.test(mergesweep), 'lib/mergesweep.js never files one');
-const server = fs.readFileSync(LIB('server.js'), 'utf8');
+const server = daemonSource();
 check('the daemon chases them in the poll cycle', /followSweepCards\(/.test(server), 'nothing drains the follow-up');
 check(
   'inside the same guard as the sweep that files them',
@@ -829,7 +830,7 @@ check('and the record on disk says so', readSweepCards()['bc-card'].prs.find((r)
 check('the other rows are untouched', restarted.prs.find((r) => r.number === 14)?.state === 'working');
 check('a card whose record has gone is said so rather than invented', markResolving('bc-nothing', 11, 'working') === null);
 
-const wired = fs.readFileSync(LIB('server.js'), 'utf8');
+const wired = daemonSource();
 check('the daemon is what acts on it', /resolveSweepFor\(/.test(wired), 'nothing in the server answers a sweep card');
 check('beside the other three answers that write something', wired.indexOf('resolveSweepFor(ws,') < wired.indexOf('await bd.respond(ws, body.id'), 'the act runs after the close');
 

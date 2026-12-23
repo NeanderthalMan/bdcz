@@ -1970,6 +1970,13 @@ check(
   pr.LIST_FIELDS
 );
 check(
+  'the dead-base set carries what deadBase reads and neither the check rollup nor the body (bc-xl7n.321.4)',
+  ['number', 'state', 'headRefName', 'headRefOid', 'baseRefName', 'mergedAt'].every((f) => pr.DEAD_BASE_FIELDS.split(',').includes(f)) &&
+    !pr.DEAD_BASE_FIELDS.split(',').includes('statusCheckRollup') &&
+    !pr.DEAD_BASE_FIELDS.split(',').includes('body'),
+  pr.DEAD_BASE_FIELDS
+);
+check(
   'but not into the merged-PR set, where no review question can still be asked',
   !pr.MERGED_FIELDS.split(',').includes('latestReviews'),
   pr.MERGED_FIELDS
@@ -2678,6 +2685,23 @@ check(
   !/['"](commit|reset|checkout|cherry-pick)['"]/.test(src),
   (src.match(/.*['"](commit|reset|checkout|cherry-pick)['"].*/) || [])[0]
 );
+
+/* ------------------------------------------------------- newestPerName — bc-afxy3 */
+
+// main's sha on 2026-12-22: a push run that died on runner setup, and a scheduled run of
+// the same check on the same sha that passed later. The later one is the verdict.
+{
+  const stale = { name: 'test', conclusion: 'failure', started_at: '2026-12-22T14:10:21Z', completed_at: '2026-12-22T14:10:51Z' };
+  const fresh = { name: 'test', conclusion: 'success', started_at: '2026-12-22T14:42:03Z', completed_at: '2026-12-22T15:08:49Z' };
+  const kept = pr.newestPerName([fresh, stale]);
+  check('a later green run of the same check supersedes an earlier red one', kept.length === 1 && kept[0] === fresh, JSON.stringify(kept));
+  const back = pr.newestPerName([stale, { ...fresh, conclusion: 'failure' }, { ...stale, conclusion: 'success', started_at: '2026-12-22T13:00:00Z' }]);
+  check('and a later red one supersedes an earlier green one', back.length === 1 && back[0].conclusion === 'failure' && back[0].started_at === fresh.started_at, JSON.stringify(back));
+  const running = { name: 'test', status: 'in_progress', conclusion: null, started_at: '2026-12-22T16:00:00Z' };
+  check('a newer run still going wins, so the base reads pending rather than red', pr.newestPerName([stale, running])[0] === running);
+  const two = pr.newestPerName([stale, { name: 'lint', conclusion: 'success', started_at: '2026-12-22T14:00:00Z' }, { conclusion: 'failure' }]);
+  check('different names and nameless runs are all kept', two.length === 3, JSON.stringify(two));
+}
 
 /* ------------------------------------------------------------------ verdict */
 

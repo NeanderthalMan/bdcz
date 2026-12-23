@@ -597,6 +597,30 @@ const numbers = (rows) => rows.map((r) => r.number).sort((a, b) => a - b);
   check('on one line', !String(out?.error).includes('\n'), JSON.stringify(out?.error));
 }
 
+/* ------------------------------------- nothing will merge it, so no resolver (bc-n3xki) */
+
+{
+  reset();
+  // #11 has a merge-bead; #14 has none and no card. Only #11 is worth a resolver window.
+  const out = await sweep({ queued: async () => new Set(['widgets#11']) });
+  check('a conflicting PR with no merge-bead or card gets no resolver', String(numbers(out.handed)) === '11', JSON.stringify(out.handed));
+  check('…and is reported as unqueued, with why', numbers(out.unqueued).includes(14) && !numbers(out.unqueued).includes(11) && /no merge-bead/.test(out.unqueued[0]?.why || ''), JSON.stringify(out.unqueued));
+}
+
+{
+  reset();
+  // A bare number (a block with no repo) still covers it.
+  const out = await sweep({ queued: async () => new Set(['#11', '#14']) });
+  check('a merge-bead naming no repo still counts as queued', String(numbers(out.handed)) === '11,14', JSON.stringify(out.handed));
+}
+
+{
+  reset();
+  // A tracker that could not be read must not turn the sweep off.
+  const out = await sweep({ queued: async () => null });
+  check('an unreadable tracker leaves the sweep as it was — every conflict still handed over', String(numbers(out.handed)) === '11,14' && out.unqueued.length === 0, JSON.stringify(out));
+}
+
 /* ------------------------------------------------------------------------ ending */
 
 await cleanupTmp(tmp);

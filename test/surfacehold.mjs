@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { advocateSource } from './helpers/advocatesource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -196,7 +197,7 @@ check('the Effort Advocate is asked to declare its children only when there are 
 });
 
 check('lib/advocate.js wires it outermost, reports it, and the Effort Advocate may run the declarer', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'lib', 'advocate.js'), 'utf8');
+  const src = advocateSource();
   assert.match(src, /return withoutUndeclaredSiblings\(\s*a,\s*withoutCollidingSiblings\(/, 'not outermost in the survey');
   assert.match(src, /heldByUndeclared: \[\],/, 'hold list not initialised');
   assert.match(src, /field: 'heldByUndeclared'/, 'not in QUEUE_HOLDS');

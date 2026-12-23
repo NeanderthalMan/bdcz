@@ -35,6 +35,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { daemonSource } from './helpers/daemonsource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -1182,7 +1183,7 @@ await check('a tick that changed nothing says nothing, whatever trouble already 
 
 /* --------------------------------------------------- the seams a fake cannot reach */
 
-const SERVER = read('lib/server.js');
+const SERVER = daemonSource();
 const NEWS = read('lib/news.js');
 const APP = read('public/app.js');
 const CSS = read('public/style.css');

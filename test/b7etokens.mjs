@@ -42,8 +42,10 @@ const proj = path.join(projects, '-Users-x-repo');
 for (const d of [config, proj]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(
   path.join(config, 'config.json'),
-  JSON.stringify({ token: 'x', claudeProjectsDir: projects, ntfy: { enabled: false } }, null, 2)
+  JSON.stringify({ claudeProjectsDir: projects, ntfy: { enabled: false } }, null, 2)
 );
+// The token beside the config, never in it (bc-edydr) — inline, the first load would move it.
+fs.writeFileSync(path.join(config, 'api-token.key'), 'x\n', { mode: 0o600 });
 
 let n = 0;
 const sid = () => `${String(++n).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -126,6 +128,10 @@ console.log('b7e-tokens');
 
 check('classify reads each brief kind, and anything else is manual', () => {
   assert.equal(classify('You are the Effort Advocate for **dv-k4n** in `delmar`: X').kind, 'effort-advocate');
+  assert.equal(classify('You are the **effort worker** for **delmar/dv-nsy**, opened').bead, 'dv-nsy');
+  assert.equal(classify('You are the **effort worker** for **delmar/dv-nsy**, opened').kind, 'effort-worker');
+  // The brief's name before bc-gjuje.6: old transcripts are still this kind.
+  assert.equal(classify('You are the **epic worker** for **delmar/dv-nsy**, opened').kind, 'effort-worker');
   assert.equal(classify('You are the **epic worker** for **delmar/dv-nsy**, opened').bead, 'dv-nsy');
   assert.equal(classify('You are working epic **beadcause/bc-x** and the 3 under it').kind, 'worker');
   assert.deepEqual(
@@ -215,6 +221,12 @@ check('--kind lists one kind, heaviest first; --json --sessions gives rows', () 
   const rows = JSON.parse(run('--json', '--sessions').stdout);
   assert.equal(rows.length, 10);
   assert.ok(rows.every((x) => typeof x.weighted === 'number'));
+});
+
+check('--kind epic-worker, the name before bc-gjuje.6, still selects the planner kind', () => {
+  const old = run('--kind', 'epic-worker');
+  assert.equal(old.status, 0, old.stderr);
+  assert.equal(old.stdout, run('--kind', 'effort-worker').stdout);
 });
 
 check('bad usage exits 2', () => {

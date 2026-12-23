@@ -46,10 +46,11 @@ process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
 const { sweepMergeQueue, describeMergeQueue, MERGES_PER_TICK, STRAND_SCAN_MAX, mergeReport, behindBase, fetchHeads, landedSince } = await import(LIB('mergequeue.js'));
-const { MERGE_LABEL, MERGE_ASSIGNEE, MAX_ATTEMPTS, MAX_REVIEW_ROUNDS, mergeBeadBody, queueState, reviewState, withQueueBlock, withReviewBlock } =
+const { MERGE_LABEL, MERGE_ASSIGNEE, MAX_ATTEMPTS, MAX_REVIEW_ROUNDS, mergeBeadBody, mergeSpec, queueState, reviewState, withIntegrityBlock, withQueueBlock, withReviewBlock } =
   await import(LIB('mergebead.js'));
 const { MAX_DOWNMERGES, failureOutsideDiff, REPROBE_INTERVAL_MS } = await import(LIB('mergequeue.js'));
 const { formatVerdict } = await import(LIB('reviewadvocate.js'));
+const { DEAD_BASE_FIELDS } = await import(LIB('pr.js'));
 const { raiseMergeCard } = await import(LIB('mergeraise.js'));
 const { ANSWERED_CLOSE_LABEL } = await import(LIB('answeredclose.js'));
 
@@ -353,6 +354,23 @@ await check('BOTH BEADS CLOSE, AND THE MERGE-BEAD GOES FIRST', async () => {
   assert.match(bd.calls.closes[1].reason, /#42/, 'the work bead closed without saying what landed');
 });
 
+await check('A --also CHILD OF THE LEAD CLOSES WITH IT, BEFORE THE LEAD, AND A SIBLING NOT NAMED DOES NOT (bc-tnd4y.31)', async () => {
+  const bd = fakeBd({
+    rows: [bead()],
+    issues: {
+      'zz-work': { id: 'zz-work', issue_type: 'task' },
+      'zz-work.1': { id: 'zz-work.1', status: 'open', labels: ['superseded-by:zz-work'] },
+      'zz-work.2': { id: 'zz-work.2', status: 'open', labels: [] },
+    },
+  });
+  bd.children = async () => [
+    { id: 'zz-work.1', status: 'open' },
+    { id: 'zz-work.2', status: 'open' },
+  ];
+  await run(bd, fakePr(openPr()));
+  assert.deepEqual(bd.calls.closes.map((c) => c.id), ['zz-merge', 'zz-work.1', 'zz-work']);
+});
+
 await check('and the sweep behind it runs, with the local main brought up', async () => {
   const bd = fakeBd({ rows: [bead()], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
   const after = [];
@@ -394,6 +412,59 @@ await check('a red check the base does not have refuses, and spends an attempt',
   assert.ok(written, 'nothing was written back, so the next tick starts from zero');
   assert.equal(queueState({ notes: written.notes }).attempts, 1);
   assert.match(queueState({ notes: written.notes }).refused, /lint/);
+});
+
+/* ------------------------------------- one failed run is one attempt (bc-5mbtq) */
+
+/**
+ * #8 on 2026-10-26: attempts 0 → 3 and a card, all three read off one CI run nobody
+ * restarted. Ticks are chained here the way the daemon chains them — each one starts from
+ * the notes the last one wrote.
+ */
+const redRun = (job) =>
+  openPr({
+    checks: {
+      failed: ['lint'],
+      failedUrls: [`https://github.com/acme/widgets/actions/runs/700/job/${job}`],
+      failing: 1,
+      pending: 0,
+      total: 3,
+      state: 'failing',
+    },
+  });
+async function ticks(views, { rerun = { rerun: 1, reason: '' } } = {}) {
+  let notes = '';
+  const raised = [];
+  const reruns = [];
+  for (const view of views) {
+    const bd = fakeBd({ rows: [bead({ notes })] });
+    const prApi = fakePr(view, { base: { failed: [] } });
+    prApi.rerunFailed = async (dir, urls) => (reruns.push(urls), rerun);
+    await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+    const written = bd.calls.updates.filter((u) => u.id === 'zz-merge' && u.notes).at(-1);
+    if (written) notes = written.notes;
+  }
+  return { state: queueState({ notes }), raised, reruns };
+}
+
+await check('the same failed run read on three ticks is one attempt, one re-run asked, and no card', async () => {
+  const { state, raised, reruns } = await ticks([redRun(1), redRun(1), redRun(1)]);
+  assert.equal(state.attempts, 1, 'a run nobody restarted was counted more than once');
+  assert.deepEqual(raised, [], 'and it must not become a card');
+  assert.equal(reruns.length, 1, 'the failed jobs are re-run once, not every tick');
+  assert.deepEqual(reruns[0], ['https://github.com/acme/widgets/actions/runs/700/job/1']);
+  assert.match(state.tested, /job\/1/, 'the counted attempt is tied to the run it read');
+});
+
+await check('three distinct failed runs are three attempts, and a card', async () => {
+  const { state, raised } = await ticks([redRun(1), redRun(2), redRun(3), redRun(3)]);
+  assert.equal(state.attempts, MAX_ATTEMPTS);
+  assert.equal(raised.length, 1, 'three different runs failing the same way is the case the card is for');
+});
+
+await check('a run GitHub will not re-run is counted as before, so it still reaches the card', async () => {
+  const { state } = await ticks([redRun(1), redRun(1), redRun(1)], { rerun: { rerun: 0, reason: 'not an Actions run' } });
+  assert.ok(state.attempts >= 2, `a branch that cannot be re-tested must not wait for ever (attempts ${state.attempts})`);
 });
 
 /* ---------------------------------------------------------------- the waits */
@@ -1553,6 +1624,83 @@ await check('a carded pull request is cover, not a strand', async () => {
   );
 });
 
+/* -------------------------------------------- a strand a day old is a card (bc-n3xki) */
+
+const agedStrand = (n, days) => ({ ...strandPr(n), title: `pr ${n}`, createdAt: new Date(Date.now() - days * 86400000).toISOString() });
+const strandBd = (openCards = []) => {
+  const bd = fakeBd({ rows: [bead()], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  bd.listLabel = async (ws, label) => (label === 'strand-card' ? openCards : []);
+  return bd;
+};
+
+await check('pull requests stranded over a day become one card for the repo, naming each and the one-tap admit', async () => {
+  const bd = strandBd();
+  const prApi = fakePr(openPr(), { list: [strandPr(42), agedStrand(1387, 9), agedStrand(1392, 5), agedStrand(1501, 0.2)] });
+  const out = await run(bd, prApi);
+  const cards = bd.calls.created.filter((c) => (c.labels || []).includes('strand-card'));
+  assert.equal(cards.length, 1, 'one card per repo, not one per pull request');
+  assert.match(cards[0].title, /2 open pull requests in acme\/widgets that nothing will merge: #1387, #1392/);
+  assert.doesNotMatch(cards[0].body, /#1501/, 'a strand under a day old is the ordinary case and not on the card');
+  assert.match(cards[0].body, /#1387.*beadcause-merge 1387 -w demo --dir \S+/, 'each line its own admit, in its own checkout');
+  assert.match(cards[0].body, /#1392.*beadcause-merge 1392 -w demo --dir \S+/);
+  assert.ok((cards[0].labels || []).includes('human'), 'a card is for a person');
+  assert.deepEqual(out.strandCards.map((c) => c.numbers), [[1387, 1392]]);
+});
+
+await check('an open strand card for the repo is not filed a second time', async () => {
+  const bd = strandBd([{ id: 'zz-s1', title: '1 open pull request in acme/widgets that nothing will merge: #1387', status: 'open' }]);
+  const out = await run(bd, fakePr(openPr(), { list: [strandPr(42), agedStrand(1387, 9)] }));
+  assert.equal(bd.calls.created.filter((c) => (c.labels || []).includes('strand-card')).length, 0);
+  assert.deepEqual(out.strandCards, []);
+});
+
+const deliveryCard = (n, repo = 'acme/widgets') => ({
+  id: `zz-d${n}`,
+  status: 'open',
+  title: `Merge #${n}?`,
+  labels: ['human', 'pr-delivery'],
+  description: ['```beadpr', `repo: ${repo}`, `number: ${n}`, `branch: b${n}`, 'base: main', '```'].join('\n'),
+});
+
+await check('a pull request waiting on its own delivery card is not a strand, and not on a strand card', async () => {
+  const bd = strandBd();
+  bd.listLabel = async (ws, label) => (label === 'pr-delivery' ? [deliveryCard(1387), deliveryCard(1392, 'other/repo')] : []);
+  const said = [];
+  const out = await run(bd, fakePr(openPr(), { list: [strandPr(42), agedStrand(1387, 9), agedStrand(1392, 5)] }), {
+    log: (l) => said.push(l),
+  });
+  assert.deepEqual(out.stranded, [1392], "#1387's 'Merge #1387?' card is a person's tap away; a card in another repo covers nothing here");
+  const cards = bd.calls.created.filter((c) => (c.labels || []).includes('strand-card'));
+  assert.equal(cards.length, 1);
+  assert.doesNotMatch(cards[0].body, /#1387/, 'telling that person no card is about it would be false');
+  assert.ok(!said.some((l) => /#1387 in .* is open and no merge-bead/.test(l)));
+});
+
+await check('and a delivery-card list that could not be read suppresses the report and the card', async () => {
+  const bd = strandBd();
+  bd.listLabel = async (ws, label) => {
+    if (label === 'pr-delivery') throw new Error('dolt: database is locked');
+    return [];
+  };
+  const out = await run(bd, fakePr(openPr(), { list: [strandPr(42), agedStrand(1387, 9)] }));
+  assert.deepEqual(out.stranded, []);
+  assert.deepEqual(out.strandCards, []);
+  assert.equal(bd.calls.created.filter((c) => (c.labels || []).includes('strand-card')).length, 0);
+});
+
+await check("another repo's open card whose name merely starts with this one's does not stand for it", async () => {
+  const bd = strandBd([{ id: 'zz-s1', title: '1 open pull request in acme/widgets-api that nothing will merge: #7', status: 'open' }]);
+  const out = await run(bd, fakePr(openPr(), { list: [strandPr(42), agedStrand(1387, 9)] }));
+  assert.deepEqual(out.strandCards.map((c) => c.numbers), [[1387]]);
+});
+
+await check('a draft is not a strand, in the row shape lib/pr.js actually hands over', async () => {
+  const bd = strandBd();
+  const out = await run(bd, fakePr(openPr(), { list: [strandPr(42), { ...agedStrand(1400, 9), isDraft: undefined, draft: true }] }));
+  assert.deepEqual(out.stranded, []);
+  assert.deepEqual(out.strandCards, []);
+});
+
 await check('a repo known only through a card is still swept for strands', async () => {
   const bd = fakeBd({
     rows: [bead({ labels: CARDED, notes: withQueueBlock('', { attempts: 3, refused: '1 check failing (test).' }) })],
@@ -2052,6 +2200,39 @@ await check('no checkout for the repo is a refusal that names the repo', async (
   assert.deepEqual(out.refused, ['zz-merge']);
   const written = bd.calls.updates.find((u) => u.id === 'zz-merge');
   assert.match(queueState({ notes: written.notes }).refused, /acme\/widgets/);
+});
+
+await check('a PR number merged in the workspace\'s own repo does not close another repo\'s open one (bc-xl7n.306)', async () => {
+  // Two repos share #42: the workspace's own checkout (acme/home) has it merged, the repo
+  // the bead delivers to (acme/widgets) still has it open. `gh` answers by directory.
+  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  execFileSync('git', ['init', '-q', home]);
+  execFileSync('git', ['-C', home, 'remote', 'add', 'origin', 'git@github.com:acme/home.git']);
+  const seen = [];
+  const prApi = fakePr(openPr());
+  const base = prApi.view;
+  prApi.view = async (dir, n) => {
+    seen.push(dir);
+    return dir === home ? openPr({ state: 'MERGED', mergedAt: '2026-12-08T00:50:00Z' }) : base(dir, n);
+  };
+  const bd = fakeBd({ rows: [bead()], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const { assertCheckoutIs } = await import('../lib/checkoutrepo.js');
+  const out = await run(bd, prApi, {
+    resolve: async (spec) => {
+      try {
+        await assertCheckoutIs(home, spec.repo, spec.number);
+        return { unit: { key: 'demo' }, dir: home, reason: '' };
+      } catch (err) {
+        return { unit: null, dir: '', reason: err.message };
+      }
+    },
+  });
+  assert.deepEqual(out.refused, ['zz-merge']);
+  assert.deepEqual(out.merged || [], []);
+  assert.equal(bd.calls.closes.length, 0, 'the open pull request\'s beads were closed as merged');
+  assert.equal(seen.length, 0, 'gh was asked about the wrong checkout');
+  // And a card on the workspace's own repo still resolves.
+  await assertCheckoutIs(home, 'ACME/Home', 42);
 });
 
 /* ------------------------------------------------------------- the limit */
@@ -3621,6 +3802,437 @@ await check('failureOutsideDiff: no path named, or one in the diff, is not forei
   assert.equal(failureOutsideDiff(['lib/a.js:3 bad', 'lib/b.js:9'], ['lib/a.js']), false);
   assert.equal(failureOutsideDiff(['at lib/b.js:9'], ['lib/a.js']), true);
   assert.equal(failureOutsideDiff(['at lib/b.js:9'], []), false);
+});
+
+/* ------------------------------------------- stacked on a dead base (bc-t408a) */
+
+/**
+ * delmar, 2026-11-01: #1156 merged into its base, then the queue merged #1168 (stacked on
+ * #1156's branch) into that dead branch and closed its bead. `stacked` is a prApi whose
+ * default branch is `main` and whose `list` answers for the base branch `work-base`.
+ */
+const stacked = (view, baseRows) => {
+  const api = fakePr(view);
+  api.defaultBranch = async () => 'main';
+  api.list = async (dir, opts) => {
+    api.calls.lists.push({ dir, ...opts });
+    return opts.head === 'work-base' ? baseRows : [];
+  };
+  return api;
+};
+const BASE_MERGED = { number: 41, state: 'MERGED', branch: 'work-base', base: 'main', mergedAt: '2026-11-01T10:00:00Z' };
+
+await check('a stacked PR whose base already merged is handed back, not merged into the dead branch', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = stacked(openPr({ base: 'work-base' }), [BASE_MERGED]);
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.equal(prApi.calls.merges.length, 0, 'it must not merge into a branch that leads nowhere');
+  assert.deepEqual(bd.calls.closes, [], 'and no bead closes');
+  assert.deepEqual(out.raised, ['zz-merge']);
+  assert.match(raised[0], /stacked on `work-base`, which already merged \(#41 into `main`\)/);
+  assert.match(raised[0], /gh pr edit 42 --base main/);
+});
+
+await check('the dead-base lookup asks gh only for the fields it reads, not the board set (bc-xl7n.321.4)', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = stacked(openPr({ base: 'work-base' }), [BASE_MERGED]);
+  await run(bd, prApi, { raise: async () => true });
+  const asked = prApi.calls.lists.filter((l) => l.head === 'work-base');
+  assert.ok(asked.length >= 1, 'the base was looked up');
+  for (const l of asked) {
+    assert.equal(l.fields, DEAD_BASE_FIELDS, 'deadBase passes its own narrow field set');
+    const fields = String(l.fields).split(',');
+    assert.ok(!fields.includes('statusCheckRollup'), 'the check rollup is ~7x the rest and deadBase never reads it');
+    assert.ok(!fields.includes('body'), 'nor the body');
+    for (const f of ['state', 'headRefName', 'headRefOid', 'baseRefName', 'mergedAt']) assert.ok(fields.includes(f), `but it does read ${f}`);
+  }
+});
+
+await check('a stacked PR whose base is still open merges as before', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = stacked(openPr({ base: 'work-base' }), [{ ...BASE_MERGED, state: 'OPEN', mergedAt: null }]);
+  const out = await run(bd, prApi);
+  assert.deepEqual(out.merged, ['zz-merge']);
+  assert.equal(prApi.calls.merges.length, 1);
+});
+
+await check('a PR on the default branch never asks about its base', async () => {
+  const bd = fakeBd({ rows: [bead()], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = stacked(openPr(), [BASE_MERGED]);
+  const out = await run(bd, prApi);
+  assert.deepEqual(out.merged, ['zz-merge']);
+  assert.equal(prApi.calls.lists.filter((l) => l.head).length, 0, 'no list call for a PR on main');
+});
+
+await check('a PR merged outside the queue into an already-dead base does not close its bead', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'work-base', mergedAt: '2026-11-01T12:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const prApi = stacked(landed, [BASE_MERGED]);
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.deepEqual(bd.calls.closes, [], 'the work never reached main, so the bead stays open');
+  assert.deepEqual(out.merged, []);
+  assert.match(raised[0], /had already merged \(#41 into `main`\) before it/);
+});
+
+await check('but one whose base merged after it carried its commits on, and closes as before', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'work-base', mergedAt: '2026-11-01T09:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const out = await run(bd, stacked(landed, [BASE_MERGED]));
+  assert.deepEqual(out.merged, ['zz-merge']);
+  assert.deepEqual(bd.calls.closes.map((c) => c.id), ['zz-merge', 'zz-work']);
+});
+
+/* ---------------------------- merged into a dead base: the stranded card (bc-xl7n.321.3) */
+
+await check('a PR merged into a dead base is raised with the stranded flag and where its commits belong', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'work-base', mergedAt: '2026-11-01T12:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const opts = [];
+  await run(bd, stacked(landed, [BASE_MERGED]), { raise: async (entry, why, o) => (opts.push(o), true) });
+  assert.deepEqual(opts, [{ stranded: true, into: 'main' }]);
+});
+
+await check('and an open PR on a dead base is still the ordinary raise — retargeting it is a real fix', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const opts = [];
+  await run(bd, stacked(openPr({ base: 'work-base' }), [BASE_MERGED]), {
+    raise: async (entry, why, o) => (opts.push(o), true),
+  });
+  assert.equal(opts.length, 1);
+  assert.ok(!opts[0]?.stranded, 'an open PR can be retargeted and queued again, so it keeps the Merge card');
+});
+
+await check('the stranded card offers no Merge, does not say the queue tried, and says to re-land and close by hand', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'work-base', mergedAt: '2026-11-01T12:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const said = [];
+  const out = await run(bd, stacked(landed, [BASE_MERGED]), {
+    raise: (entry, why, opts) =>
+      raiseMergeCard(bd, { name: 'demo' }, entry, why, {
+        ...opts,
+        shipHint: 'npm run restart',
+        prComment: async (spec, text) => said.push(text),
+      }),
+  });
+  assert.deepEqual(out.raised, ['zz-merge']);
+  assert.deepEqual(bd.calls.closes, [], 'neither bead closes — the commits are not on main');
+
+  const card = bd.calls.updates.find((u) => u.id === 'zz-merge' && u.addLabels);
+  assert.ok(card, 'nothing turned the merge-bead into a card');
+  assert.deepEqual(card.removeLabels, [MERGE_LABEL, 'pr-delivery']);
+  assert.deepEqual(card.addLabels, ['human', 'pr-stranded'], 'merge genre, but never the delivery label lib/landed.js would close');
+  assert.doesNotMatch(card.title, /^Merge #/, 'the inbox row must not offer Merge either');
+  assert.match(card.title, /^Re-land #42\b/);
+
+  const body = card.description;
+  const { decisionTail, parseDecision } = await import(LIB('decision.js'));
+  assert.equal(decisionTail(body).ok, true, 'the card has to be a question the phone can answer');
+  const options = parseDecision(body).decision.options;
+  assert.deepEqual(options.map((o) => o.id), ['reland', 'handled']);
+  assert.ok(options.every((o) => o.closes !== false), 'both answers close the card, which is what unblocks zz-work');
+  assert.doesNotMatch(body, /\*\*Merge\*\* (squash|merge|rebase)|id: merge|id: ship/, 'no Merge or Ship on a merged PR');
+  assert.doesNotMatch(body, /tried to merge/);
+  assert.match(body, /with a new pull request/);
+  assert.match(body, /closed by hand/);
+  assert.match(body, /on `main` with a new pull/);
+  assert.ok(mergeSpec({ description: body })?.number === 42, 'the card still names its pull request in a block mergeSpec reads');
+  assert.equal(mergeSpec({ description: body }).stranded, true, 'and the block says it is stranded');
+  assert.doesNotMatch(body, /### \[#42 — Merge #42/, 'the heading does not repeat the Merge title');
+
+  // What the phone actually draws (c1 of bc-45azw): an ordinary decision with its own two
+  // options, not a delivery card with Merge #N and Request changes.
+  const { toQuestion } = await import(LIB('decision.js'));
+  const q = toQuestion('demo', { id: 'zz-merge', title: card.title, description: body, labels: card.addLabels, status: 'open' });
+  assert.equal(q.delivery, null, 'a stranded block must never make the card a delivery');
+  assert.deepEqual(q.decision.options.map((o) => o.id), ['reland', 'handled']);
+
+  assert.equal(said.length, 1);
+  assert.doesNotMatch(said[0], /tried to merge this and could not/);
+  assert.match(said[0], /merged into a branch that leads nowhere/);
+  assert.doesNotMatch(said[0], /Tried \d+ time/, 'no attempt tally on a merge GitHub already did');
+});
+
+await check('main<-A<-B<-C: C closes when B merged after it, even into a dead A — only the direct base is asked', async () => {
+  // bc-xl7n.321.5, decided as intended: C's commits reached C's base B, and B's tip holds
+  // them, so the recovery is B's (its bead stays open on its own merged path), not C's.
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'work-base', mergedAt: '2026-11-01T09:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const bIntoDeadA = { ...BASE_MERGED, base: 'stack-a', mergedAt: '2026-11-01T10:00:00Z' };
+  const aMerged = { number: 40, state: 'MERGED', branch: 'stack-a', base: 'main', mergedAt: '2026-11-01T08:00:00Z' };
+  const prApi = stacked(landed, [bIntoDeadA]);
+  const list = prApi.list;
+  prApi.list = async (dir, opts) => (opts.head === 'stack-a' ? (prApi.calls.lists.push({ dir, ...opts }), [aMerged]) : list(dir, opts));
+  const out = await run(bd, prApi);
+  assert.deepEqual(out.merged, ['zz-merge']);
+  assert.deepEqual(bd.calls.closes.map((c) => c.id), ['zz-merge', 'zz-work'], 'C closes: its commits reached its own base');
+  assert.deepEqual(prApi.calls.lists.filter((l) => l.head).map((l) => l.head), ['work-base'], "B's base A is never asked about");
+});
+
+/**
+ * bc-xl7n.321.1: a gitflow `develop` had its release pull request (develop → main) merge
+ * last week, and has gathered commits since. That is not a dead base. `compared` is the
+ * stacked fake with `commitsBetween` added, answering `status` for every comparison and
+ * recording what was asked.
+ */
+const compared = (view, branch, baseRows, status) => {
+  const api = fakePr(view);
+  api.calls.compares = [];
+  api.defaultBranch = async () => 'main';
+  api.list = async (dir, opts) => {
+    api.calls.lists.push({ dir, ...opts });
+    return opts.head === branch ? baseRows : [];
+  };
+  api.commitsBetween = async (dir, from, to) => {
+    api.calls.compares.push([from, to]);
+    return { status: typeof status === 'function' ? status(from, to) : status, total: 0, commits: [] };
+  };
+  return api;
+};
+const RELEASED = { number: 40, state: 'MERGED', branch: 'develop', base: 'main', mergedAt: '2026-11-01T10:00:00Z', headSha: 'de7e10b4' };
+/** The stacked base's own PR, with the head it merged — what the compare is asked from (bc-ru470 c1). */
+const BASE_CARRIED = { ...BASE_MERGED, headSha: 'b45e0001' };
+
+await check('a PR into a gitflow develop whose release PR merged is not refused — develop has moved on', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'develop' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = compared(openPr({ base: 'develop' }), 'develop', [RELEASED], 'ahead');
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.deepEqual(raised, [], 'nothing handed back');
+  assert.deepEqual(out.merged, ['zz-merge']);
+  assert.equal(prApi.calls.merges.length, 1);
+  assert.deepEqual(prApi.calls.compares, [['de7e10b4', 'develop']], 'it asks whether develop holds anything its release did not carry');
+});
+
+await check('a stacked PR whose base already merged and holds nothing more is still handed back', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = compared(openPr({ base: 'work-base' }), 'work-base', [BASE_CARRIED], 'identical');
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.equal(prApi.calls.merges.length, 0);
+  assert.deepEqual(out.raised, ['zz-merge']);
+  assert.match(raised[0], /stacked on `work-base`, which already merged \(#41 into `main`\)/);
+  assert.deepEqual(prApi.calls.compares, [['b45e0001', 'work-base']]);
+});
+
+await check('a PR merged into develop after its release closes as delivered — develop had moved on before it landed', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'develop' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'develop', mergedAt: '2026-11-08T12:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const prApi = compared(landed, 'develop', [RELEASED], 'ahead');
+  const out = await run(bd, prApi);
+  assert.deepEqual(out.merged, ['zz-merge']);
+  assert.deepEqual(bd.calls.closes.map((c) => c.id), ['zz-merge', 'zz-work']);
+  assert.deepEqual(prApi.calls.compares, [['de7e10b4', 'c7845f6527^1']], 'the base as it was just before this PR landed');
+});
+
+await check('a PR merged into a dead base whose tip was already in main still leaves its bead open', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'work-base', mergedAt: '2026-11-01T12:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const prApi = compared(landed, 'work-base', [BASE_CARRIED], 'identical');
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.deepEqual(bd.calls.closes, []);
+  assert.deepEqual(out.merged, []);
+  assert.match(raised[0], /had already merged \(#41 into `main`\) before it/);
+});
+
+/**
+ * bc-ru470 c1: a stacked base whose own PR was squash-merged. Its tip is never an ancestor
+ * of `main`, so a compare from `main` reads `diverged` and would let a dead stack through;
+ * from the head its PR merged it reads `identical`. The fake answers as GitHub would.
+ */
+const squashed = (from) => (from === 'main' ? 'diverged' : 'identical');
+
+await check('a stacked PR on a base that was squash-merged is still handed back', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = compared(openPr({ base: 'work-base' }), 'work-base', [BASE_CARRIED], squashed);
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.equal(prApi.calls.merges.length, 0, 'not merged into a branch that leads nowhere');
+  assert.deepEqual(out.raised, ['zz-merge']);
+  assert.match(raised[0], /stacked on `work-base`, which already merged \(#41 into `main`\)/);
+});
+
+await check('a PR merged into a squash-merged base does not close its bead as delivered', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const landed = { state: 'MERGED', base: 'work-base', mergedAt: '2026-11-01T12:00:00Z', mergeCommit: 'c7845f6527', headSha: HEAD };
+  const prApi = compared(landed, 'work-base', [BASE_CARRIED], squashed);
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.deepEqual(bd.calls.closes, []);
+  assert.deepEqual(out.merged, []);
+  assert.match(raised[0], /had already merged \(#41 into `main`\) before it/);
+  assert.deepEqual(prApi.calls.compares, [['b45e0001', 'c7845f6527^1']]);
+});
+
+await check('a merged base row with no head sha keeps the old verdict: dead', async () => {
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = compared(openPr({ base: 'work-base' }), 'work-base', [BASE_MERGED], 'ahead');
+  const raised = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true) });
+  assert.equal(prApi.calls.merges.length, 0);
+  assert.deepEqual(out.raised, ['zz-merge']);
+  assert.deepEqual(prApi.calls.compares, [], 'nothing to compare from, so nothing is asked');
+});
+
+await check('a PR retargeted after it was queued is judged against its new base, not the one in the block', async () => {
+  // bc-xl7n.321.2: the dead-base refusal says `gh pr edit 42 --base main` and queue it again;
+  // the same merge-bead re-queued still says base work-base in its delivery block.
+  const bd = fakeBd({ rows: [bead({}, { base: 'work-base' })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = stacked(openPr({ base: 'main' }), [BASE_MERGED]);
+  const asked = [];
+  const baseChecks = prApi.baseChecks;
+  prApi.baseChecks = async (dir, base) => (asked.push(base), baseChecks(dir, base));
+  const raised = [];
+  const logs = [];
+  const out = await run(bd, prApi, { raise: async (entry, why) => (raised.push(why), true), log: (l) => logs.push(l) });
+  assert.deepEqual(raised, [], 'the retarget it was asked for is not refused again');
+  assert.deepEqual(out.merged, ['zz-merge']);
+  assert.ok(asked.length > 0, 'the baseline was read');
+  assert.deepEqual([...new Set(asked)], ['main'], 'the baseline was read from the dead base');
+  assert.ok(logs.some((l) => /queued against `work-base` and now targets `main`/.test(l)), logs.join('\n'));
+  const closing = bd.calls.comments.map((c) => c.text).join('\n');
+  assert.doesNotMatch(closing, /Merged into `work-base`/, 'the closing comment names the dead base');
+});
+
+await check('a carded PR that was retargeted is judged for reclaim against its new base too', async () => {
+  // bc-xl7n.339: the card-reclaim pass read its baseline from the block's base, which is
+  // the same stale read step 0 fixes in the sweep.
+  const bd = fakeBd({
+    rows: [bead({ labels: CARDED, notes: withQueueBlock('', { attempts: 3, refused: '1 check failing (test).' }) }, { base: 'work-base' })],
+  });
+  const prApi = fakePr(openPr({ base: 'main' }));
+  const asked = [];
+  const baseChecks = prApi.baseChecks;
+  prApi.baseChecks = async (dir, base) => (asked.push(base), baseChecks(dir, base));
+  await run(bd, prApi);
+  assert.ok(asked.length > 0, 'the baseline was read');
+  assert.ok(!asked.includes('work-base'), `the reclaim read the base it was queued with: ${asked.join(', ')}`);
+});
+
+/* --------------------------------------------- the integrity audit — bc-rn07n */
+
+/**
+ * The sweep's half of lib/integrityaudit.js: an auditor stub answers each act, and the
+ * queue must merge only on `merge`, wait without spending anything on `wait`, raise a card
+ * on `escalate`, and send a red re-run back to the worker once per head. The checks
+ * themselves are test/integrityaudit.mjs.
+ */
+const auditing = (act, why = 'because', block = {}) => ({ advance: async () => ({ act, why, block }) });
+
+await check('INTEGRITY: nothing merges while the audit is running', async () => {
+  const prApi = fakePr(openPr());
+  const out = await run(merging(), prApi, { integrity: auditing('wait', 'waiting on the integrity audit: I1 not finished yet.') });
+  assert.equal(prApi.calls.merges.length, 0);
+  assert.deepEqual(out.auditing, ['zz-merge']);
+  assert.deepEqual(prApi.calls.updates, [], 'the base is not brought in under a running audit');
+});
+
+await check('INTEGRITY: a passed audit merges on the same tick', async () => {
+  const prApi = fakePr(openPr());
+  const out = await run(merging(), prApi, { integrity: auditing('merge', '') });
+  assert.deepEqual(out.merged, ['zz-merge']);
+});
+
+await check('INTEGRITY: an I2 or I4 failure becomes a card and does not merge', async () => {
+  const prApi = fakePr(openPr());
+  const raised = [];
+  const out = await run(merging(), prApi, {
+    integrity: auditing('escalate', 'the diff changes what grades it: test/x.mjs (modified).'),
+    raise: async (_e, why) => (raised.push(why), true),
+  });
+  assert.equal(prApi.calls.merges.length, 0);
+  assert.deepEqual(out.raised, ['zz-merge']);
+  assert.match(raised[0], /test\/x\.mjs/);
+});
+
+await check('INTEGRITY: a red re-run goes back to the worker, and a second red on that head is a card', async () => {
+  const prApi = fakePr(openPr());
+  const bd = merging();
+  const sent = [];
+  const red = auditing('fix', 'an independent re-run is red on test/a.mjs', { i1: { state: 'red', failed: ['test/a.mjs'] } });
+  const out = await run(bd, prApi, { integrity: red, openFix: async (entry) => (sent.push(entry.state.failure), true) });
+  assert.equal(prApi.calls.merges.length, 0);
+  assert.deepEqual(out.fixing, ['zz-merge']);
+  assert.match(sent[0][0], /test\/a\.mjs/);
+  const written = bd.calls.updates.filter((u) => u.id === 'zz-merge').pop();
+  const state = queueState({ notes: written.notes });
+  assert.equal(state.fixing, true);
+
+  const again = fakeBd({ rows: [bead({ notes: withQueueBlock('', { ...state, fixing: false }) })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const raised = [];
+  const twice = await run(again, fakePr(openPr()), { integrity: red, openFix: async () => assert.fail('sent back twice'), raise: async (_e, why) => (raised.push(why), true) });
+  assert.deepEqual(twice.raised, ['zz-merge']);
+});
+
+await check('INTEGRITY: a delivery a person admitted is not audited', async () => {
+  const bd = fakeBd({ rows: [bead({ notes: withQueueBlock('', { approved: true, approvedBy: 'Adam' }) })], issues: { 'zz-work': { id: 'zz-work', issue_type: 'task' } } });
+  const prApi = fakePr(openPr());
+  const out = await run(bd, prApi, { integrity: { advance: async () => assert.fail('audited an admitted pull request') } });
+  assert.deepEqual(out.merged, ['zz-merge']);
+});
+
+await check('INTEGRITY: an auditor that throws holds rather than merges', async () => {
+  const prApi = fakePr(openPr());
+  const out = await run(merging(), prApi, { integrity: { advance: async () => { throw new Error('boom'); } } });
+  assert.equal(prApi.calls.merges.length, 0);
+  assert.deepEqual(out.auditing, ['zz-merge']);
+});
+
+/**
+ * The lapsed-card reclaim and an integrity card — bc-xl7n.408.1. `gateVerdict` judges the
+ * checks, so a pull request carded for I2 with green CI read as `merge`, was taken back,
+ * and 1c raised the same card on the next tick: a notification every cooldown. The card
+ * lapses on a moved head or a person's admission, never on green checks.
+ */
+const I2_CARD = (queue = {}, block = {}) =>
+  withIntegrityBlock(withQueueBlock('', { attempts: 0, refused: 'the diff changes what grades it: test/x.mjs (modified).', ...queue }), {
+    head: HEAD,
+    mergeBase: 'b'.repeat(40),
+    i2: { state: 'fail', touched: [{ path: 'test/x.mjs', status: 'M' }], head: HEAD },
+    ...block,
+  });
+const neverAudited = { advance: async () => assert.fail('a card the reclaim kept was audited anyway') };
+
+await check('INTEGRITY: an I2 card with green checks is not taken back', async () => {
+  const bd = fakeBd({ rows: [bead({ labels: CARDED, notes: I2_CARD() })] });
+  const out = await run(bd, fakePr(openPr()), { integrity: neverAudited });
+  assert.deepEqual(out.restored, [], 'green CI says nothing about a change to what grades it');
+  assert.equal(bd.calls.updates.length, 0, 'and nothing is written over the card');
+});
+
+await check('INTEGRITY: nor while it conflicts — 1c would card it again before any resolver ran', async () => {
+  const bd = fakeBd({ rows: [bead({ labels: CARDED, notes: I2_CARD() })] });
+  const out = await run(bd, fakePr(openPr({ mergeable: 'CONFLICTING', mergeState: 'DIRTY' })), { integrity: neverAudited });
+  assert.deepEqual(out.restored, []);
+});
+
+await check('INTEGRITY: an I4 card and a twice-red I1 card stand the same way', async () => {
+  const i4 = I2_CARD({}, { i2: { state: 'pass', head: HEAD }, i4: { state: 'unmet', why: 'the diff does not do what the bead asks' } });
+  const i1 = I2_CARD({ redFix: `integrity:${HEAD}` }, { i2: { state: 'pass', head: HEAD }, i1: { state: 'red', failed: ['test/a.mjs'] }, i4: { state: 'met' } });
+  for (const notes of [i4, i1]) {
+    const out = await run(fakeBd({ rows: [bead({ labels: CARDED, notes })] }), fakePr(openPr()), { integrity: neverAudited });
+    assert.deepEqual(out.restored, []);
+  }
+});
+
+await check('INTEGRITY: the card lapses when the head moves', async () => {
+  const bd = fakeBd({ rows: [bead({ labels: CARDED, notes: I2_CARD() })] });
+  const out = await run(bd, fakePr(openPr({ headSha: 'cccccccc' })), { integrity: neverAudited });
+  assert.deepEqual(out.restored, ['zz-merge'], 'a new head is a new audit, and the next pass decides again');
+});
+
+await check('INTEGRITY: and when a person admits it', async () => {
+  const bd = fakeBd({ rows: [bead({ labels: CARDED, notes: I2_CARD({ approved: true, approvedBy: 'Adam' }) })] });
+  const out = await run(bd, fakePr(openPr()), { integrity: neverAudited });
+  assert.deepEqual(out.restored, ['zz-merge']);
+});
+
+await check('INTEGRITY: with the audit off, nothing re-raises it, so it lapses as any card does', async () => {
+  const bd = fakeBd({ rows: [bead({ labels: CARDED, notes: I2_CARD() })] });
+  const out = await run(bd, fakePr(openPr()));
+  assert.deepEqual(out.restored, ['zz-merge']);
 });
 
 /* ------------------------------------------------------------------------ done */

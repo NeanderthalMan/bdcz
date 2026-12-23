@@ -56,7 +56,7 @@ const REPO = path.join(tmp, 'projects', 'alpha');
 fs.mkdirSync(REPO, { recursive: true });
 
 const { createAdvocates } = await import(LIB('advocate.js'));
-const { isPaused, PAUSED_LABEL, pausedEpics } = await import(LIB('effortadvocate.js'));
+const { isPaused, PAUSED_LABEL, pausedEfforts } = await import(LIB('effortadvocate.js'));
 const { pauseMessage } = await import(LIB('session.js'));
 const { indexFrom } = await import(LIB('ancestry.js'));
 const { debriefFamily } = await import(LIB('memory.js'));
@@ -96,7 +96,7 @@ const row = (id, over = {}) =>
  * The dotted id is not enough here and that is not a fixture detail: `hasRootAbove` walks
  * `index.parents`, which `indexFrom` builds from the dependency rows of the export, so a
  * child with no edge is an orphan and `withoutOrphans` takes it out of the queue before
- * anything in this file is reached. `withoutPausedEpics` walks the same edges now
+ * anything in this file is reached. `withoutPausedEfforts` walks the same edges now
  * (bc-b2k.4), so a fixture that skipped the edge would be testing the orphan filter and
  * calling it a pause either way.
  */
@@ -259,9 +259,9 @@ await check('and the set is read from the whole graph, not from the roster', () 
     { id: 'x-1', priority: 0, labels: [PAUSED_LABEL] },
     { id: 'x-2', priority: 0, labels: [OWNER] },
   ];
-  assert.deepEqual([...pausedEpics(beads)], ['x-1']);
-  assert.deepEqual([...pausedEpics(new Map(beads.map((b) => [b.id, b])))], ['x-1'], 'a Map answers the same');
-  assert.equal(pausedEpics(null).size, 0);
+  assert.deepEqual([...pausedEfforts(beads)], ['x-1']);
+  assert.deepEqual([...pausedEfforts(new Map(beads.map((b) => [b.id, b])))], ['x-1'], 'a Map answers the same');
+  assert.equal(pausedEfforts(null).size, 0);
 });
 
 /* ------------------------------------------------------------------ the queue */
@@ -380,7 +380,7 @@ await check('pressing pause writes the label and nothing else', async () => {
     graph: [row('x-1')],
     before: async (advocates) => {
       await advocates.tick();
-      await advocates.control('alpha', 'epicPause', 'x-1');
+      await advocates.control('alpha', 'effortPause', 'x-1');
     },
   });
 
@@ -394,7 +394,7 @@ await check('and resuming takes it off again', async () => {
     graph: [row('x-1', { labels: [OWNER, PAUSED_LABEL] }), kid('x-1.1', 'x-1')],
     before: async (advocates) => {
       await advocates.tick();
-      await advocates.control('alpha', 'epicResume', 'x-1');
+      await advocates.control('alpha', 'effortResume', 'x-1');
     },
   });
 
@@ -402,15 +402,35 @@ await check('and resuming takes it off again', async () => {
   assert.deepEqual(opened, ['x-1.1'], 'dispatch did not come back after the resume');
 });
 
+await check('the names from before bc-gjuje.6 still pause and resume (a cached console sends them)', async () => {
+  const paused = await tick({
+    graph: [row('x-1')],
+    before: async (advocates) => {
+      await advocates.tick();
+      await advocates.control('alpha', 'epicPause', 'x-1');
+    },
+  });
+  assert.deepEqual(paused.labelled, [['add', 'x-1', PAUSED_LABEL]], 'epicPause no longer pauses');
+
+  const resumed = await tick({
+    graph: [row('x-1', { labels: [OWNER, PAUSED_LABEL] })],
+    before: async (advocates) => {
+      await advocates.tick();
+      await advocates.control('alpha', 'epicResume', 'x-1');
+    },
+  });
+  assert.deepEqual(resumed.labelled, [['remove', 'x-1', PAUSED_LABEL]], 'epicResume no longer resumes');
+});
+
 await check('the button takes effect before the graph cache turns over', async () => {
   // `bd.graph` is cached for a minute, so a pause that waited for the roster to re-derive
   // it would be a button you press twice. Nothing has read the label back here — `control`
-  // writing into `a.pausedEpics` is the whole of what is being asserted.
+  // writing into `a.pausedEfforts` is the whole of what is being asserted.
   const { opened } = await tick({
     ready: [bead('x-1.1', 'a child')],
     graph: [row('x-1'), kid('x-1.1', 'x-1')],
     before: async (advocates) => {
-      await advocates.control('alpha', 'epicPause', 'x-1');
+      await advocates.control('alpha', 'effortPause', 'x-1');
     },
   });
 
@@ -421,7 +441,7 @@ await check('a pause with no bead named is refused rather than applied to everyt
   await tick({
     graph: [row('x-1')],
     before: async (advocates) => {
-      await assert.rejects(() => advocates.control('alpha', 'epicPause', ''), /which epic/);
+      await assert.rejects(() => advocates.control('alpha', 'effortPause', ''), /which effort/);
     },
   });
 });
@@ -436,7 +456,7 @@ await check('an open window under the epic is told, and keeps its slot', async (
       // The first tick opens the window; the button is pressed with it up, which is the
       // case the whole feature is about.
       await advocates.tick();
-      await advocates.control('alpha', 'epicPause', 'x-1');
+      await advocates.control('alpha', 'effortPause', 'x-1');
     },
   });
 
@@ -455,7 +475,7 @@ await check('a window under another epic is left alone', async () => {
     graph: [row('x-1'), kid('x-1.1', 'x-1'), row('x-2'), kid('x-2.1', 'x-2')],
     before: async (advocates) => {
       await advocates.tick();
-      await advocates.control('alpha', 'epicPause', 'x-1');
+      await advocates.control('alpha', 'effortPause', 'x-1');
     },
   });
 
@@ -471,7 +491,7 @@ await check('resuming types into nobody', async () => {
     graph: [row('x-1'), kid('x-1.1', 'x-1')],
     before: async (advocates) => {
       await advocates.tick();
-      await advocates.control('alpha', 'epicResume', 'x-1');
+      await advocates.control('alpha', 'effortResume', 'x-1');
     },
   });
 
@@ -514,7 +534,7 @@ await check('and the worker door is what hands them over', () => {
   // brief opens with `contextStart`, and orient reads the family's debriefs.
   assert.match(body, /workPromptFor\(/, 'the worker door no longer builds its brief with workPromptFor');
   const brief = src.slice(src.indexOf('export function workPromptFor'));
-  assert.match(brief.slice(0, brief.indexOf('\nexport ', 1)), /\$\{contextStart\(workspace, id\)\}/, 'a resumed worker is not told to run b7e-context');
+  assert.match(brief.slice(0, brief.indexOf('\nexport ', 1)), /\$\{contextStart\(workspace, id, remoteSsh, remoteBeadsDir\)\}/, 'a resumed worker is not told to run b7e-context');
   const orient = read('lib/orient.js');
   assert.match(orient, /debriefFamily\(await debriefBeads\(dir\), row\)/, 'b7e-context does not read what the paused ones wrote');
 });

@@ -18,7 +18,7 @@ import { removeTreeSync } from './helpers/tmp.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const BIN = path.join(ROOT, 'bin', 'b7e-branch');
-const { ensureBranch, slugify, branchName, treePath, Refused } = await import(path.join(ROOT, 'lib', 'branch.js'));
+const { ensureBranch, slugify, branchName, treePath, Refused, lockPid, lockHolder, lockReason, staleLock } = await import(path.join(ROOT, 'lib', 'branch.js'));
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-branch-')));
 process.on('exit', () => removeTreeSync(tmp));
@@ -87,6 +87,20 @@ await check('creates a locked tree on a new branch at the fetched origin/main', 
   assert.match(list, /locked b7e-branch pid 4242/);
 });
 
+await check('lockPid walks up to the claude session, not the throwaway bash shell', () => {
+  const rows = {
+    900: { ppid: 800, args: '/bin/bash -c source ~/.claude/shell-snapshots/x.sh && eval b7e-branch' },
+    800: { ppid: 700, args: '/home/u/.local/bin/claude --permission-mode auto' },
+    700: { ppid: 1, args: 'zsh' },
+  };
+  assert.equal(lockPid({ start: 900, table: (p) => rows[p] || null }), 800);
+  assert.equal(lockPid({ start: 700, table: (p) => rows[p] || null }), 700, 'no claude ancestor: ppid');
+  assert.deepEqual(lockHolder({ start: 900, table: (p) => rows[p] || null }), { pid: 800, shell: false });
+  assert.deepEqual(lockHolder({ start: 700, table: (p) => rows[p] || null }), { pid: 700, shell: true }, 'the fallback says so');
+  assert.equal(lockReason(800), 'b7e-branch pid 800');
+  assert.equal(lockReason(700, { shell: true }), 'b7e-branch shell pid 700');
+});
+
 await check('a second call returns the same tree, reused, creating nothing', async () => {
   const again = await ensureBranch({ main, bead: 'bc-x.1', slug: 'other', pid: 4243 });
   assert.equal(again.status, 'reused');
@@ -94,6 +108,106 @@ await check('a second call returns the same tree, reused, creating nothing', asy
   assert.equal(again.branch, first.branch);
   assert.equal(again.live, false);
   assert.equal(sh(main, 'worktree', 'list').trim().split('\n').length, 2);
+});
+
+const lockOf = (dir) => {
+  const block = sh(main, 'worktree', 'list', '--porcelain').split('\n\n').find((b) => b.startsWith(`worktree ${dir}\n`));
+  return /\nlocked ?(.*)/.exec(block || '')?.[1] ?? null;
+};
+const relock = (reason) => {
+  sh(main, 'worktree', 'unlock', first.path);
+  sh(main, 'worktree', 'lock', '--reason', reason, first.path);
+};
+// A fake process table: 5001 is the session doing the reuse, 6001 another live claude,
+// 7001 a live bash (the pre-bc-tnd4y.13 wrapper pid, or a reused one), 8001 a resolver.
+const procs = {
+  5001: { ppid: 1, args: '/home/u/.local/bin/claude --permission-mode auto' },
+  6001: { ppid: 1, args: 'claude --resume abc' },
+  7001: { ppid: 1, args: '/bin/bash -c source ~/.claude/shell-snapshots/x.sh' },
+  8001: { ppid: 1, args: 'node bin/resolver.js' },
+};
+const fakes = { alive: (p) => Boolean(procs[p]), table: (p) => procs[p] || null };
+const reuse = () => ensureBranch({ main, bead: 'bc-x.1', slug: 'thing', pid: 5001, ...fakes });
+
+await check('staleLock: dead pid or our-shape non-claude pid is stale; live claude, own pid, no pid, foreign shapes are not', () => {
+  assert.equal(staleLock('b7e-branch pid 9999', { pid: 5001, ...fakes }), true, 'dead');
+  assert.equal(staleLock('b7e-branch pid 7001', { pid: 5001, ...fakes }), true, 'live bash');
+  assert.equal(staleLock('b7e-branch pid 6001', { pid: 5001, ...fakes }), false, 'live claude, not ours');
+  assert.equal(staleLock('b7e-branch pid 5001', { pid: 5001, ...fakes }), false, 'ours');
+  assert.equal(staleLock('live session: b7e-keep (bc-2pysw)', { pid: 5001, ...fakes }), false, 'no pid');
+  assert.equal(staleLock('resolver pid 8001 #12', { pid: 5001, ...fakes }), false, 'resolver is live and legitimately not claude');
+  assert.equal(staleLock('claude session x (pid 9999 start y)', { pid: 5001, ...fakes }), true, 'any shape, dead pid');
+});
+
+await check('staleLock: a shell-fallback lock is judged by liveness alone (bc-tnd4y.32.1)', () => {
+  assert.equal(staleLock('b7e-branch shell pid 7001', { pid: 5001, ...fakes }), false, 'a live hand-run claim is not stolen');
+  assert.equal(staleLock('b7e-branch shell pid 8001', { pid: 5001, ...fakes }), false, 'a live daemon node process neither');
+  assert.equal(staleLock('b7e-branch shell pid 9999', { pid: 5001, ...fakes }), true, 'a dead one is healed');
+  assert.equal(staleLock('b7e-branch shell pid 5001', { pid: 5001, ...fakes }), false, 'ours');
+  // the old claude-shaped lock naming a live non-claude pid is still healed, and a resolver's is not
+  assert.equal(staleLock('b7e-branch pid 7001', { pid: 5001, ...fakes }), true);
+  assert.equal(staleLock('resolver pid 8001 #12', { pid: 5001, ...fakes }), false);
+});
+
+await check('reuse relocks a tree whose lock names a dead pid', async () => {
+  relock('b7e-branch pid 9999');
+  const res = await reuse();
+  assert.equal(res.status, 'reused');
+  assert.equal(res.relocked, 'b7e-branch pid 9999');
+  assert.equal(lockOf(first.path), 'b7e-branch pid 5001');
+});
+
+await check('reuse relocks a tree whose b7e-branch lock names a live non-claude pid', async () => {
+  relock('b7e-branch pid 7001');
+  const res = await reuse();
+  assert.equal(res.relocked, 'b7e-branch pid 7001');
+  assert.equal(lockOf(first.path), 'b7e-branch pid 5001');
+});
+
+await check("reuse leaves a live claude session's lock alone, and a lock with no pid", async () => {
+  relock('b7e-branch pid 6001');
+  let res = await reuse();
+  assert.equal(res.relocked, undefined);
+  assert.equal(lockOf(first.path), 'b7e-branch pid 6001');
+  relock('live session: b7e-keep (bc-2pysw)');
+  res = await reuse();
+  assert.equal(res.relocked, undefined);
+  assert.equal(lockOf(first.path), 'live session: b7e-keep (bc-2pysw)');
+});
+
+await check('reuse leaves a live shell-fallback lock alone', async () => {
+  relock('b7e-branch shell pid 7001');
+  const res = await reuse();
+  assert.equal(res.relocked, undefined);
+  assert.equal(res.lock, 'b7e-branch shell pid 7001');
+  assert.equal(lockOf(first.path), 'b7e-branch shell pid 7001');
+});
+
+await check('a relock that does not take is reported as failed, not relocked, and is not fatal (bc-tnd4y.32.2)', async () => {
+  if (process.getuid?.() === 0) return;
+  relock('b7e-branch pid 9999');
+  // git unlocks by deleting <admin>/locked; a read-only admin dir makes that fail, so the
+  // stale lock stays. root ignores the mode, so there the precondition cannot be posed.
+  const admin = sh(first.path, 'rev-parse', '--git-dir').trim();
+  fs.chmodSync(admin, 0o555);
+  try {
+    const res = await reuse();
+    assert.equal(res.status, 'reused');
+    assert.equal(res.relocked, undefined, 'no heal is claimed');
+    assert.deepEqual(res.relockFailed, { was: 'b7e-branch pid 9999', now: 'b7e-branch pid 9999' });
+    assert.equal(res.locked, true);
+    assert.equal(res.lock, 'b7e-branch pid 9999');
+  } finally {
+    fs.chmodSync(admin, 0o755);
+  }
+  assert.equal(lockOf(first.path), 'b7e-branch pid 9999');
+});
+
+await check('reuse locks an unlocked tree', async () => {
+  sh(main, 'worktree', 'unlock', first.path);
+  const res = await reuse();
+  assert.equal(res.relocked, undefined);
+  assert.equal(lockOf(first.path), 'b7e-branch pid 5001');
 });
 
 await check("main's status is byte-identical before and after", () => {

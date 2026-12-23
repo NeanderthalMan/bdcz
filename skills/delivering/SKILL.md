@@ -12,6 +12,7 @@ description: Committing, opening a pull request, or ending a run on a bead — c
 | What does it deliver against its own merge base? | `b7e-diff` |
 | Commit, written the house way | `b7e-commit -w <ws> -b <id>` |
 | Turn what actually ran into the `--tests` line | `b7e-verified` |
+| Prove the new regression check fails without the fix, before it goes in `--tests` | `b7e-counterproof --dir <worktree> <fixed-path>... -- <suite>...` (not a hand `git stash`/`sed`) |
 | Does that gate run still describe the tree I'm delivering? | `b7e-gated` |
 | Check the delivery call against the branch before it fires | `b7e-vouch -w <ws> -b <id> --body <file> -- <deliver args>` |
 | End a run that delivered | `b7e-signoff -w <ws> -b <id> --summary <f> --debrief <f>` (`--dry` first) |

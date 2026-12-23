@@ -55,6 +55,9 @@ fs.writeFileSync(
   { mode: 0o755 }
 );
 process.env.PATH = `${FAKE_BIN}:${process.env.PATH || ''}`;
+// This Mac's ~/.zshenv puts ~/.local/bin (the real claude) ahead of everything, so a login
+// shell would pass over the stub. A stand-in rc directory keeps the stub first (bc-ip8t0.88).
+process.env.ZDOTDIR = fs.mkdtempSync(path.join(tmp, 'zdot-'));
 
 const { dispatchReply } = await import(path.join(ROOT, 'lib', 'dispatch.js'));
 

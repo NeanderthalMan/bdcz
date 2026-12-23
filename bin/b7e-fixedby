@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+/**
+ * `b7e-fixedby` — does `origin/main` already carry a passing check for a bead, and which
+ * merge brought it. Replaces the grep / sed / `git log -S` / run-the-suite sequence four
+ * sessions did by hand (bc-xl7n.408.3, .408.4, .414.3, .414.4) before `verified-done`.
+ *
+ *     b7e-fixedby <bead-id> [--ref origin/main] [--json]
+ *
+ * Exit codes: `0` COVERED. `1` FAILING — a tagged check fails at the ref. `3` no test
+ * quotes the id. `2` refused — bad usage or a ref that does not resolve.
+ *
+ * reads git history and runs test files in a detached scratch worktree it removes
+ *
+ * Deliberately NOT on the read baseline, on the same reasoning as `b7e-checks`, `b7e-at`
+ * and `b7e-premise`: it makes a `git worktree` at an arbitrary ref (lib/checks.js's
+ * `makeRefWorktree`) and executes the suites it finds there, which is the step those three
+ * are withheld for — even though bc-xl7n.425's own text asks for the grant (review c2).
+ *
+ * @grant excluded
+ */
+import '../lib/skillcall.js';
+import { fixedBy, refResolves, render } from '../lib/fixedby.js';
+import { repoRoot } from '../lib/cites.js';
+
+const USAGE = `usage: b7e-fixedby <bead-id> [--ref <ref>] [--json]
+  --ref <ref>  the ref to read and run at (default origin/main)
+  --json       the same facts, machine-readable
+  exit 0 COVERED, 1 a tagged check fails, 3 no test quotes the id, 2 refused`;
+
+const fail = (msg) => {
+  console.error(`b7e-fixedby: ${msg}`);
+  process.exit(2);
+};
+
+const argv = process.argv.slice(2);
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+let ref = 'origin/main';
+let json = false;
+let id = null;
+for (let i = 0; i < argv.length; i += 1) {
+  const a = argv[i];
+  if (a === '--ref') {
+    i += 1;
+    ref = argv[i];
+    if (!ref) fail(`--ref needs a value\n${USAGE}`);
+  } else if (a === '--json') json = true;
+  else if (a.startsWith('-')) fail(`unknown flag ${a}\n${USAGE}`);
+  else if (!id) id = a;
+  else fail(`one bead id only\n${USAGE}`);
+}
+if (!id) fail(`a bead id is required\n${USAGE}`);
+
+const root = repoRoot();
+if (!refResolves(root, ref)) fail(`ref "${ref}" does not resolve here`);
+// A throw (a failed `git worktree add`, a `git grep` exit above 1) is refused, exit 2 —
+// never node's uncaught exit 1, which is the documented FAILING verdict (review c5).
+let r;
+try {
+  r = fixedBy(root, id, { ref });
+} catch (err) {
+  fail(`could not check ${id} at ${ref}: ${err.message.split('\n')[0]}`);
+}
+console.log(json ? JSON.stringify(r, null, 2) : render(r));
+process.exit(r.code);

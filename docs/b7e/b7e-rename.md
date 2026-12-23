@@ -24,6 +24,11 @@ not written. `--queued` on a name already saying `QUEUED-`/`DONE-` writes nothin
 `already <name>`. Exit `1` when neither store was written or no session was found; `2` for
 bad usage.
 
+Since bc-tnd4y.2 the script itself ships as `scripts/rename-session.sh` (with
+`scripts/session-title.sh`), runs on Linux, and is linked to `~/.claude/` by
+`npm run install-service` and by the daemon's promotion after a merge — so the studio box has
+it too. `b7e-rename` stays: `--queued` and `--bead` are its own.
+
 `b7e-signoff` uses `~/.claude/rename-session.sh` only where it exists (or `--rename-script`
 names one) and `b7e-rename` everywhere else, so `--ending queued` renames on the studio box
 with no flag.

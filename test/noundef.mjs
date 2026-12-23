@@ -71,6 +71,7 @@ check('scans a real, non-trivial slice of the tree', () => {
   // adds a file — just enough to prove this did not silently scan nothing.
   assert.ok(files.length > 100, `expected well over 100 files under lib/, bin/, scripts/, saw ${files.length}`);
   assert.ok(files.includes('lib/server.js'), 'lib/server.js — where bc-gdub happened — must be in scope');
+  assert.ok(files.includes('lib/poller.js'), 'lib/poller.js — where startPoller lives now — must be in scope');
 });
 
 check('every reference in lib/, bin/ and scripts/ resolves to a binding', () => {
@@ -87,9 +88,10 @@ check('every reference in lib/, bin/ and scripts/ resolves to a binding', () => 
 // against the bug it exists for, rather than against the fixed source alone. Same
 // discipline as test/pollerbus.mjs's matching check.
 check('and it really does catch the line bc-gdub was filed for', () => {
-  const server = fs.readFileSync(path.join(ROOT, 'lib', 'server.js'), 'utf8');
+  // startPoller moved from lib/server.js to lib/poller.js (bc-xhswd).
+  const server = fs.readFileSync(path.join(ROOT, 'lib', 'poller.js'), 'utf8');
   const start = server.indexOf('export function startPoller(cfg, app) {');
-  assert.ok(start > -1, 'startPoller must still be a top-level export of lib/server.js');
+  assert.ok(start > -1, 'startPoller must still be a top-level export of lib/poller.js');
   const broken = server.replace('app.bus.emit(deployEvent(rec', 'bus.emit(deployEvent(rec');
   assert.notStrictEqual(broken, server, 'the line this bug looked like must still be present to break');
   const refs = undefinedRefs(broken);

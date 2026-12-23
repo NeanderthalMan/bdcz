@@ -50,3 +50,46 @@ printed would be read by nobody.
 Reads the session records under `~/.claude/sessions`, `sessions.json` and `state.json`
 under the config directory, and `stat`s one transcript per row. It writes nothing, opens
 nothing and needs no token or daemon. `@grant read`.
+
+## Searching the archive of earlier sessions (bc-ll2ic.1)
+
+```
+b7e-sessions bc-y3qk.4                   the archived sessions of that bead, its parent, siblings and children
+b7e-sessions grep stuck sync bc-y3qk     git-grep every archived session.log / memory.md; bead ids rank first
+  --before <iso>     only archives written before this time (default now) — replay "as of" a past run
+  --from <host[:path]>   read another machine's archive instead of this one's (repeatable); --no-fetch uses the cached copy
+  --limit N          grep: rows shown; bead: sibling and child sessions shown (default 12)
+  --json
+```
+
+bc-ll2ic measured plain keyword search over `refs/beadcause/sessions/*` against the four
+re-derivation cases `lib/prior.js` names: it found the earlier session in three, and every hit
+came from the bead id or the family prefix (`/bc-y3qk\.[0-9]/`), never topic words. The fourth
+lived in a pull request body, which `b7e-prior` reads. So this is those two lookups and no
+model (`lib/sessiongrep.js`). A bead query prints each archived attempt — outcome, branch,
+commits, the pull request its log or debrief named, the head of `memory.md`, and the
+`git cat-file` line that reads the whole log. A word query ranks the bead's own sessions, then
+its family's, then sessions whose text names the id or family, then prose-only. The `grep`
+verb always searches text: `b7e-sessions grep bc-y3qk.4` lists the lines naming that id, where a
+bare `b7e-sessions bc-y3qk.4` is the bead lookup.
+
+**The archive is per machine, and the output says whose it read.** Its first line is
+`archive searched: <host> — N refs, M sessions, <oldest> … <newest>; written before <time>`.
+Only this machine's is searched unless `--from laptop` (or `host:path`) is given; that fetches
+just the session refs into `~/.cache/beadcause/session-archive/<host>.git` and searches the copy.
+Without `--from` the output ends by saying other hosts were not searched.
+With `--from`, each `read it:` line carries `git -C <that archive>`, because the commit lives only
+in that repo.
+
+**It stays cheap for a wide family, and it says when it failed** (bc-ll2ic.2). A bead lookup always
+shows every attempt of the bead and its parent. It shows only the `--limit` newest sibling and
+child sessions and counts the rest, because the brief has every worker run it and a child of a
+wide epic can have hundreds of siblings. A session's pull request is the github `/pull/N` URL
+that deliver.js printed into its log. A `PR #N` in its debrief counts only when the log names
+none. Word search takes the first matching line of each file (`git grep --max-count=1`). A
+`git grep` that fails (a timeout, an unreadable blob) prints `! git grep failed …` under the
+archive line, so its missing hits are not read as "no matches".
+
+Replayed against the Mac archive as of 2026-08-18T16:32Z (`--from laptop --before 2026-08-18T16:32:00Z`):
+`bc-zjab.1` prints its unfinished first attempt with its branch and two commits;
+`bc-y3qk.4` prints bc-y3qk.5's PR #408.

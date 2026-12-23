@@ -40,6 +40,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 import { launchAgentProblem } from '../lib/launchagent.js';
+import { DETACHED } from '../lib/deploywrongbranch.js';
 
 // The daemon runs at Nice -5 (scripts/install.sh, bc-pbjzu) so it keeps answering when
 // a session pins every core, and a child inherits that. A deploy is not what the boost
@@ -199,6 +200,32 @@ async function main() {
     if (dirty.code !== 0) fail(`could not read the state of ${rec.dir}`);
     if (dirty.output.trim()) {
       fail(`there is uncommitted work in ${rec.dir} — deploying would mean merging over it, so nothing was run`);
+    }
+
+    /*
+     * The branch, before anything is merged into it (bc-xl7n.335).
+     *
+     * `merge --ff-only` below merges into whatever is checked out. When a session left the
+     * checkout on its own feature branch (bc-xl7n.316: 2026-12-08 to -10), every deploy
+     * failed as "cannot fast-forward" — true, and no help, because nothing said *which*
+     * branch, and the failure only reached a log line. And a branch with nothing of its
+     * own would be worse: it fast-forwards, so the deploy would quietly succeed on a
+     * branch that is not the base while local `main` stayed where it was.
+     *
+     * `wrongBranch` on the record is what the daemon turns into a card (lib/deploywrongbranch.js,
+     * `raiseWrongBranchCard`), one per checkout and branch. A detached HEAD counts as
+     * wrong too: it is not the base, whatever commit it sits on.
+     */
+    const head = await git('git symbolic-ref', ['symbolic-ref', '--quiet', '--short', 'HEAD'], opts);
+    const branch = head.code === 0 ? head.output.trim().split('\n').pop() : '';
+    if (branch !== rec.base) {
+      const which = branch || DETACHED;
+      save({ wrongBranch: which });
+      fail(
+        `${rec.dir} is checked out on ${branch ? `branch ${branch}` : 'a detached HEAD'}, not ${rec.base} — ` +
+          `a deploy fast-forwards the checked-out branch, so nothing was merged or run. ` +
+          `Switch it back with: git -C ${rec.dir} checkout ${rec.base}`
+      );
     }
 
     const before = await git('git rev-parse', ['rev-parse', 'HEAD'], opts);

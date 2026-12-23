@@ -24,7 +24,7 @@
  * Declaring takes `surface:unknown` off; `--unknown` puts it on and writes the reason as
  * a comment, because a bead worked alone should say why it is.
  *
- * **The filename is the command**, as with bin/beadcause-epicplan and for its reason: the
+ * **The filename is the command**, as with bin/beadcause-effortplan and for its reason: the
  * Effort Advocate has no `node` grant and a package.json rename is not on PATH on an install
  * that never ran `npm link`, so this is reachable by name and granted by name
  * (`Bash(beadcause-surface:*)`, lib/grants.js and lib/foundation.js). It writes only what

@@ -128,6 +128,14 @@ await check('and neither are two beads about the same file', () => {
   assert.ok(titleSimilarity(a, b) < DUPE_THRESHOLD, `scored ${titleSimilarity(a, b).toFixed(2)}`);
 });
 
+await check('titles differing only in a named command are not duplicates', () => {
+  const a = 'b7e-watch keeps being done by hand — fix how workers find it';
+  const b = 'b7e-apply keeps being done by hand — fix how workers find it';
+  assert.ok(titleSimilarity(a, b) >= DUPE_THRESHOLD);
+  assert.equal(findDuplicate(a, [bead('bc-1', b)]), null);
+  assert.equal(findDuplicate(a, [bead('bc-1', a)]).id, 'bc-1');
+});
+
 await check('an empty title matches nothing, rather than everything', () => {
   assert.equal(titleSimilarity('', ''), 0);
   assert.equal(findDuplicate('', [bead('bc-1', REAL_TITLE)]), null);

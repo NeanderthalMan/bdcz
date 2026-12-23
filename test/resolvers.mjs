@@ -52,7 +52,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-resolvers-'));
 process.env.BEADCAUSE_CONFIG_DIR = path.join(tmp, 'config');
 fs.mkdirSync(process.env.BEADCAUSE_CONFIG_DIR, { recursive: true });
 
-const { resolveFor, find, remember, forget, list, pending, reset, restart, nudgeMessage, RESOLVERS_PATH } = await import(LIB('resolvers.js'));
+const { resolveFor, answerFor, answerDoorOn, find, remember, forget, list, pending, reset, restart, nudgeMessage, RESOLVERS_PATH } = await import(LIB('resolvers.js'));
 
 /* ------------------------------------------------------------------- harness */
 
@@ -500,6 +500,82 @@ await check('`beadcause.js --url` prints exactly one line to stdout, even with r
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/* ---------------------------------------------- the answer door (bc-xl7n.412) */
+
+const answer = (state, opts = {}) =>
+  answerFor(
+    'beadcause',
+    698,
+    async () => {
+      state.opened.push({ number: 698 });
+      return { dir: '/repo', term: 'iterm-worker' };
+    },
+    {
+      branch: 'worktree-integrity-twoparent-b41',
+      owner: 'Adam',
+      now: T0,
+      say: async (handle, text) => {
+        state.said.push({ handle, text });
+        return 'sent';
+      },
+      ...opts,
+    }
+  );
+
+await check('THE ANSWER DOOR RETIRES A REVIEWER STILL HOLDING THE PULL REQUEST AND OPENS THE WORKER', async () => {
+  // #698 on 2026-12-17: the reviewer's window held the key, `resolveFor` answered `reused`
+  // every sweep, and the worker was never opened.
+  const state = fresh();
+  remember('beadcause', 698, { branch: 'b', term: 'iterm-reviewer', kind: 'review' }, new Date(T0 - 5 * MIN));
+  const out = await answer(state);
+  assert.ok(out.opened, `expected a window, got ${JSON.stringify(out)}`);
+  assert.equal(state.opened.length, 1, 'the worker was not opened');
+  assert.equal(state.said.length, 0, 'the reviewer was typed at');
+  assert.equal(find('beadcause', 698, T0).kind, 'answer', 'the registry still believes the reviewer holds it');
+  assert.equal(find('beadcause', 698, T0).term, 'iterm-worker');
+});
+
+await check('and the worker’s own window is nudged with a sentence that is true of it', async () => {
+  const state = fresh();
+  remember('beadcause', 698, { branch: 'b', term: 'iterm-worker', kind: 'answer' }, new Date(T0 - 5 * MIN));
+  const out = await answer(state);
+  assert.ok(out.reused);
+  assert.equal(state.opened.length, 0);
+  assert.equal(state.said.length, 1);
+  assert.doesNotMatch(state.said[0].text, /pressed Resolve conflicts/, 'the false sentence the reviewer got fifteen times');
+  assert.match(state.said[0].text, /Nobody pressed anything/);
+  assert.match(state.said[0].text, /review comments on #698/);
+  assert.doesNotMatch(out.note, /you pressed/);
+});
+
+await check('and any other window is busy: nothing opened, nothing typed', async () => {
+  for (const kind of ['', 'resolve', 'fix']) {
+    reset();
+    const state = fresh();
+    remember('beadcause', 698, { branch: 'b', term: 'iterm-other', kind }, new Date(T0 - 5 * MIN));
+    const out = await answer(state);
+    assert.ok(out.busy, `kind ${JSON.stringify(kind)}: expected busy, got ${JSON.stringify(out)}`);
+    assert.equal(state.opened.length + state.said.length, 0, `kind ${JSON.stringify(kind)} was opened over or typed at`);
+  }
+  assert.equal(answerDoorOn(null), null);
+});
+
+await check('a window’s kind survives a daemon restart', async () => {
+  remember('beadcause', 698, { branch: 'b', term: 'iterm-reviewer', kind: 'review' }, new Date(T0));
+  restart();
+  assert.equal(find('beadcause', 698, T0).kind, 'review');
+  // So a reviewer restored without a handle is still retired by the answer door rather
+  // than holding the pull request for the half hour `BLIND_MS` would give it.
+  const state = fresh();
+  const out = await answer(state);
+  assert.ok(out.opened, `expected a window, got ${JSON.stringify(out)}`);
+});
+
+await check('a plain press over a live window still says it was pressed', async () => {
+  assert.match(nudgeMessage(115, 'Adam'), /Adam pressed Resolve conflicts on #115 again/);
+  assert.doesNotMatch(nudgeMessage(115, 'Adam', { answering: true }), /pressed Resolve/);
 });
 
 await cleanupTmp(tmp);

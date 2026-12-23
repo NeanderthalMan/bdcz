@@ -206,7 +206,8 @@
   /* --------------------------------------------------------------- the screen */
 
   function buildTerminal() {
-    const dark = !window.matchMedia('(prefers-color-scheme: light)').matches;
+    // The app's chosen palette (public/theme.js, bc-pezzm), else the phone's.
+    const dark = window.beadcause?.theme ? window.beadcause.theme.dark() : !window.matchMedia('(prefers-color-scheme: light)').matches;
     const term = new window.Terminal({
       // A phone is short of pixels in both directions, and the TUI's box drawing
       // needs the columns more than the text needs the size.

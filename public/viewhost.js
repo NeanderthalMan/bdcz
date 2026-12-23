@@ -117,6 +117,10 @@
     }
   };
 
+  /** The same credential on a bare `fetch` — for a layer that reads the Response itself. */
+  const rawApi = (path, opts = {}) =>
+    fetch(path, { ...opts, headers: { 'x-beadcause-token': token(), ...(opts.headers || {}) } });
+
   /**
    * The authenticated fetch every view gets, and the one this file uses.
    *
@@ -365,8 +369,12 @@
        * — what a brief manifest's `source_ref:` is for, since a draft on an unmerged pull
        * request has no path that outlives its worktree. `bead` is `{ workspace, id }` and
        * is the bead notes sent from the reader land on.
+       *
+       * Without a bead the link still names this view's workspace: a repo view's documents
+       * are that repo's, so notes sent on one file a bead *there* rather than asking which
+       * of every workspace on the daemon to use (Adam, from the Manuscript pane).
        */
-      docUrl(p, { ref = '', bead = null } = {}) {
+      docUrl(p, { ref = '', bead = null, seq = '' } = {}) {
         let s = String(p || '').trim();
         if (s.startsWith('file://')) s = decodeURIComponent(s.slice(7));
         const q = new URLSearchParams({ p: s });
@@ -374,8 +382,32 @@
         if (bead?.workspace && bead?.id) {
           q.set('ws', String(bead.workspace));
           q.set('bead', String(bead.id));
+        } else if (v.workspace) {
+          q.set('ws', String(v.workspace));
         }
+        // `seq` names a reading order written with `ctx.reading.sequence` (bc-j5mub):
+        // the reader then offers the documents either side of this one.
+        if (seq) q.set('seq', String(seq));
         return `/doc?${q}`;
+      },
+
+      /**
+       * Reading a run of documents straight through (bc-j5mub, public/docseq.js).
+       *
+       * `sequence(id, { title, ref, marks, items: [{ p, label, title, bead }] })` writes
+       * the order the reader steps through when a link carries `seq: id`; this view's
+       * workspace is filled in. `marks()` answers `{ [file]: { blob, ref, at } }` — what
+       * has been marked read, at which blob — and `mark(file, { blob, ref, read })` sets
+       * or clears one. Both go to the daemon, so every device sees the same marks.
+       */
+      reading: {
+        sequence: (id, seq) => Boolean(bc.docseq?.save(id, { ...seq, workspace: v.workspace })),
+        last: (id) => bc.docseq?.last(id) || '',
+        marks: () => (bc.docseq ? bc.docseq.marks(rawApi, v.workspace) : Promise.resolve({})),
+        mark: (file, { blob = '', ref = '', read = true } = {}) =>
+          bc.docseq
+            ? bc.docseq.mark(rawApi, { workspace: v.workspace, file, blob, ref, read })
+            : Promise.reject(new Error('this page has no read marks')),
       },
 
       /**

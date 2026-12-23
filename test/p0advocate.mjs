@@ -247,8 +247,8 @@ check('and so does the other door, through the same record', () => {
   // that reason — a card that showed "opening" for the button's launch and re-offered the
   // button for the sweep's would be offering a control whose only outcome is a 409.
   const adv = read('lib', 'advocate.js');
-  assert.match(adv, /rememberAdvocateOpened\(`\$\{a\.name\}\/\$\{epic\.id\}`\)/, 'the sweep forgets its own launch');
-  assert.match(adv, /advocateSession\(sessions, epic\.id, \{ openedAt: openedRecently\(/, 'and it refuses a second one by the same rule');
+  assert.match(adv, /rememberAdvocateOpened\(`\$\{a\.name\}\/\$\{effort\.id\}`\)/, 'the sweep forgets its own launch');
+  assert.match(adv, /advocateSession\(sessions, effort\.id, \{ openedAt: openedRecently\(/, 'and it refuses a second one by the same rule');
   const epicadv = read('lib', 'effortadvocate.js');
   assert.match(epicadv, /const OPENED = new Map\(\)/, 'the record has moved back into one importer');
 });

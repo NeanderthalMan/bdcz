@@ -290,7 +290,8 @@ await check('lifting a hold stamps when it lifted, and the gate is given both ha
 
 await check('a stale verdict never reaches the writer that spends an attempt', async () => {
   const from = QUEUE.indexOf('if (verdict.stale)');
-  const to = QUEUE.indexOf('await record(bd, ws, issue, state, verdict.refused');
+  // The state carries `tested` since bc-5mbtq — the attempt is tied to the run it read.
+  const to = QUEUE.indexOf('await record(bd, ws, issue, { ...state, tested }, verdict.refused');
   assert.ok(from > 0 && to > from, 'the stale wait is placed before the refusal is recorded');
   assert.match(QUEUE.slice(from, to), /out\.waiting\.push/, 'and it waits rather than refusing');
 });

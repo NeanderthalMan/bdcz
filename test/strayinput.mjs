@@ -101,7 +101,7 @@ fs.writeFileSync(
 /**
  * An rc file that takes a moment to load, like the real one does, so the stray input
  * really does arrive before the shell is ready. `sleep` is then made a no-op, so the
- * send-off's five seconds of countdown cost nothing. `chpwd` records that the
+ * send-off's couple of seconds of bead rain cost nothing. `chpwd` records that the
  * interactive hook fired, and the prompt is one `expect` can wait for.
  *
  * `reader` adds omz's update check, reduced to the lines that matter: it asks unless

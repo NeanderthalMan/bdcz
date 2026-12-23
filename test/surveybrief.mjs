@@ -42,9 +42,10 @@ import { fileURLToPath } from 'node:url';
 import { queueBrief, QUEUE_HOLDS } from '../lib/advocate.js';
 import { QUEUE_EXCLUDED } from '../lib/endorse.js';
 import { blankComments } from '../lib/evidence.js';
+import { advocateSource } from './helpers/advocatesource.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const daemon = fs.readFileSync(path.join(ROOT, 'lib/advocate.js'), 'utf8');
+const daemon = advocateSource();
 const code = blankComments(daemon);
 
 let failures = 0;
@@ -140,7 +141,7 @@ check('holds are reported when they exist and promised when they do not', () => 
   // site. If a second caller appears without that gate, the derived branch above is
   // what keeps the brief honest — so the gate itself is worth pinning.
   const tick = code.slice(code.indexOf('const quiet ='), code.indexOf('if (free <= 0)'));
-  assert.match(tick, /if \(!a\.workers\.length && !quiet && o\.propose\) await propose\(a\)/, 'the survey gate moved');
+  assert.match(tick, /if \(!quiet && a\.scheduler\.surveyWhenIdle\(\{[^}]*\}\)\) await propose\(a\)/, 'the survey gate moved — `!quiet` must stay the daemon’s, ahead of the strategy (bc-w3lpq)');
 });
 
 check('QUEUE_HOLDS covers every hold list the agent record has', () => {

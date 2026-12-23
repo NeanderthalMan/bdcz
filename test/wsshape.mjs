@@ -179,6 +179,9 @@ const WANT_OBJECT = [
   'homeIn',
   'markForGlean',
   'reconcileLanded',
+  // bc-xl7n.319: hands `ws` straight to bd.create/close/listLabel and homeIn.
+  'watchFastForward',
+  'settleCrossRepo',
   'sweepSuperseded',
   'sweepFarBlocks',
   'sweepHandSessions',
@@ -195,10 +198,10 @@ const WANT_OBJECT = [
   'amendment.fileRequest',
   // Reads the queue through `bd.ready(ws)`, and every public `Bd` method takes the
   // workspace object — the check two above this one is the same rule from the other side.
-  'sweepFinishedEpics',
+  'sweepFinishedEfforts',
   // The same file's second question (bc-jvt0.5), and the same reason: `bd.listLabel(ws)`,
   // `bd.children(ws)`, `bd.comment(ws)`.
-  'sweepWholeEpics',
+  'sweepWholeEfforts',
   // lib/verifieddone.js (bc-xl7n.193): `bd.listLabel(ws)`, `bd.comments(ws)`, `bd.close(ws)`.
   'sweepVerifiedDone',
   // lib/sessionaudit.js:697 normalises with `workspace?.name || String(workspace || '')`,
@@ -208,6 +211,8 @@ const WANT_OBJECT = [
   // lib/accounts.js reads `.name` off an object and takes a bare name as-is (bc-va3pi), so
   // either shape is correct; the object is what the advocate holds.
   'cfgForWorkspace',
+  // Reads `.dir` off it for the survey's `BEADS_DIR` (mp-cnx).
+  'surveyEnv',
 ];
 
 /**

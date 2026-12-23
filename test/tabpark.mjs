@@ -505,6 +505,129 @@ await check('move unavailable → park+resume runs instead, says why, and still 
   assert.deepEqual(out.skipped.map((x) => x.reason), ['busy']);
 });
 
+await check('move: all together, no home recorded, API unavailable → nothing is closed or resumed', async () => {
+  const m = movingMac(
+    {
+      sessions: [S(751), S(752)],
+      ttys: { 751: '/dev/ttys751', 752: '/dev/ttys752' },
+      windows: { '/dev/ttys751': { window: 7, workspace: 'demo' }, '/dev/ttys752': { window: 7, workspace: 'demo' } },
+      state: { itermWindows: {} },
+    },
+    { unavailable: 'the iterm2 Python package is not installed' }
+  );
+  const out = await consolidateTabs({}, { workspace: 'demo' }, m.doors);
+  assert.equal(out.method, 'move');
+  assert.deepEqual(out.stayed.map((x) => x.name).sort(), ['session 751', 'session 752']);
+  assert.deepEqual(out.done, []);
+  assert.deepEqual(m.log.closed, []);
+  assert.deepEqual(m.log.opened, []);
+  assert.deepEqual(m.log.signals, []);
+});
+
+/* ------------------------------------- one window per account — groupBy: account (bc-ot55d) */
+
+const ACCOUNTS_CFG = {
+  sessionWindows: { groupBy: 'account' },
+  accounts: [
+    { email: 'me@home.example', label: 'Personal', workspaces: ['demo', 'side'] },
+    { email: 'me@work.example', label: 'Work', workspaces: ['office'] },
+  ],
+};
+
+await check('account: Consolidate on one workspace gathers the whole account, and leaves the other account alone', async () => {
+  const m = movingMac({
+    sessions: [S(801), S(802, { workspace: 'side' }), S(803, { workspace: 'office' }), S(804, { workspace: 'side', status: 'busy' })],
+    ttys: { 801: '/dev/ttys801', 802: '/dev/ttys802', 803: '/dev/ttys803', 804: '/dev/ttys804' },
+    windows: {
+      '/dev/ttys801': { window: 3, workspace: 'Personal (account)' },
+      '/dev/ttys802': { window: 4, workspace: 'side' },
+      '/dev/ttys803': { window: 5, workspace: 'office' },
+      '/dev/ttys804': { window: 6, workspace: 'side' },
+    },
+    state: { itermWindows: { 'Personal (account)': 3 } },
+  });
+  const out = await consolidateTabs(ACCOUNTS_CFG, { workspace: 'demo' }, m.doors);
+  assert.equal(out.group, 'Personal (account)');
+  assert.deepEqual(m.log.moves, [
+    { homeTty: '/dev/ttys801', ttys: ['/dev/ttys802', '/dev/ttys804'], workspace: 'Personal (account)' },
+  ]);
+  assert.ok(!m.log.moves[0].ttys.includes('/dev/ttys803'), 'a Work tab was pulled into the Personal window');
+  assert.deepEqual(out.stayed.map((x) => x.name), ['session 801']);
+});
+
+await check('account: tabs already together but stamped per workspace are re-stamped and recorded as the account’s', async () => {
+  const m = movingMac({
+    sessions: [S(811), S(812, { workspace: 'side' })],
+    ttys: { 811: '/dev/ttys811', 812: '/dev/ttys812' },
+    windows: { '/dev/ttys811': { window: 9, workspace: 'demo' }, '/dev/ttys812': { window: 9, workspace: 'demo' } },
+    state: { itermWindows: { demo: 9 } },
+  });
+  const out = await consolidateTabs(ACCOUNTS_CFG, { workspace: 'side' }, m.doors);
+  assert.equal(out.done.length, 0);
+  assert.equal(m.log.moves.length, 1, 'the window was never stamped with the account, so new tabs would not find it');
+  assert.deepEqual(m.log.moves[0].ttys, []);
+  assert.equal(m.log.moves[0].workspace, 'Personal (account)');
+  assert.equal(m.state().itermWindows['Personal (account)'], 9);
+});
+
+await check('account: with no home recorded, a window holding the other account’s tabs is not adopted', async () => {
+  const m = movingMac({
+    sessions: [S(841), S(842), S(843, { workspace: 'office' })],
+    ttys: { 841: '/dev/ttys841', 842: '/dev/ttys842', 843: '/dev/ttys843' },
+    windows: {
+      '/dev/ttys841': { window: 2, workspace: 'demo' },
+      '/dev/ttys842': { window: 6, workspace: 'demo' },
+      '/dev/ttys843': { window: 2, workspace: 'office' },
+    },
+  });
+  const out = await consolidateTabs(ACCOUNTS_CFG, { workspace: 'demo' }, m.doors);
+  assert.deepEqual(m.log.moves, [{ homeTty: '/dev/ttys842', ttys: ['/dev/ttys841'], workspace: 'Personal (account)' }]);
+  assert.equal(m.state().itermWindows['Personal (account)'], 6);
+  assert.deepEqual(out.stayed.map((x) => x.name), ['session 842']);
+});
+
+await check('account: when every window is mixed, the tally still picks one rather than doing nothing', async () => {
+  const m = movingMac({
+    sessions: [S(851), S(852, { workspace: 'office' })],
+    ttys: { 851: '/dev/ttys851', 852: '/dev/ttys852' },
+    windows: { '/dev/ttys851': { window: 2, workspace: 'demo' }, '/dev/ttys852': { window: 2, workspace: 'office' } },
+  });
+  const out = await consolidateTabs(ACCOUNTS_CFG, { workspace: 'demo' }, m.doors);
+  assert.equal(out.method, 'move');
+  assert.deepEqual(out.stayed.map((x) => x.name), ['session 851']);
+});
+
+await check('account: the park+resume fallback covers every workspace of the account', async () => {
+  const m = mac({
+    sessions: [S(821), S(822, { workspace: 'side', cwd: dirB }), S(823, { workspace: 'office' })],
+    ttys: { 821: '/dev/ttys821', 822: '/dev/ttys822', 823: '/dev/ttys823' },
+    windows: {
+      '/dev/ttys821': { window: 3, workspace: 'Personal (account)' },
+      '/dev/ttys822': { window: 4, workspace: 'side' },
+      '/dev/ttys823': { window: 5, workspace: 'office' },
+    },
+    state: { itermWindows: { 'Personal (account)': 3 } },
+  });
+  const out = await consolidateTabs(ACCOUNTS_CFG, { workspace: 'demo' }, m.doors);
+  assert.equal(out.method, 'park-resume');
+  assert.deepEqual(m.log.closed, ['/dev/ttys822']);
+  assert.deepEqual(m.log.opened.map((o) => o.workspace), ['side']);
+  assert.ok(m.alive.has(823), 'a Work session was closed');
+});
+
+await check('account: groupBy left at workspace keeps one window per workspace', async () => {
+  const m = movingMac({
+    sessions: [S(831), S(832, { workspace: 'side' })],
+    ttys: { 831: '/dev/ttys831', 832: '/dev/ttys832' },
+    windows: { '/dev/ttys831': { window: 3, workspace: 'demo' }, '/dev/ttys832': { window: 4, workspace: 'side' } },
+    state: { itermWindows: { demo: 3 } },
+  });
+  const out = await consolidateTabs({ ...ACCOUNTS_CFG, sessionWindows: {} }, { workspace: 'demo' }, m.doors);
+  assert.equal(out.group, 'demo');
+  assert.deepEqual(m.log.moves, []);
+  assert.deepEqual(out.stayed.map((x) => x.name), ['session 831']);
+});
+
 await check('the real backend’s move refuses under a suite without reaching osascript', async () => {
   const r = await itermBackend.consolidate({ homeTty: '/dev/ttys001', ttys: ['/dev/ttys002'], workspace: 'demo' });
   assert.deepEqual(r, { unavailable: 'refused under a test run' });

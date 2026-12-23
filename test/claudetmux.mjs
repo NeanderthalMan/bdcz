@@ -46,6 +46,8 @@ printf '%s\\0' "$@" >> ${JSON.stringify(log)}; printf '\\n' >> ${JSON.stringify(
 case "$1" in
   has-session) [ -f ${JSON.stringify(hasFlag)} ] && exit 0 || exit 1 ;;
   new-session|new-window) echo '@77' ;;
+  list-windows) echo '@5'; echo '@77' ;;
+  display-message) echo '@5' ;;
 esac
 `
 );
@@ -127,6 +129,48 @@ r = sh(['run', 'hi'], { env: { BEADCAUSE_CLAUDE_TMUX_FORCE: '1' } });
 c = calls();
 const att = c[c.length - 1] || [];
 check('then attaches through a grouped viewer that dies on detach, on that window', att[0] === 'new-session' && att[1] === '-t' && att[2] === '=bc-ada_log' && att.includes('destroy-unattached') && att.includes('select-window') && att[att.length - 1].endsWith(':@77'), JSON.stringify(att));
+
+// Resuming after a dropped connection: LC_BC_TERM names the client's terminal tab.
+const termsDir = path.join(home, '.local', 'state', 'beadcause', 'claude-tmux', 'terms');
+const rec = (id) => path.join(termsDir, id);
+reset();
+r = sh(['run', 'hi'], { env: { BEADCAUSE_CLAUDE_TMUX_FORCE: '1', LC_BC_TERM: 'tab/1 x' } });
+c = calls();
+const tracked = c[c.length - 1] || [];
+const hook = tracked[tracked.indexOf('session-window-changed') + 1] || '';
+check('a terminal id records its session and window, under a safe file name', fs.existsSync(rec('tab_1_x')) && fs.readFileSync(rec('tab_1_x'), 'utf8') === 'bc-ada_log @77\n', fs.existsSync(rec('tab_1_x')) ? fs.readFileSync(rec('tab_1_x'), 'utf8') : 'no record');
+check('…and the viewer keeps that record current as windows change', tracked.includes('set-hook') && hook.includes('#{window_id}') && hook.includes(rec('tab_1_x')) && tracked[tracked.length - 1].endsWith(':@77'), JSON.stringify(tracked));
+
+reset();
+r = sh(['run', 'hi'], { env: { BEADCAUSE_CLAUDE_TMUX_FORCE: '1' } });
+c = calls();
+check('no terminal id: no hook, nothing recorded', !(c[c.length - 1] || []).includes('set-hook'), JSON.stringify(c[c.length - 1]));
+
+reset();
+r = sh(['resume', 'nobody']);
+check('resume: an unknown terminal says so and fails', r.status === 1 && /no tmux window recorded/.test(r.stderr) && calls().length === 0, r.stderr);
+r = sh(['resume']);
+check('resume: no id is a usage error', r.status === 2, r.stderr);
+
+r = sh(['resume', 'tab_1_x']);
+check('resume: a session that is gone fails and drops the record', r.status === 1 && /is gone/.test(r.stderr) && !fs.existsSync(rec('tab_1_x')), r.stderr);
+
+fs.writeFileSync(hasFlag, '');
+fs.mkdirSync(termsDir, { recursive: true });
+fs.writeFileSync(rec('tabB'), 'bc-ada_log @77\n');
+reset();
+r = sh(['resume', 'tabB']);
+c = calls();
+const res = c[c.length - 1] || [];
+check('resume: reattaches a fresh grouped viewer on the recorded window', res[0] === 'new-session' && res[2] === '=bc-ada_log' && res.includes('destroy-unattached') && res.includes('set-hook') && res[res.length - 1].endsWith(':@77'), JSON.stringify(res));
+
+fs.writeFileSync(rec('tabB'), 'bc-ada_log @99\n');
+reset();
+r = sh(['resume', 'tabB']);
+c = calls();
+const fell = c[c.length - 1] || [];
+check('resume: a closed window falls back to the session\'s current one', /has closed/.test(r.stderr) && fell[fell.length - 1].endsWith(':@5') && fs.readFileSync(rec('tabB'), 'utf8') === 'bc-ada_log @5\n', JSON.stringify(fell) + r.stderr);
+fs.rmSync(hasFlag);
 
 reset();
 r = sh(['run', 'hi'], { env: { ...forced, BEADCAUSE_NO_CLAUDE_TMUX: '1' } });

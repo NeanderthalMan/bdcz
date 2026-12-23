@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `~/.claude/hooks/worktree-guard.sh` — the half of it that asks *whose* worktree this is.
+ * `scripts/worktree-guard.sh` — the half of it that asks *whose* worktree this is.
  *
  *     npm test
  *     node test/foreignworktree.mjs
@@ -34,18 +34,22 @@
  * fixtures below exploit is that a process this test *spawns* is a sibling of the hook, not
  * an ancestor — so a real live pid that is genuinely foreign is one `sleep` away.
  *
- * Real `bash`, a real temp git repo with a real `git worktree`, real pids. The hook lives
- * outside every checkout (it is `~/.claude/hooks/…`), so the whole suite skips when it is
- * not installed — this has to pass on a machine that has never set the workflow up.
+ * Real `bash`, a real temp git repo with a real `git worktree`, real pids. Until
+ * bc-tnd4y.1 the hook lived outside every checkout, in one Mac's `~/.claude/hooks/`, so this
+ * suite skipped everywhere else — including the Linux host that runs the gate, where the
+ * process-tree walk and the lock's pid are read with procps rather than BSD ps. Now it is
+ * the repo's own copy, the one lib/claudehooks.js wires, and it runs on every host.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
 
-const GUARD = path.join(os.homedir(), '.claude', 'hooks', 'worktree-guard.sh');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const GUARD = path.join(ROOT, 'scripts', 'worktree-guard.sh');
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'beadcause-foreignwt-')));
 
 let failures = 0;
@@ -61,12 +65,6 @@ const check = (name, fn) => {
     console.log(`       ${String(err.message).split('\n').slice(0, 8).join('\n       ')}`);
   }
 };
-
-if (!fs.existsSync(GUARD)) {
-  console.log(`  (${GUARD} is not installed — nothing to check)\n\n0 passed\n`);
-  await cleanupTmp(tmp);
-  process.exit(0);
-}
 
 /* ---------------------------------------------------------------- fixtures */
 

@@ -32,6 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTmp } from './helpers/tmp.mjs';
+import { advocateSource } from './helpers/advocatesource.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -131,7 +132,7 @@ await check('one spelling, and promote.js re-exports the endorse.js one', () => 
 
 await check('it is on the list the advocate passes, and only the list', () => {
   assert.ok(QUEUE_EXCLUDED.includes(PROMOTE_LABEL), 'an endorsed promotion bead would open a planner window');
-  const adv = fs.readFileSync(LIB('advocate.js'), 'utf8');
+  const adv = advocateSource();
   assert.match(adv, /Six labels never reach my queue/, 'the survey brief still counts four');
   assert.match(adv, /`promote`|\\`promote\\`/, 'the survey brief never says what a promotion bead is to it');
 });

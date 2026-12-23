@@ -156,7 +156,7 @@ await test('the agents are told the capability exists', () => {
   for (const cmd of ['WebSearch', 'WebFetch', 'beadcause-get', 'beadcause-browse'])
     assert.ok(brief.includes(cmd), `the brief never mentions ${cmd}`);
   assert.match(brief, /Cite what you read/);
-  for (const file of ['lib/dispatch.js', 'lib/advocate.js']) {
+  for (const file of ['lib/dispatch.js', 'lib/advocateprompt.js']) {
     const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
     assert.ok(src.includes('${lookupBrief(owner)}'), `${file} never quotes the lookup brief into its prompt`);
   }

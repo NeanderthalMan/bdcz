@@ -274,6 +274,56 @@ t('each situation skill is bundled, triggers on a real description, and ends at 
   }
 });
 
+// bc-rf9a7: `/bdcz` with no argument walks the human inbox. The script is a thin client of
+// /api/questions and /api/respond, so what is pinned here is its own judgement: which cards
+// are Adam's move, what each kind of card offers, and the text a pick sends.
+{
+  const inbox = await import('../skills/bdcz/inbox.mjs');
+  const cfg = { me: 'adam@example.com' };
+  const card = (over = {}) => ({ workspace: 'beadcause', id: 'bc-1', key: 'beadcause/bc-1', title: 'T', addressees: [], ...over });
+
+  t('inbox: next and answer parse; answer needs a card and a response', () => {
+    eq(inbox.parseArgs(['next', '--skip', 'a/b,c/d', '--skip', 'e/f']).skip, ['a/b', 'c/d', 'e/f'], 'skip');
+    eq(inbox.parseArgs(['answer', 'beadcause/bc-1', '--option', 'close', '-r', 'yes']).key, 'beadcause/bc-1', 'key');
+    let threw = 0;
+    for (const bad of [['answer', 'bc-1', '-r', 'x'], ['answer', 'beadcause/bc-1'], ['whatever']]) {
+      try {
+        inbox.parseArgs(bad);
+      } catch {
+        threw += 1;
+      }
+    }
+    eq(threw, 3, 'bad invocations refused');
+  });
+
+  t('inbox: skipped, other-workspace, agent-answering and someone-else cards are not Adam’s move', () => {
+    ok(inbox.isMine(cfg, card()), 'plain card');
+    ok(!inbox.isMine(cfg, card(), { skip: ['beadcause/bc-1'] }), 'skipped');
+    ok(!inbox.isMine(cfg, card(), { workspace: 'acme' }), 'other workspace');
+    ok(!inbox.isMine(cfg, card({ awaitingAgent: true })), 'agent answering');
+    ok(!inbox.isMine(cfg, card({ addressees: ['someone-else@example.com'] })), 'addressed elsewhere');
+  });
+
+  t('inbox: a delivery card answers with its marker; a decision option with its label', () => {
+    const d = card({ delivery: { number: 7 } });
+    eq(inbox.optionsOf(d).map((o) => o.id), ['merge', 'ship', 'changes', 'decline'], 'delivery options');
+    eq(inbox.responseFor(d, 'merge'), 'MERGE:', 'merge');
+    eq(inbox.responseFor(d, 'changes', 'split it'), 'CHANGES: split it', 'changes with note');
+    let threw = false;
+    try {
+      inbox.responseFor(d, 'changes', '');
+    } catch {
+      threw = true;
+    }
+    ok(threw, 'changes with no note refused');
+    const q = card({ decision: { options: [{ id: 'close', label: 'Close it', closes: true }] } });
+    eq(inbox.responseFor(q, 'close'), 'Close it', 'option label');
+    eq(inbox.responseFor(q, 'close', 'thanks'), 'Close it — thanks', 'option plus note');
+    eq(inbox.optionsOf(card({ proposal: { beads: [{}] } })), [], 'a proposal offers nothing here');
+    ok(inbox.render(q, 3).includes('[close] Close it'), 'render lists the option');
+  });
+}
+
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);
